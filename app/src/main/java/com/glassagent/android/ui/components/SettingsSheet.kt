@@ -31,7 +31,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.data.AppState
@@ -66,7 +66,7 @@ private fun SheetBody() {
     val p = LocalGlass.current
     val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
     // Maket: max-height 82% — bảng co theo nội dung, tối đa 82% chiều cao màn (hợp màn dài 19,5:9 của POCO X8 Pro).
-    val maxH = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * 0.82f).toDp() }
+    val maxH = with(LocalDensity.current) { (LocalView.current.rootView.height * 0.82f).toDp() }
     Column(
         Modifier.fillMaxWidth().heightIn(max = maxH)
             .backdropBlur(shape).background(p.sheetFill, shape).border(1.25.dp, p.panelBorder, shape).clip(shape)
