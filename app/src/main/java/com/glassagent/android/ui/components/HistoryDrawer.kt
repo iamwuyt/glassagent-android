@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Session
+import com.glassagent.android.ui.theme.backdropBlur
 import com.glassagent.android.ui.theme.LocalGlass
 
 private val Rose = Color(0xFFFB7185)
@@ -68,7 +69,7 @@ private fun DrawerBody() {
     val shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
     Column(
         Modifier.fillMaxHeight().width(262.dp)
-            .background(p.drawerFill, shape).border(1.25.dp, p.panelBorder, shape).clip(shape)
+            .backdropBlur(shape).background(p.drawerFill, shape).border(1.25.dp, p.panelBorder, shape).clip(shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.data.AppState
+import com.glassagent.android.ui.theme.backdropBlur
 import com.glassagent.android.ui.theme.LocalGlass
 
 private val TABS = listOf("Model AI", "Kĩ Năng", "Kết nối PC", "Giao diện", "Nhật ký", "Quyền")
@@ -58,7 +59,7 @@ private fun SheetBody() {
     val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
     Column(
         Modifier.fillMaxWidth().fillMaxHeight(0.82f)
-            .background(p.sheetFill, shape).border(1.25.dp, p.panelBorder, shape).clip(shape)
+            .backdropBlur(shape).background(p.sheetFill, shape).border(1.25.dp, p.panelBorder, shape).clip(shape)
             .tap { }
             .padding(start = 14.dp, end = 14.dp, top = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),

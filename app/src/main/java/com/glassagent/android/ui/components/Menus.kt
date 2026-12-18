@@ -26,17 +26,18 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.glassagent.android.ui.theme.BackdropBlurSupported
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.glass
 
 val SpringCurve = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
-/** Lớp nền phụ thay cho hiệu ứng làm mờ hậu cảnh: Compose không có backdrop blur nên làm tối nhẹ phía sau kính lỏng. */
+/** Thẻ kính có nền mờ thật (Android 12+); máy cũ hơn thì làm tối nhẹ phía sau kính lỏng thay cho hiệu ứng mờ. */
 @Composable
 fun Modifier.glassPanel(shape: androidx.compose.ui.graphics.Shape): Modifier {
     val p = LocalGlass.current
-    val under = if (p.liquid && !p.light) this.background(Color(0x59060A14), shape) else this
-    return under.glass(shape)
+    val under = if (p.liquid && !p.light && !BackdropBlurSupported) this.background(Color(0x59060A14), shape) else this
+    return under.glass(shape, blur = true)
 }
 
 /** Menu nổi dạng kính (glass-surface): dropFromTop hoặc bloom từ góc dưới trái. */

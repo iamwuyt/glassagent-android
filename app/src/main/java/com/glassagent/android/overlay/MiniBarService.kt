@@ -55,17 +55,21 @@ class MiniBarService : Service() {
     private lateinit var wave: HarmonicWaveView
     private lateinit var titleTv: TextView
     private lateinit var descTv: TextView
+    private lateinit var statusTv: TextView
+    private lateinit var statusDot: View
     private lateinit var rightCol: LinearLayout
-    private lateinit var btnRow: LinearLayout
     private lateinit var approvalSlot: LinearLayout
+    private lateinit var approvalBox: LinearLayout
     private lateinit var approvalTv: TextView
     private lateinit var btnPause: TextView
+    private lateinit var btnTheme: TextView
     private lateinit var btnStop: TextView
-    private lateinit var btnCollapse: TextView
     private lateinit var btnRead: TextView
-    private lateinit var btnApprove: TextView
+    private lateinit var btnAllow: TextView
+    private lateinit var btnAlways: TextView
     private lateinit var btnDeny: TextView
-    private val pills = ArrayList<TextView>()
+    private val smallBtns = ArrayList<TextView>()
+    private var sampledLight: Boolean? = null
 
     private var bubble = false
     private var light = false
@@ -136,19 +140,49 @@ class MiniBarService : Service() {
         }
     }
 
-    // ---------------- Dựng giao diện bằng View ----------------
-    private fun pill(text: String, primary: Boolean, onClick: () -> Unit): TextView {
+    // ---------------- Dựng giao diện bằng View (theo .android-lmb-frame của maket) ----------------
+    private fun sp(tv: TextView, size: Float, bold: Boolean = false, semi: Boolean = false) {
+        tv.textSize = size
+        if (bold) tv.setTypeface(tv.typeface, android.graphics.Typeface.BOLD)
+        else if (semi) tv.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+    }
+
+    /** Nút tròn 20px của hàng tiêu đề: kind 0 trung tính, 1 đổi kính, 2 dừng (hồng đậm), 3 viên thuốc "Đọc". */
+    private fun smallBtn(text: String, size: Float, kind: Int, onClick: () -> Unit): TextView {
         val tv = TextView(this)
         tv.text = text
-        tv.textSize = 11.5f
         tv.gravity = Gravity.CENTER
-        tv.setPadding(dp(8), dp(7), dp(8), dp(7))
-        tv.tag = primary
+        tv.includeFontPadding = false
+        tv.textSize = size
+        tv.tag = kind
+        tv.setOnClickListener { onClick() }
+        val w = if (kind == 3) LinearLayout.LayoutParams.WRAP_CONTENT else dp(20)
+        val lpp = LinearLayout.LayoutParams(w, dp(20))
+        lpp.leftMargin = dp(4)
+        tv.layoutParams = lpp
+        if (kind == 3) {
+            tv.setPadding(dp(6), 0, dp(6), 0)
+            tv.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        } else if (kind == 2) {
+            tv.setTypeface(tv.typeface, android.graphics.Typeface.BOLD)
+        }
+        smallBtns.add(tv)
+        return tv
+    }
+
+    /** Nút của thẻ Xin duyệt: kind 0 Cho phép (cam), 1 Luôn phép, 2 Từ chối. */
+    private fun approvalBtn(text: String, kind: Int, onClick: () -> Unit): TextView {
+        val tv = TextView(this)
+        tv.text = text
+        tv.textSize = 10.5f
+        tv.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+        tv.gravity = Gravity.CENTER
+        tv.setPadding(dp(4), dp(6), dp(4), dp(6))
+        tv.tag = kind
         tv.setOnClickListener { onClick() }
         val lpp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         lpp.setMargins(dp(3), 0, dp(3), 0)
         tv.layoutParams = lpp
-        pills.add(tv)
         return tv
     }
 
@@ -156,14 +190,13 @@ class MiniBarService : Service() {
         val sw = resources.displayMetrics.widthPixels
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
-        box.setPadding(dp(10), dp(8), dp(10), dp(8))
 
         val top = LinearLayout(this)
         top.orientation = LinearLayout.HORIZONTAL
         top.gravity = Gravity.CENTER_VERTICAL
 
         ring = IridescentRingView(this)
-        ring.layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
+        ring.layoutParams = LinearLayout.LayoutParams(dp(68), dp(68))
         top.addView(ring)
 
         rightCol = LinearLayout(this)
@@ -171,58 +204,76 @@ class MiniBarService : Service() {
         val rcLp = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         rcLp.leftMargin = dp(10)
         rightCol.layoutParams = rcLp
+
+        // Hàng tiêu đề: chấm trạng thái + nhãn | Đọc, tạm dừng, đổi kính, dừng
+        val header = LinearLayout(this)
+        header.orientation = LinearLayout.HORIZONTAL
+        header.gravity = Gravity.CENTER_VERTICAL
+        statusDot = View(this)
+        statusDot.layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).also { it.rightMargin = dp(6) }
+        statusTv = TextView(this)
+        sp(statusTv, 11f, bold = true)
+        statusTv.maxLines = 1
+        statusTv.ellipsize = android.text.TextUtils.TruncateAt.END
+        statusTv.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        btnRead = smallBtn("Đọc", 8.5f, 3) { AgentRuntime.readScreen(this) }
+        btnPause = smallBtn("❚❚", 9f, 0) { AgentRuntime.togglePause() }
+        btnTheme = smallBtn("◌", 10f, 1) { cycleGlass() }
+        btnStop = smallBtn("■", 9f, 2) { onStopClick() }
+        header.addView(statusDot)
+        header.addView(statusTv)
+        header.addView(btnRead)
+        header.addView(btnPause)
+        header.addView(btnTheme)
+        header.addView(btnStop)
+
         titleTv = TextView(this)
-        titleTv.textSize = 13f
-        titleTv.setTypeface(titleTv.typeface, android.graphics.Typeface.BOLD)
+        sp(titleTv, 11f, semi = true)
         titleTv.maxLines = 1
         titleTv.ellipsize = android.text.TextUtils.TruncateAt.END
         descTv = TextView(this)
-        descTv.textSize = 11f
-        descTv.maxLines = 3
+        descTv.textSize = 10f
+        descTv.maxLines = 1
         descTv.ellipsize = android.text.TextUtils.TruncateAt.END
         wave = HarmonicWaveView(this)
-        wave.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(22))
+        wave.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16)).also { it.topMargin = dp(3) }
+        rightCol.addView(header)
         rightCol.addView(titleTv)
         rightCol.addView(descTv)
         rightCol.addView(wave)
         top.addView(rightCol)
         box.addView(top)
 
-        btnRow = LinearLayout(this)
-        btnRow.orientation = LinearLayout.HORIZONTAL
-        val brLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        brLp.topMargin = dp(6)
-        btnRow.layoutParams = brLp
-        btnPause = pill("Tạm dừng", false) { AgentRuntime.togglePause() }
-        btnStop = pill("Dừng", true) { onStopClick() }
-        btnCollapse = pill("Thu gọn", false) { toggleBubble() }
-        btnRead = pill("Đọc", false) { AgentRuntime.readScreen(this) }
-        btnRow.addView(btnPause)
-        btnRow.addView(btnStop)
-        btnRow.addView(btnCollapse)
-        btnRow.addView(btnRead)
-        box.addView(btnRow)
-
+        // Thẻ Xin duyệt: 3 nút Cho phép / Luôn phép / Từ chối
         approvalSlot = LinearLayout(this)
         approvalSlot.orientation = LinearLayout.VERTICAL
         approvalSlot.visibility = View.GONE
         val asLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        asLp.topMargin = dp(8)
+        asLp.topMargin = dp(6)
         approvalSlot.layoutParams = asLp
+        approvalBox = LinearLayout(this)
+        approvalBox.orientation = LinearLayout.VERTICAL
+        approvalBox.setPadding(dp(8), dp(8), dp(8), dp(8))
         approvalTv = TextView(this)
-        approvalTv.textSize = 12f
+        approvalTv.textSize = 10.5f
+        approvalTv.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
         approvalTv.maxLines = 3
+        approvalTv.setPadding(0, 0, 0, dp(6))
         val row2 = LinearLayout(this)
         row2.orientation = LinearLayout.HORIZONTAL
-        val r2Lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        r2Lp.topMargin = dp(6)
-        row2.layoutParams = r2Lp
-        btnApprove = pill("Duyệt chạy", true) { AgentRuntime.resolveApproval(true) }
-        btnDeny = pill("Hủy bỏ", false) { AgentRuntime.resolveApproval(false) }
-        row2.addView(btnApprove)
+        row2.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        btnAllow = approvalBtn("Cho phép", 0) { AgentRuntime.resolveApproval(true) }
+        btnAlways = approvalBtn("Luôn phép", 1) {
+            AppState.askBeforePost.set(false)
+            AgentRuntime.resolveApproval(true)
+        }
+        btnDeny = approvalBtn("Từ chối", 2) { AgentRuntime.resolveApproval(false) }
+        row2.addView(btnAllow)
+        row2.addView(btnAlways)
         row2.addView(btnDeny)
-        approvalSlot.addView(approvalTv)
-        approvalSlot.addView(row2)
+        approvalBox.addView(approvalTv)
+        approvalBox.addView(row2)
+        approvalSlot.addView(approvalBox)
         box.addView(approvalSlot)
 
         lp = WindowManager.LayoutParams(
@@ -234,7 +285,7 @@ class MiniBarService : Service() {
         )
         lp.gravity = Gravity.TOP or Gravity.START
         lp.x = dp(10)
-        lp.y = dp(48)
+        lp.y = dp(8) + statusBarHeight()
 
         ring.setOnTouchListener(object : View.OnTouchListener {
             var sx = 0f
@@ -252,7 +303,7 @@ class MiniBarService : Service() {
                         val dx = (e.rawX - sx).toInt()
                         val dy = (e.rawY - sy).toInt()
                         if (abs(dx) > dp(8) || abs(dy) > dp(8)) moved = true
-                        if (moved) {
+                        if (moved && bubble) {
                             lp.x = ox + dx
                             lp.y = oy + dy
                             updateLayout()
@@ -273,6 +324,11 @@ class MiniBarService : Service() {
         wm.addView(box, lp)
     }
 
+    private fun statusBarHeight(): Int {
+        val id = resources.getIdentifier("status_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+
     private fun updateLayout() {
         try {
             root?.let { wm.updateViewLayout(it, lp) }
@@ -280,41 +336,144 @@ class MiniBarService : Service() {
         }
     }
 
+    private fun cycleGlass() {
+        val next = when (AppState.glass()) {
+            com.glassagent.android.data.GlassMode.LIQUID -> com.glassagent.android.data.GlassMode.LIGHT
+            com.glassagent.android.data.GlassMode.LIGHT -> com.glassagent.android.data.GlassMode.DARK
+            com.glassagent.android.data.GlassMode.DARK -> com.glassagent.android.data.GlassMode.LIQUID
+        }
+        AppState.glassMode.set(next.key)
+        applyTheme()
+    }
+
+    /** isMiniBarOnLightBg() của maket: kính sáng luôn chữ tối; kính lỏng theo độ sáng nền; kính tối luôn chữ sáng. */
+    private fun onLightBg(): Boolean = when (AppState.glass()) {
+        com.glassagent.android.data.GlassMode.LIGHT -> true
+        com.glassagent.android.data.GlassMode.DARK -> false
+        com.glassagent.android.data.GlassMode.LIQUID -> sampledLight ?: (AppState.effectiveTheme().key == "terranova")
+    }
+
     private fun applyTheme() {
         val box = root ?: return
+        val mode = AppState.glass()
+        light = onLightBg()
+        val liquid = mode == com.glassagent.android.data.GlassMode.LIQUID
         val bg = GradientDrawable()
         if (bubble) {
-            bg.shape = GradientDrawable.OVAL
+            // .is-collapsed: không nền, không viền, chỉ còn vòng tròn kéo thả.
+            box.background = null
+            box.setPadding(0, 0, 0, 0)
         } else {
+            bg.orientation = GradientDrawable.Orientation.TL_BR
             bg.cornerRadius = dp(24).toFloat()
+            val stroke = (1.25f * resources.displayMetrics.density).toInt()
+            when {
+                mode == com.glassagent.android.data.GlassMode.LIGHT -> {
+                    bg.colors = intArrayOf(Color.argb(214, 255, 255, 255), Color.argb(184, 241, 245, 249), Color.argb(209, 255, 255, 255))
+                    bg.setStroke(stroke, Color.argb(235, 255, 255, 255))
+                }
+                mode == com.glassagent.android.data.GlassMode.DARK -> {
+                    bg.colors = intArrayOf(Color.argb(214, 22, 30, 48), Color.argb(230, 10, 16, 30), Color.argb(209, 20, 28, 44))
+                    bg.setStroke(stroke, Color.argb(61, 255, 255, 255))
+                }
+                light -> {
+                    bg.colors = intArrayOf(Color.argb(194, 255, 255, 255), Color.argb(148, 241, 245, 249), Color.argb(184, 255, 255, 255))
+                    bg.setStroke(stroke, Color.argb(41, 15, 23, 42))
+                }
+                else -> {
+                    bg.colors = intArrayOf(Color.argb(71, 255, 255, 255), Color.argb(26, 255, 255, 255), Color.argb(51, 255, 255, 255))
+                    bg.setStroke(stroke, Color.argb(133, 255, 255, 255))
+                }
+            }
+            box.background = bg
+            box.setPadding(dp(10), dp(8), dp(10), dp(8))
         }
-        if (light) {
-            bg.setColor(Color.argb(238, 255, 255, 255))
-            bg.setStroke(dp(1), Color.argb(40, 15, 23, 42))
-        } else {
-            bg.setColor(Color.argb(220, 14, 16, 22))
-            bg.setStroke(dp(1), Color.argb(70, 255, 255, 255))
+        val main = when {
+            mode == com.glassagent.android.data.GlassMode.LIGHT || (liquid && light) -> Color.parseColor("#0B1220")
+            else -> Color.WHITE
         }
-        box.background = bg
-        val main = if (light) Color.parseColor("#0F172A") else Color.WHITE
-        val sub = if (light) Color.parseColor("#475569") else Color.argb(190, 255, 255, 255)
+        val sub = if (light) Color.parseColor("#334155") else Color.parseColor("#CBD5E1")
+        val shadow = liquid && !light
+        for (tv in listOf(statusTv, titleTv, descTv)) {
+            if (shadow) tv.setShadowLayer(dp(4).toFloat(), 0f, dp(1).toFloat(), Color.argb(133, 0, 0, 0))
+            else tv.setShadowLayer(0f, 0f, 0f, 0)
+        }
+        statusTv.setTextColor(main)
         titleTv.setTextColor(main)
         descTv.setTextColor(sub)
-        approvalTv.setTextColor(main)
-        ring.darkText = light
-        for (p in pills) {
-            val primary = p.tag as? Boolean ?: false
+        ring.coreStyle = when {
+            mode == com.glassagent.android.data.GlassMode.LIGHT -> 0
+            mode == com.glassagent.android.data.GlassMode.DARK -> 1
+            light -> 3
+            else -> 2
+        }
+        ring.darkText = light && mode != com.glassagent.android.data.GlassMode.DARK
+        btnTheme.text = when (mode) {
+            com.glassagent.android.data.GlassMode.LIQUID -> "◌"
+            com.glassagent.android.data.GlassMode.DARK -> "☀"
+            else -> "☾"
+        }
+        for (b in smallBtns) {
+            val kind = b.tag as? Int ?: 0
             val d = GradientDrawable()
-            d.cornerRadius = dp(16).toFloat()
-            if (primary) {
-                d.setColor(Color.parseColor("#F97316"))
-                p.setTextColor(Color.WHITE)
-            } else {
-                d.setColor(if (light) Color.argb(20, 15, 23, 42) else Color.argb(36, 255, 255, 255))
-                d.setStroke(dp(1), if (light) Color.argb(40, 15, 23, 42) else Color.argb(60, 255, 255, 255))
-                p.setTextColor(main)
+            d.shape = if (kind == 3) GradientDrawable.RECTANGLE else GradientDrawable.OVAL
+            if (kind == 3) d.cornerRadius = dp(10).toFloat()
+            when (kind) {
+                2 -> {
+                    d.setColor(Color.argb(56, 244, 63, 94))
+                    b.setTextColor(Color.parseColor("#E11D48"))
+                }
+                3 -> {
+                    d.setColor(if (light) Color.argb(26, 15, 23, 42) else Color.argb(36, 255, 255, 255))
+                    b.setTextColor(Color.parseColor(if (light) "#C2410C" else "#FED7AA"))
+                }
+                1 -> {
+                    d.setColor(if (light) Color.argb(31, 15, 23, 42) else Color.argb(36, 255, 255, 255))
+                    b.setTextColor(Color.parseColor(if (light) "#1E293B" else "#FCD34D"))
+                }
+                else -> {
+                    d.setColor(if (light) Color.argb(31, 15, 23, 42) else Color.argb(36, 255, 255, 255))
+                    b.setTextColor(if (light) Color.parseColor("#1E293B") else Color.WHITE)
+                }
             }
-            p.background = d
+            b.background = d
+        }
+        // Thẻ Xin duyệt
+        val ab = GradientDrawable()
+        ab.cornerRadius = dp(16).toFloat()
+        if (light) {
+            ab.setColor(Color.argb(31, 245, 158, 11))
+            ab.setStroke(dp(1), Color.argb(77, 217, 119, 6))
+            approvalTv.setTextColor(Color.parseColor("#451A03"))
+        } else {
+            ab.setColor(Color.argb(46, 245, 158, 11))
+            ab.setStroke(dp(1), Color.argb(89, 251, 191, 36))
+            approvalTv.setTextColor(Color.parseColor("#FEF3C7"))
+        }
+        approvalBox.background = ab
+        for (b in listOf(btnAllow, btnAlways, btnDeny)) {
+            val kind = b.tag as? Int ?: 0
+            val d = GradientDrawable()
+            d.cornerRadius = dp(12).toFloat()
+            when (kind) {
+                0 -> {
+                    d.orientation = GradientDrawable.Orientation.TL_BR
+                    d.colors = intArrayOf(Color.argb(235, 251, 146, 60), Color.argb(235, 234, 88, 12))
+                    d.setStroke(dp(1), Color.argb(190, 254, 215, 170))
+                    b.setTextColor(Color.WHITE)
+                }
+                1 -> {
+                    d.setColor(if (light) Color.argb(217, 255, 255, 255) else Color.argb(38, 255, 255, 255))
+                    d.setStroke(dp(1), Color.argb(26, 15, 23, 42))
+                    b.setTextColor(if (light) Color.parseColor("#0F172A") else Color.WHITE)
+                }
+                else -> {
+                    d.setColor(Color.argb(51, 244, 63, 94))
+                    d.setStroke(dp(1), Color.argb(77, 244, 63, 94))
+                    b.setTextColor(Color.parseColor("#BE123C"))
+                }
+            }
+            b.background = d
         }
     }
 
@@ -331,9 +490,10 @@ class MiniBarService : Service() {
         bubble = b
         val vis = if (b) View.GONE else View.VISIBLE
         rightCol.visibility = vis
-        btnRow.visibility = vis
         if (b) approvalSlot.visibility = View.GONE
         else if (approvalShown) approvalSlot.visibility = View.VISIBLE
+        val size = if (b) dp(78) else dp(68)
+        ring.layoutParams = LinearLayout.LayoutParams(size, size)
         lp.width = if (b) WindowManager.LayoutParams.WRAP_CONTENT else resources.displayMetrics.widthPixels - dp(20)
         if (!b) lp.x = lp.x.coerceIn(0, dp(24))
         applyTheme()
@@ -394,11 +554,30 @@ class MiniBarService : Service() {
             wave.pulse()
         }
 
-        btnPause.text = if (s.paused) "Tiếp tục" else "Tạm dừng"
+        val waiting = s.approvalText != null
+        statusTv.text = when {
+            waiting -> "Cần xác nhận"
+            s.recording -> "Đang ghi thao tác"
+            s.paused -> "Tạm dừng"
+            s.running && s.infinite -> "Đang xử lý · Vòng #${s.rounds + 1}"
+            else -> "Đang xử lý"
+        }
+        val dotColor = when {
+            waiting -> "#F59E0B"
+            s.recording -> "#F97316"
+            s.paused -> "#94A3B8"
+            else -> "#10B981"
+        }
+        val dd = GradientDrawable()
+        dd.shape = GradientDrawable.OVAL
+        dd.setColor(Color.parseColor(dotColor))
+        statusDot.background = dd
+        btnPause.text = if (s.paused) "▶" else "❚❚"
         btnPause.visibility = if (s.running) View.VISIBLE else View.GONE
-        btnStop.text = if (s.recording) "Lưu Kĩ Năng" else "Dừng"
         btnStop.visibility = if (s.running || s.recording) View.VISIBLE else View.GONE
         btnRead.visibility = if (AppState.screenAware.value && !s.recording) View.VISIBLE else View.GONE
+        wave.visibility = if (waiting) View.GONE else View.VISIBLE
+        applyTheme()
 
         val showApproval = s.approvalText != null
         if (showApproval && !approvalShown) {
@@ -458,8 +637,8 @@ class MiniBarService : Service() {
                     y += 20
                 }
                 val isLight = n > 0 && (sum / n) > 0.62
-                if (isLight != light) {
-                    light = isLight
+                if (isLight != sampledLight) {
+                    sampledLight = isLight
                     applyTheme()
                 }
             } catch (_: Exception) {

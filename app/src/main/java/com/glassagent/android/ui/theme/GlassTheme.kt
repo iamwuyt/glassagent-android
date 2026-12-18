@@ -1,6 +1,9 @@
 package com.glassagent.android.ui.theme
 
+import android.graphics.Bitmap
+import android.os.Build
 import android.view.LayoutInflater
+import android.view.TextureView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -23,6 +29,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -191,23 +214,47 @@ fun GlassTheme(content: @Composable () -> Unit) {
     val base = LocalDensity.current
     val widthPx = cfg.screenWidthDp * base.density
     val d = remember(widthPx) { Density(density = widthPx / MOCK_WIDTH, fontScale = 1f) }
-    CompositionLocalProvider(LocalGlass provides p, LocalDensity provides d) { content() }
+    val backdrop = rememberGraphicsLayer()
+    CompositionLocalProvider(LocalGlass provides p, LocalDensity provides d, LocalBackdrop provides backdrop) { content() }
 }
 
-/** Nền thẻ kính: gradient mờ, viền sáng mỏng và vệt highlight đỉnh. */
+/** Lớp nền đã làm mờ + tăng bão hòa (backdrop-filter của maket); chỉ có từ Android 12 (API 31) trở lên. */
+val LocalBackdrop = staticCompositionLocalOf<GraphicsLayer?> { null }
+
+val BackdropBlurSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+/** Vẽ lại phần nền phía sau (đã mờ) vào đúng hình dạng của thẻ kính, giống backdrop-filter: blur() saturate(). */
 @Composable
-fun Modifier.glass(shape: Shape = RoundedCornerShape(20.dp), solid: Boolean = false): Modifier {
+fun Modifier.backdropBlur(shape: Shape): Modifier {
+    val layer = LocalBackdrop.current
+    val holder = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    if (layer == null || !BackdropBlurSupported) return this
+    return this
+        .onGloballyPositioned { holder[0] = it }
+        .drawBehind {
+            val c = holder[0]
+            val pos = if (c != null && c.isAttached) c.positionInRoot() else Offset.Zero
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val path = when (outline) {
+                is Outline.Generic -> outline.path
+                is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+                is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+            }
+            clipPath(path) {
+                translate(-pos.x, -pos.y) { drawLayer(layer) }
+            }
+        }
+}
+
+/** Nền thẻ kính: nền mờ thật phía sau (nếu có), gradient mờ, viền sáng mỏng và vệt highlight đỉnh. */
+@Composable
+fun Modifier.glass(shape: Shape = RoundedCornerShape(20.dp), solid: Boolean = false, blur: Boolean = false): Modifier {
     val p = LocalGlass.current
-    val base = if (solid) this.background(SolidColor(p.menuFill), shape) else this.background(p.fill, shape)
+    val blurred = if (blur) this.backdropBlur(shape) else this
+    val base = if (solid) blurred.background(SolidColor(p.menuFill), shape) else blurred.background(p.fill, shape)
     val bordered = base.border(1.dp, p.border, shape)
-    return if (p.liquid || p.light) {
-        bordered.drawBehind {
-            drawLine(p.highlight, Offset(size.height * 0.3f, 1.2f), Offset(size.width - size.height * 0.3f, 1.2f), 2f)
-        }
-    } else {
-        bordered.drawBehind {
-            drawLine(p.highlight, Offset(size.height * 0.3f, 1.2f), Offset(size.width - size.height * 0.3f, 1.2f), 2f)
-        }
+    return bordered.drawBehind {
+        drawLine(p.highlight, Offset(size.height * 0.3f, 1.2f), Offset(size.width - size.height * 0.3f, 1.2f), 2f)
     }
 }
 
@@ -259,7 +306,7 @@ private fun FallbackBackground(key: String) {
 }
 
 @Composable
-private fun VideoSurface(url: String) {
+private fun VideoSurface(url: String, onView: (PlayerView) -> Unit = {}) {
     val ctx = LocalContext.current
     val player = remember(url) {
         ExoPlayer.Builder(ctx).build().apply {
@@ -276,6 +323,7 @@ private fun VideoSurface(url: String) {
         factory = { c ->
             val vw = LayoutInflater.from(c).inflate(R.layout.view_bg_player, null) as PlayerView
             vw.player = player
+            onView(vw)
             vw
         },
         update = { it.player = player },
@@ -285,15 +333,62 @@ private fun VideoSurface(url: String) {
 /** Nền video động lặp vô hạn, tắt tiếng, kèm lớp phủ tương phản thích ứng. */
 @Composable
 fun BackgroundVideo(theme: ThemeInfo) {
+    val backdrop = LocalBackdrop.current
+    val density = LocalDensity.current
+    var pv by remember { mutableStateOf<PlayerView?>(null) }
+    var frame by remember { mutableStateOf<ImageBitmap?>(null) }
+    var tick by remember { mutableIntStateOf(0) }
+    val scrim = if (theme.key == "terranova") {
+        Brush.verticalGradient(listOf(Color(0x61F8FAFC), Color(0x2EF8FAFC), Color(0x70F8FAFC)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0x57060A14), Color(0x1F060A14), Color(0x7A060A14)))
+    }
+    // Lấy khung hình video thu nhỏ để làm "hậu cảnh" cho hiệu ứng mờ kính (TextureView không nằm trong lớp ghi của Compose).
+    LaunchedEffect(pv, backdrop) {
+        val view = pv
+        if (view == null || backdrop == null || !BackdropBlurSupported) return@LaunchedEffect
+        val bmp = Bitmap.createBitmap(54, 96, Bitmap.Config.ARGB_8888)
+        val img = bmp.asImageBitmap()
+        while (true) {
+            kotlinx.coroutines.delay(100)
+            val tv = view.videoSurfaceView as? TextureView
+            val ready = view.player?.playbackState == Player.STATE_READY
+            if (tv != null && tv.isAvailable && ready) {
+                tv.getBitmap(bmp)
+                frame = img
+                tick++
+            } else if (frame != null) {
+                frame = null
+            }
+        }
+    }
     Box(Modifier.fillMaxSize()) {
         FallbackBackground(theme.key)
-        key(theme.videoUrl) { VideoSurface(theme.videoUrl) }
-        val scrim = if (theme.key == "terranova") {
-            Brush.verticalGradient(listOf(Color(0x61F8FAFC), Color(0x2EF8FAFC), Color(0x70F8FAFC)))
-        } else {
-            Brush.verticalGradient(listOf(Color(0x57060A14), Color(0x1F060A14), Color(0x7A060A14)))
-        }
+        key(theme.videoUrl) { VideoSurface(theme.videoUrl) { pv = it } }
         Box(Modifier.fillMaxSize().background(scrim))
+        if (backdrop != null && BackdropBlurSupported) {
+            // Vùng ghi vô hình: vẽ nền (gradient + khung video + lớp phủ) vào lớp backdrop rồi làm mờ, thẻ kính sẽ lấy lại từ đây.
+            val r = with(density) { 20.dp.toPx() }
+            Box(
+                Modifier.fillMaxSize().drawWithContent {
+                    if (tick < 0) return@drawWithContent
+                    backdrop.renderEffect = BlurEffect(r, r, TileMode.Clamp)
+                    backdrop.colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.8f) })
+                    backdrop.record(size = IntSize(size.width.toInt(), size.height.toInt())) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+            ) {
+                FallbackBackground(theme.key)
+                Canvas(Modifier.fillMaxSize()) {
+                    val img = frame
+                    if (img != null && tick >= 0) {
+                        drawImage(img, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
+                    }
+                }
+                Box(Modifier.fillMaxSize().background(scrim))
+            }
+        }
     }
 }
 

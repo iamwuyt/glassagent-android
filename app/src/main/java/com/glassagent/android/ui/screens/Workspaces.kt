@@ -85,6 +85,7 @@ import com.glassagent.android.ui.components.glassPanel
 import com.glassagent.android.ui.components.rememberVoice
 import com.glassagent.android.ui.components.tap
 import com.glassagent.android.ui.theme.BeVietnam
+import com.glassagent.android.ui.theme.backdropBlur
 import com.glassagent.android.ui.theme.LocalGlass
 
 // ---------- Thành phần dùng chung ----------
@@ -134,7 +135,7 @@ private fun Bubble(m: Msg) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
         Column(
             Modifier.widthIn(max = 302.dp)
-                .background(if (isUser) p.userFill else p.fill, shape)
+                .backdropBlur(shape).background(if (isUser) p.userFill else p.fill, shape)
                 .border(1.dp, if (isUser) p.userBorder else p.border, shape)
                 .clip(shape)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -185,7 +186,7 @@ private fun TypingRow() {
     val shape = RoundedCornerShape(16.dp)
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Row(
-            Modifier.background(p.fill, shape).border(1.dp, p.border, shape).padding(horizontal = 14.dp, vertical = 12.dp).alpha(a),
+            Modifier.backdropBlur(shape).background(p.fill, shape).border(1.dp, p.border, shape).padding(horizontal = 14.dp, vertical = 12.dp).alpha(a),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             for (i in 0 until 3) Box(Modifier.height(6.dp).widthIn(min = 6.dp).clip(CircleShape).background(p.text))
@@ -333,7 +334,7 @@ private fun Shimmer(text: String) {
     val p = LocalGlass.current
     val shape = RoundedCornerShape(16.dp)
     Box(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp).height(150.dp).background(p.fill, shape).border(1.dp, p.border, shape).alpha(a),
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).height(150.dp).backdropBlur(shape).background(p.fill, shape).border(1.dp, p.border, shape).alpha(a),
         contentAlignment = Alignment.Center,
     ) { GText(text, size = 11f, weight = FontWeight.Medium, maxLines = 2, align = TextAlign.Center) }
 }

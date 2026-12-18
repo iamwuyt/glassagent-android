@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.SweepGradient
 import android.view.View
 import kotlin.math.PI
@@ -23,6 +25,15 @@ class IridescentRingView(ctx: Context) : View(ctx) {
     var active: Boolean = true
     var darkText: Boolean = false
 
+    /** Kiểu lõi tròn giữa vòng theo .mob-ring-core: 0 sáng, 1 tối, 2 kính lỏng, 3 kính lỏng trên nền sáng. */
+    var coreStyle: Int = 2
+        set(v) {
+            if (field != v) {
+                field = v
+                invalidate()
+            }
+        }
+
     private val ribbons = listOf(
         intArrayOf(Color.parseColor("#F97316"), Color.parseColor("#FDBA74"), Color.parseColor("#EA580C")),
         intArrayOf(Color.parseColor("#FB923C"), Color.parseColor("#FBBF24"), Color.parseColor("#F97316")),
@@ -37,6 +48,8 @@ class IridescentRingView(ctx: Context) : View(ctx) {
         isFakeBoldText = true
     }
     private val path = Path()
+    private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val coreStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -70,8 +83,22 @@ class IridescentRingView(ctx: Context) : View(ctx) {
             canvas.restore()
         }
         paint.shader = null
-        textPaint.color = if (darkText) Color.parseColor("#0F172A") else Color.WHITE
-        textPaint.textSize = minOf(w, h) * (if (centerText.length > 4) 0.22f else 0.30f)
+        // Lõi kính 44/68 đường kính vòng, nền radial-gradient lệch (32%, 28%) như maket.
+        val rc = minOf(w, h) * (44f / 68f) / 2f
+        val (c1, c2, edge, txt) = when (coreStyle) {
+            0 -> arrayOf(Color.argb(235, 255, 255, 255), Color.argb(140, 255, 255, 255), Color.argb(242, 255, 255, 255), Color.parseColor("#0B1220"))
+            1 -> arrayOf(Color.argb(51, 255, 255, 255), Color.argb(143, 10, 14, 24), Color.argb(66, 255, 255, 255), Color.WHITE)
+            3 -> arrayOf(Color.argb(240, 255, 255, 255), Color.argb(199, 226, 232, 240), Color.argb(41, 15, 23, 42), Color.parseColor("#0B1220"))
+            else -> arrayOf(Color.argb(107, 255, 255, 255), Color.argb(31, 255, 255, 255), Color.argb(166, 255, 255, 255), Color.WHITE)
+        }
+        corePaint.shader = RadialGradient(cx - rc * 0.36f, cy - rc * 0.44f, rc * 1.6f, c1, c2, Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, rc, corePaint)
+        coreStroke.strokeWidth = resources.displayMetrics.density
+        coreStroke.color = edge
+        canvas.drawCircle(cx, cy, rc - coreStroke.strokeWidth / 2f, coreStroke)
+        textPaint.color = txt
+        textPaint.letterSpacing = -0.04f
+        textPaint.textSize = minOf(w, h) * (12.5f / 68f)
         val ty = cy - (textPaint.descent() + textPaint.ascent()) / 2f
         canvas.drawText(centerText, cx, ty, textPaint)
         postInvalidateOnAnimation()
