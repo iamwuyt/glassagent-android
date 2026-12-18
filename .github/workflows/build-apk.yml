@@ -79,15 +79,14 @@ jobs:
           path: app/build/outputs/roborazzi
           if-no-files-found: warn
 
-      # In ban thu nho (JPEG, base64) cua tung anh vao log, de xem duoc ca khi khong tai duoc artifact.
+      # In tung anh (PNG, base64) vao log, de xem duoc ca khi khong tai duoc artifact.
       - if: always()
         name: In anh xem truoc thu nho vao log
         run: |
           shopt -s nullglob
           for f in app/build/outputs/roborazzi/*.png; do
             n=$(basename "$f" .png)
-            convert "$f" -resize 540x -quality 80 "/tmp/$n.jpg"
             echo "PREVIEW_IMG_BEGIN $n"
-            base64 -w 4000 "/tmp/$n.jpg"
+            base64 -w 4000 "$f"
             echo "PREVIEW_IMG_END $n"
           done

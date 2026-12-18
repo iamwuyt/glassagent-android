@@ -23,6 +23,7 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowEnvironment
 
 /**
  * Chụp các màn hình xem trước (ui/preview/GlassPreviews.kt) thành ảnh PNG, không cần điện thoại.
@@ -31,7 +32,7 @@ import org.robolectric.annotation.GraphicsMode
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w393dp-h873dp-xxhdpi")
+@Config(sdk = [34], qualifiers = "w393dp-h873dp-hdpi")
 class ScreenshotTest(private val name: String) {
 
     @get:Rule
@@ -41,6 +42,8 @@ class ScreenshotTest(private val name: String) {
     fun capture() {
         // App có hiệu ứng chạy mãi (gợn sóng, vòng sáng...): dừng đồng hồ của Compose rồi tự cho chạy 1,5 giây,
         // nếu không bài test sẽ chờ giao diện "đứng yên" mãi mãi.
+        // Robolectric mặc định không có bộ nhớ ngoài, khiến Environment.isExternalStorageManager() (tab Quyền) bị lỗi.
+        ShadowEnvironment.addExternalDir("/sdcard")
         compose.mainClock.autoAdvance = false
         compose.setContent { Screen(name) }
         compose.mainClock.advanceTimeBy(1_500)
