@@ -89,4 +89,7 @@ tasks.withType<Test>().configureEach {
     if (!project.hasProperty("withScreenshots")) {
         exclude("**/preview/ScreenshotTest*")
     }
+    testLogging {
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+    }
 }
