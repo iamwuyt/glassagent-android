@@ -1,7 +1,11 @@
 package com.glassagent.android.preview
 
 import androidx.compose.runtime.Composable
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
 import com.glassagent.android.ui.preview.PreviewAgent
 import com.glassagent.android.ui.preview.PreviewChat
 import com.glassagent.android.ui.preview.PreviewCode
@@ -30,9 +34,17 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [34], qualifiers = "w393dp-h873dp-xxhdpi")
 class ScreenshotTest(private val name: String) {
 
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
     @Test
     fun capture() {
-        captureRoboImage("build/outputs/roborazzi/$name.png") { Screen(name) }
+        // App có hiệu ứng chạy mãi (gợn sóng, vòng sáng...): dừng đồng hồ của Compose rồi tự cho chạy 1,5 giây,
+        // nếu không bài test sẽ chờ giao diện "đứng yên" mãi mãi.
+        compose.mainClock.autoAdvance = false
+        compose.setContent { Screen(name) }
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
     companion object {

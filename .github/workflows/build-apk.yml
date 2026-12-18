@@ -69,6 +69,7 @@ jobs:
 
       # Chup anh cac man hinh xem truoc (ui/preview) bang Robolectric, khong can dien thoai.
       - name: Screenshot xem truoc giao dien
+        timeout-minutes: 20
         run: gradle recordRoborazziDebug -PwithScreenshots --stacktrace
 
       - if: always()
