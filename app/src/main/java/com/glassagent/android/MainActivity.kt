@@ -17,9 +17,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.glassagent.android.bridge.QrPairingScanner
@@ -36,6 +43,7 @@ import com.glassagent.android.ui.screens.AgentWorkspace
 import com.glassagent.android.ui.screens.ChatWorkspace
 import com.glassagent.android.ui.screens.CodeWorkspace
 import com.glassagent.android.ui.screens.ImageWorkspace
+import com.glassagent.android.ui.theme.BackdropBlurSupported
 import com.glassagent.android.ui.theme.BackgroundVideo
 import com.glassagent.android.ui.theme.GlassTheme
 import com.glassagent.android.ui.theme.RippleLayer
@@ -181,10 +189,25 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        // Khi mở ngăn Lịch sử / tờ Cài đặt: làm mờ toàn bộ nội dung phía sau (giống backdrop-filter của lớp nền tối
+        // trong maket) để chữ, ô nhập và thanh trên cùng không hiện sắc nét xuyên qua tấm kính. Máy dưới Android 12 không
+        // có hiệu ứng mờ nên làm nhạt nội dung thay thế. Chỉ là lớp vẽ (graphicsLayer), không ảnh hưởng thao tác chạm.
+        val panelOpen = AppState.settingsOpen || AppState.drawerOpen
+        val behindBlur by animateDpAsState(
+            if (panelOpen && BackdropBlurSupported) 14.dp else 0.dp, tween(180), label = "behindBlur",
+        )
+        val behindAlpha by animateFloatAsState(
+            if (panelOpen && !BackdropBlurSupported) 0.15f else 1f, tween(180), label = "behindAlpha",
+        )
         Box(Modifier.fillMaxSize()) {
             BackgroundVideo(AppState.effectiveTheme())
             RippleLayer(AppState.ripple.value) {
-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                Column(
+                    Modifier.fillMaxSize()
+                        .then(if (behindBlur > 0.dp) Modifier.blur(behindBlur) else Modifier)
+                        .then(if (behindAlpha < 1f) Modifier.alpha(behindAlpha) else Modifier)
+                        .statusBarsPadding().navigationBarsPadding().imePadding()
+                ) {
                     TopBar()
                     Box(Modifier.weight(1f)) {
                         when (AppState.mode) {

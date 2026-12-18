@@ -133,8 +133,8 @@ class MiniBarService : Service() {
             .setContentIntent(pi)
             .setOngoing(true)
             .build()
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(4401, n, 1073741824) // FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(4401, n, 1073741824) // FOREGROUND_SERVICE_TYPE_SPECIAL_USE (API 34+)
         } else {
             startForeground(4401, n)
         }
@@ -237,6 +237,7 @@ class MiniBarService : Service() {
         descTv.ellipsize = android.text.TextUtils.TruncateAt.END
         wave = HarmonicWaveView(this)
         wave.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(16)).also { it.topMargin = dp(3) }
+        header.setPadding(0, 0, 0, dp(2))
         rightCol.addView(header)
         rightCol.addView(titleTv)
         rightCol.addView(descTv)
@@ -249,7 +250,7 @@ class MiniBarService : Service() {
         approvalSlot.orientation = LinearLayout.VERTICAL
         approvalSlot.visibility = View.GONE
         val asLp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-        asLp.topMargin = dp(6)
+        asLp.topMargin = dp(8)
         approvalSlot.layoutParams = asLp
         approvalBox = LinearLayout(this)
         approvalBox.orientation = LinearLayout.VERTICAL
@@ -268,6 +269,8 @@ class MiniBarService : Service() {
             AgentRuntime.resolveApproval(true)
         }
         btnDeny = approvalBtn("Từ chối", 2) { AgentRuntime.resolveApproval(false) }
+        (btnAllow.layoutParams as LinearLayout.LayoutParams).leftMargin = 0
+        (btnDeny.layoutParams as LinearLayout.LayoutParams).rightMargin = 0
         row2.addView(btnAllow)
         row2.addView(btnAlways)
         row2.addView(btnDeny)
@@ -390,6 +393,7 @@ class MiniBarService : Service() {
         }
         val main = when {
             mode == com.glassagent.android.data.GlassMode.LIGHT || (liquid && light) -> Color.parseColor("#0B1220")
+            mode == com.glassagent.android.data.GlassMode.DARK -> Color.parseColor("#F8FAFC")
             else -> Color.WHITE
         }
         val sub = if (light) Color.parseColor("#334155") else Color.parseColor("#CBD5E1")
@@ -457,10 +461,25 @@ class MiniBarService : Service() {
             d.cornerRadius = dp(12).toFloat()
             when (kind) {
                 0 -> {
+                    // .glass-btn.gb-emerald của maket (cùng bộ màu cam với gb-warm) theo chế độ kính.
                     d.orientation = GradientDrawable.Orientation.TL_BR
-                    d.colors = intArrayOf(Color.argb(235, 251, 146, 60), Color.argb(235, 234, 88, 12))
-                    d.setStroke(dp(1), Color.argb(190, 254, 215, 170))
-                    b.setTextColor(Color.WHITE)
+                    when (mode) {
+                        com.glassagent.android.data.GlassMode.LIGHT -> {
+                            d.colors = intArrayOf(Color.argb(245, 255, 242, 228), Color.argb(199, 254, 215, 170))
+                            d.setStroke(dp(1), Color.argb(92, 234, 88, 12))
+                            b.setTextColor(Color.parseColor("#9A3412"))
+                        }
+                        com.glassagent.android.data.GlassMode.DARK -> {
+                            d.colors = intArrayOf(Color.argb(87, 249, 115, 22), Color.argb(219, 28, 22, 24))
+                            d.setStroke(dp(1), Color.argb(143, 251, 146, 60))
+                            b.setTextColor(Color.parseColor("#FFEDD5"))
+                        }
+                        else -> {
+                            d.colors = intArrayOf(Color.argb(92, 255, 237, 213), Color.argb(77, 249, 115, 22), Color.argb(61, 251, 146, 60))
+                            d.setStroke(dp(1), Color.argb(184, 254, 215, 170))
+                            b.setTextColor(Color.WHITE)
+                        }
+                    }
                 }
                 1 -> {
                     d.setColor(if (light) Color.argb(217, 255, 255, 255) else Color.argb(38, 255, 255, 255))

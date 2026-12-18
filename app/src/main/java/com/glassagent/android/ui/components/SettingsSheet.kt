@@ -1,6 +1,7 @@
 package com.glassagent.android.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.data.AppState
@@ -42,11 +45,14 @@ fun SettingsSheet() {
         AnimatedVisibility(AppState.settingsOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
             Box(Modifier.fillMaxSize().background(if (p.liquid || p.light) Color(0x38020617) else Color(0x6B020617)).tap { AppState.settingsOpen = false })
         }
+        // Maket: @keyframes slideFromBottom — trượt 18px từ dưới lên, độ mờ 0.4 → 1 trong 150ms ease-out.
+        val shift = with(LocalDensity.current) { 18.dp.roundToPx() }
         AnimatedVisibility(
             AppState.settingsOpen,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(tween(260, easing = SpringCurve)) { it },
-            exit = slideOutVertically(tween(180)) { it },
+            enter = slideInVertically(tween(150, easing = LinearOutSlowInEasing)) { shift } +
+                fadeIn(tween(150, easing = LinearOutSlowInEasing), initialAlpha = 0.4f),
+            exit = slideOutVertically(tween(120)) { shift } + fadeOut(tween(120)),
         ) {
             SheetBody()
         }
@@ -61,6 +67,7 @@ private fun SheetBody() {
         Modifier.fillMaxWidth().fillMaxHeight(0.82f)
             .backdropBlur(shape).background(p.sheetFill, shape).border(1.25.dp, p.panelBorder, shape).clip(shape)
             .tap { }
+            .navigationBarsPadding()
             .padding(start = 14.dp, end = 14.dp, top = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

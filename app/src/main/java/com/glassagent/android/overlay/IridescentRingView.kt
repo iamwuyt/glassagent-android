@@ -57,9 +57,9 @@ class IridescentRingView(ctx: Context) : View(ctx) {
         val h = height.toFloat()
         val cx = w / 2f
         val cy = h / 2f
+        paint.strokeWidth = minOf(w, h) * 0.055f
         val base = minOf(w, h) / 2f - paint.strokeWidth - 4f
         val t = System.currentTimeMillis() / 1000.0
-        paint.strokeWidth = minOf(w, h) * 0.055f
         val speed = if (active) 1.0 else 0.35
         for ((i, colors) in ribbons.withIndex()) {
             path.reset()
@@ -91,7 +91,7 @@ class IridescentRingView(ctx: Context) : View(ctx) {
             3 -> arrayOf(Color.argb(240, 255, 255, 255), Color.argb(199, 226, 232, 240), Color.argb(41, 15, 23, 42), Color.parseColor("#0B1220"))
             else -> arrayOf(Color.argb(107, 255, 255, 255), Color.argb(31, 255, 255, 255), Color.argb(166, 255, 255, 255), Color.WHITE)
         }
-        corePaint.shader = RadialGradient(cx - rc * 0.36f, cy - rc * 0.44f, rc * 1.6f, c1, c2, Shader.TileMode.CLAMP)
+        corePaint.shader = RadialGradient(cx - rc * 0.36f, cy - rc * 0.44f, rc * 1.98f, c1, c2, Shader.TileMode.CLAMP)
         canvas.drawCircle(cx, cy, rc, corePaint)
         coreStroke.strokeWidth = resources.displayMetrics.density
         coreStroke.color = edge

@@ -1,6 +1,7 @@
 package com.glassagent.android.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -16,8 +17,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,7 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.data.AppState
@@ -49,10 +52,13 @@ fun HistoryDrawer() {
         AnimatedVisibility(AppState.drawerOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
             Box(Modifier.fillMaxSize().background(if (p.liquid || p.light) Color(0x38020617) else Color(0x6B020617)).tap { AppState.drawerOpen = false })
         }
+        // Maket: @keyframes slideFromLeft — trượt 18px từ trái, độ mờ 0.4 → 1 trong 150ms ease-out.
+        val shift = with(LocalDensity.current) { 18.dp.roundToPx() }
         AnimatedVisibility(
             AppState.drawerOpen,
-            enter = slideInHorizontally(tween(150)) { -it },
-            exit = slideOutHorizontally(tween(130)) { -it },
+            enter = slideInHorizontally(tween(150, easing = LinearOutSlowInEasing)) { -shift } +
+                fadeIn(tween(150, easing = LinearOutSlowInEasing), initialAlpha = 0.4f),
+            exit = slideOutHorizontally(tween(120)) { -shift } + fadeOut(tween(120)),
         ) {
             DrawerBody()
         }
@@ -70,6 +76,8 @@ private fun DrawerBody() {
     Column(
         Modifier.fillMaxHeight().width(262.dp)
             .backdropBlur(shape).background(p.drawerFill, shape).border(1.25.dp, p.panelBorder, shape).clip(shape)
+            .tap { }
+            .statusBarsPadding().navigationBarsPadding()
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

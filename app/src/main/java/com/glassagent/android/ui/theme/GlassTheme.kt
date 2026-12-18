@@ -43,10 +43,12 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -223,17 +225,36 @@ val LocalBackdrop = staticCompositionLocalOf<GraphicsLayer?> { null }
 
 val BackdropBlurSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-/** Vẽ lại phần nền phía sau (đã mờ) vào đúng hình dạng của thẻ kính, giống backdrop-filter: blur() saturate(). */
+/** Tăng mỗi lần lớp nền mờ được ghi lại (khoảng 10 lần/giây khi video chạy). */
+internal val BackdropFrame = mutableIntStateOf(0)
+
+/**
+ * Vẽ lại phần nền phía sau (đã mờ) vào đúng hình dạng của thẻ kính, giống backdrop-filter: blur() saturate().
+ *
+ * Vị trí của thẻ được giữ trong một State và được đọc ngay trong lúc vẽ: khi thẻ chỉ bị dời chỗ (trượt vào bằng
+ * AnimatedVisibility, cuộn LazyColumn, phóng to menu) Compose không vẽ lại thẻ mà chỉ dời lớp đã vẽ sẵn, nên nếu
+ * không có State này thì nền mờ bị "kẹt" ở vị trí của khung hình đầu tiên (gây ra dải tối lệch trong ngăn Lịch sử
+ * và vùng trong suốt để lộ chữ phía sau tờ Cài đặt).
+ */
 @Composable
 fun Modifier.backdropBlur(shape: Shape): Modifier {
     val layer = LocalBackdrop.current
-    val holder = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val pos = remember { mutableStateOf(Offset.Unspecified) }
+    val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     if (layer == null || !BackdropBlurSupported) return this
     return this
-        .onGloballyPositioned { holder[0] = it }
+        .onGloballyPositioned { c ->
+            coords[0] = c
+            if (c.isAttached) pos.value = c.positionInRoot()
+        }
         .drawBehind {
-            val c = holder[0]
-            val pos = if (c != null && c.isAttached) c.positionInRoot() else Offset.Zero
+            // Đọc nhịp khung nền để thẻ được vẽ lại cùng nhịp với nền (tự sửa nếu vị trí đổi mà không có callback).
+            // Cả hai State đều được đọc ở đây để Compose tự vẽ lại thẻ khi vị trí hoặc nền thay đổi.
+            val stored = pos.value
+            if (BackdropFrame.intValue < 0) return@drawBehind
+            val c = coords[0]
+            val at = if (c != null && c.isAttached) c.positionInRoot() else stored
+            if (!at.isSpecified) return@drawBehind
             val outline = shape.createOutline(size, layoutDirection, this)
             val path = when (outline) {
                 is Outline.Generic -> outline.path
@@ -241,7 +262,7 @@ fun Modifier.backdropBlur(shape: Shape): Modifier {
                 is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
             }
             clipPath(path) {
-                translate(-pos.x, -pos.y) { drawLayer(layer) }
+                translate(-at.x, -at.y) { drawLayer(layer) }
             }
         }
 }
@@ -357,6 +378,7 @@ fun BackgroundVideo(theme: ThemeInfo) {
                 tv.getBitmap(bmp)
                 frame = img
                 tick++
+                BackdropFrame.intValue++
             } else if (frame != null) {
                 frame = null
             }
