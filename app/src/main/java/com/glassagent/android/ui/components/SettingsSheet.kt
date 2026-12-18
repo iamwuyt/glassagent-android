@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -30,6 +31,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.data.AppState
@@ -63,8 +65,10 @@ fun SettingsSheet() {
 private fun SheetBody() {
     val p = LocalGlass.current
     val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+    // Maket: max-height 82% — bảng co theo nội dung, tối đa 82% chiều cao màn (hợp màn dài 19,5:9 của POCO X8 Pro).
+    val maxH = with(LocalDensity.current) { (LocalWindowInfo.current.containerSize.height * 0.82f).toDp() }
     Column(
-        Modifier.fillMaxWidth().fillMaxHeight(0.82f)
+        Modifier.fillMaxWidth().heightIn(max = maxH)
             .backdropBlur(shape).background(p.sheetFill, shape).border(1.25.dp, p.panelBorder, shape).clip(shape)
             .tap { }
             .navigationBarsPadding()
@@ -91,7 +95,7 @@ private fun SheetBody() {
             }
         }
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when (AppState.settingsTab) {
