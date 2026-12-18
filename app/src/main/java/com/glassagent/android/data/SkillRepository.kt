@@ -30,7 +30,7 @@ object SkillRepository {
                 o.put("toRatio", JSONArray().put(r2(s.toX)).put(r2(s.toY)))
                 o.put("durationMs", s.durationMs)
             }
-            "input" -> o.put("text", s.text)
+            "input", "instruction" -> o.put("text", s.text)
             "wait" -> o.put("durationMs", s.durationMs)
         }
         o.put("delayRangeSec", JSONArray().put(s.delayMin).put(s.delayMax))
@@ -97,6 +97,9 @@ object SkillRepository {
             memories = mems,
         )
     }
+
+    /** Kĩ Năng có bước lời dặn (thường đến từ playbook PC) chỉ chạy được bằng AI. */
+    fun needsAi(s: Skill): Boolean = s.mode == "ai" || s.steps.any { it.type == "instruction" }
 
     fun nowIso(): String {
         val f = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)

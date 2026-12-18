@@ -137,6 +137,13 @@ object PcBridge {
         return s.send(frame(type, payload))
     }
 
+    /** Gửi một Kĩ Năng lên PC; PC lưu thành playbook (xem backend/skill_sync.py). */
+    fun pushSkill(s: com.glassagent.android.data.Skill): Boolean {
+        val ok = send("skill_sync", JSONObject().put("source", "android").put("skill", SkillRepository.skillToJson(s)))
+        AppState.log("Kĩ Năng", if (ok) "Đã gửi lên PC: ${s.name}" else "Chưa kết nối PC, không gửi được ${s.name}")
+        return ok
+    }
+
     private fun startPing() {
         pingJob?.cancel()
         pingJob = scope.launch {
@@ -168,8 +175,11 @@ object PcBridge {
                 }
                 "skill_sync" -> {
                     val skillObj = p.optJSONObject("skill") ?: p
-                    if (skillObj.has("steps")) {
-                        val s = SkillRepository.skillFromJson(skillObj)
+                    if (p.optString("source", "pc") == "pc" && skillObj.has("steps")) {
+                        val incoming = SkillRepository.skillFromJson(skillObj)
+                        // Giữ bật/tắt và thống kê chạy nếu đã có Kĩ Năng cùng id.
+                        val old = AppState.skills.firstOrNull { it.id == incoming.id }
+                        val s = if (old == null) incoming else incoming.copy(enabled = old.enabled, successRate = old.successRate, runs = old.runs)
                         AppState.upsertSkill(s)
                         AppState.log("Kĩ Năng", "Nhận Kĩ Năng từ PC: ${s.name}")
                     }

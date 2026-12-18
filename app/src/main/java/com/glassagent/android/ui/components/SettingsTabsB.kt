@@ -224,6 +224,9 @@ private fun LibrarySub() {
                     else if (!AgentRuntime.overlayOk(ctx)) Pickers.requestOverlay()
                     else AgentRuntime.startSkill(ctx, s, sessionId = AppState.currentSessionId)
                 }, warm = true, size = 10f, h = 10.dp, v = 4.dp)
+                if (PcBridge.connected) {
+                    GBtn("Gửi PC", { msg = if (PcBridge.pushSkill(s)) "Đã gửi lên PC: " + s.name else "Chưa kết nối PC" }, size = 10f, h = 10.dp, v = 4.dp)
+                }
                 GSwitch(s.enabled) { AppState.upsertSkill(s.copy(enabled = it)) }
                 GText("Xóa", modifier = Modifier.tap { AppState.removeSkill(s.id) }, size = 10f, weight = FontWeight.SemiBold, color = RoseC, maxLines = 1)
             }
