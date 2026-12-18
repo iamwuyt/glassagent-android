@@ -43,7 +43,7 @@ class ScreenshotTest(private val name: String) {
         // App có hiệu ứng chạy mãi (gợn sóng, vòng sáng...): dừng đồng hồ của Compose rồi tự cho chạy 1,5 giây,
         // nếu không bài test sẽ chờ giao diện "đứng yên" mãi mãi.
         // Robolectric mặc định không có bộ nhớ ngoài, khiến Environment.isExternalStorageManager() (tab Quyền) bị lỗi.
-        ShadowEnvironment.addExternalDir("/sdcard")
+        ShadowEnvironment.addExternalDir("sdcard")
         compose.mainClock.autoAdvance = false
         compose.setContent { Screen(name) }
         compose.mainClock.advanceTimeBy(1_500)
