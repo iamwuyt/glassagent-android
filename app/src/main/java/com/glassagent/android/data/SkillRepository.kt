@@ -1,0 +1,195 @@
+package com.glassagent.android.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+/** Đọc ghi Kĩ Năng theo schema 1.0 dùng chung với GlassAgent Desktop. */
+object SkillRepository {
+
+    private fun r2(v: Double): Double = Math.round(v * 1000.0) / 1000.0
+
+    fun stepToJson(s: SkillStep): JSONObject {
+        val o = JSONObject()
+        o.put("order", s.order)
+        o.put("type", s.type)
+        when (s.type) {
+            "tap" -> {
+                o.put("xRatio", r2(s.xRatio))
+                o.put("yRatio", r2(s.yRatio))
+                if (s.targetText.isNotEmpty()) o.put("targetText", s.targetText)
+                if (s.resourceId.isNotEmpty()) o.put("resourceId", s.resourceId)
+            }
+            "swipe" -> {
+                o.put("fromRatio", JSONArray().put(r2(s.fromX)).put(r2(s.fromY)))
+                o.put("toRatio", JSONArray().put(r2(s.toX)).put(r2(s.toY)))
+                o.put("durationMs", s.durationMs)
+            }
+            "input" -> o.put("text", s.text)
+            "wait" -> o.put("durationMs", s.durationMs)
+        }
+        o.put("delayRangeSec", JSONArray().put(s.delayMin).put(s.delayMax))
+        o.put("riskTier", s.riskTier)
+        return o
+    }
+
+    fun stepFromJson(o: JSONObject, fallbackOrder: Int): SkillStep {
+        val from = o.optJSONArray("fromRatio")
+        val to = o.optJSONArray("toRatio")
+        val delay = o.optJSONArray("delayRangeSec")
+        return SkillStep(
+            order = o.optInt("order", fallbackOrder),
+            type = o.optString("type", "tap"),
+            xRatio = o.optDouble("xRatio", 0.0),
+            yRatio = o.optDouble("yRatio", 0.0),
+            targetText = o.optString("targetText", ""),
+            resourceId = o.optString("resourceId", ""),
+            fromX = from?.optDouble(0, 0.0) ?: 0.0,
+            fromY = from?.optDouble(1, 0.0) ?: 0.0,
+            toX = to?.optDouble(0, 0.0) ?: 0.0,
+            toY = to?.optDouble(1, 0.0) ?: 0.0,
+            durationMs = o.optInt("durationMs", 400),
+            delayMin = delay?.optDouble(0, 0.8) ?: 0.8,
+            delayMax = delay?.optDouble(1, 1.8) ?: 1.8,
+            riskTier = o.optString("riskTier", "green"),
+            text = o.optString("text", ""),
+        )
+    }
+
+    fun skillToJson(s: Skill): JSONObject {
+        val o = JSONObject()
+        o.put("id", s.id)
+        o.put("name", s.name)
+        o.put("trigger", s.trigger)
+        o.put("mode", s.mode)
+        o.put("humanize", s.humanize)
+        val steps = JSONArray()
+        s.steps.forEach { steps.put(stepToJson(it)) }
+        o.put("steps", steps)
+        val mems = JSONArray()
+        s.memories.forEach { mems.put(JSONObject().put("tag", it.tag).put("text", it.text)) }
+        o.put("memories", mems)
+        return o
+    }
+
+    fun skillFromJson(o: JSONObject): Skill {
+        val steps = ArrayList<SkillStep>()
+        val sa = o.optJSONArray("steps")
+        if (sa != null) for (i in 0 until sa.length()) steps.add(stepFromJson(sa.getJSONObject(i), i + 1))
+        val mems = ArrayList<MemoryItem>()
+        val ma = o.optJSONArray("memories")
+        if (ma != null) for (i in 0 until ma.length()) {
+            val m = ma.getJSONObject(i)
+            mems.add(MemoryItem(m.optString("tag", "Tự học"), m.optString("text", "")))
+        }
+        return Skill(
+            id = o.optString("id", "sk_" + System.currentTimeMillis()),
+            name = o.optString("name", "Kĩ Năng mới"),
+            trigger = o.optString("trigger", ""),
+            mode = o.optString("mode", "hybrid"),
+            humanize = o.optBoolean("humanize", true),
+            steps = steps,
+            memories = mems,
+        )
+    }
+
+    fun nowIso(): String {
+        val f = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+        f.timeZone = TimeZone.getTimeZone("UTC")
+        return f.format(Date())
+    }
+
+    /** Chuỗi JSON xuất ra tệp .json (có bao ngoài schemaVersion). */
+    fun exportJson(s: Skill, exportedAt: String = nowIso()): String {
+        val root = JSONObject()
+        root.put("schemaVersion", "1.0")
+        root.put("exportedAt", exportedAt)
+        root.put("sourceDevice", "GlassAgent-Android")
+        root.put("skill", skillToJson(s))
+        return root.toString(2)
+    }
+
+    /** Nhập từ tệp .json: chấp nhận cả dạng có bao ngoài và dạng object Kĩ Năng trần. */
+    fun importJson(text: String): Skill {
+        val root = JSONObject(text)
+        val skillObj = root.optJSONObject("skill") ?: root
+        return skillFromJson(skillObj)
+    }
+
+    // ---------- Lưu trữ cục bộ ----------
+    private fun file(ctx: Context) = File(ctx.filesDir, "skills.json")
+
+    fun loadAll(ctx: Context): List<Skill> {
+        return try {
+            val f = file(ctx)
+            if (!f.exists()) return defaults()
+            val arr = JSONArray(f.readText())
+            val out = ArrayList<Skill>()
+            for (i in 0 until arr.length()) {
+                val w = arr.getJSONObject(i)
+                val s = skillFromJson(w.getJSONObject("skill"))
+                out.add(
+                    s.copy(
+                        enabled = w.optBoolean("enabled", true),
+                        successRate = w.optInt("successRate", 0),
+                        runs = w.optInt("runs", 0),
+                    )
+                )
+            }
+            out
+        } catch (e: Exception) {
+            defaults()
+        }
+    }
+
+    fun saveAll(ctx: Context, list: List<Skill>) {
+        try {
+            val arr = JSONArray()
+            list.forEach {
+                arr.put(
+                    JSONObject()
+                        .put("enabled", it.enabled)
+                        .put("successRate", it.successRate)
+                        .put("runs", it.runs)
+                        .put("skill", skillToJson(it))
+                )
+            }
+            file(ctx).writeText(arr.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun defaults(): List<Skill> = listOf(
+        Skill(
+            id = "sk_custom_01",
+            name = "Đăng video TikTok (5 bước)",
+            trigger = "tiktok",
+            mode = "hybrid",
+            humanize = true,
+            steps = listOf(
+                SkillStep(1, "tap", xRatio = 0.50, yRatio = 0.92, targetText = "Tạo", resourceId = "com.zhiliaoapp.musically:id/create_btn", delayMin = 0.8, delayMax = 1.8),
+                SkillStep(2, "swipe", fromX = 0.50, fromY = 0.78, toX = 0.50, toY = 0.25, durationMs = 420, delayMin = 1.0, delayMax = 2.4),
+            ),
+            memories = listOf(MemoryItem("Tự học", "Khi hiện popup cập nhật, bấm Để sau rồi tiếp tục.")),
+            successRate = 92,
+            runs = 12,
+        ),
+        Skill(
+            id = "sk_scroll_01",
+            name = "Cuộn feed 5 lần",
+            trigger = "cuon",
+            mode = "script",
+            humanize = true,
+            steps = (1..5).map {
+                SkillStep(it, "swipe", fromX = 0.5, fromY = 0.78, toX = 0.5, toY = 0.28, durationMs = 380, delayMin = 1.2, delayMax = 2.6)
+            },
+            successRate = 100,
+            runs = 3,
+        ),
+    )
+}

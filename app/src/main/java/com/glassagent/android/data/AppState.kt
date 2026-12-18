@@ -1,0 +1,451 @@
+package com.glassagent.android.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class BoolPref(private val sp: SharedPreferences, private val key: String, def: Boolean) {
+    var value: Boolean by mutableStateOf(sp.getBoolean(key, def))
+        private set
+
+    fun set(v: Boolean) {
+        value = v
+        sp.edit().putBoolean(key, v).apply()
+    }
+
+    fun toggle() = set(!value)
+}
+
+class StrPref(private val sp: SharedPreferences, private val key: String, def: String) {
+    var value: String by mutableStateOf(sp.getString(key, def) ?: def)
+        private set
+
+    fun set(v: String) {
+        value = v
+        sp.edit().putString(key, v).apply()
+    }
+}
+
+class IntPref(private val sp: SharedPreferences, private val key: String, def: Int) {
+    var value: Int by mutableStateOf(sp.getInt(key, def))
+        private set
+
+    fun set(v: Int) {
+        value = v
+        sp.edit().putInt(key, v).apply()
+    }
+}
+
+class FloatPref(private val sp: SharedPreferences, private val key: String, def: Float) {
+    var value: Float by mutableStateOf(sp.getFloat(key, def))
+        private set
+
+    fun set(v: Float) {
+        value = v
+        sp.edit().putFloat(key, v).apply()
+    }
+}
+
+object AppState {
+    lateinit var app: Context
+    private lateinit var sp: SharedPreferences
+    lateinit var keys: EncryptedKeyStore
+    private val main = Handler(Looper.getMainLooper())
+
+    // ----- Giao diện -----
+    lateinit var userName: StrPref
+    lateinit var glassMode: StrPref
+    lateinit var theme: StrPref
+    lateinit var autoTheme: BoolPref
+    lateinit var ripple: BoolPref
+    lateinit var greetSlot: StrPref
+    lateinit var greetSeed: IntPref
+
+    // ----- Model AI -----
+    lateinit var provider: StrPref
+    lateinit var onlyFree: BoolPref
+    lateinit var roleChat: StrPref
+    lateinit var roleCode: StrPref
+    lateinit var roleAgent: StrPref
+    lateinit var roleImage: StrPref
+
+    // ----- Kĩ Năng: điều khiển -----
+    lateinit var runMode: StrPref // hybrid, script, ai
+    lateinit var humanize: BoolPref
+    lateinit var autoLearn: BoolPref
+    lateinit var autoRecover: BoolPref
+    lateinit var uiTreeVision: BoolPref
+    lateinit var crossApp: BoolPref
+    lateinit var screenAware: BoolPref
+    lateinit var loopInfinite: BoolPref
+    lateinit var durationSec: IntPref
+    lateinit var tapRandom: BoolPref
+    lateinit var tapFixed: FloatPref
+    lateinit var tapMin: FloatPref
+    lateinit var tapMax: FloatPref
+
+    // ----- An toàn -----
+    lateinit var riskGreen: BoolPref
+    lateinit var riskOrange: BoolPref
+    lateinit var riskRed: BoolPref
+    lateinit var lowBattery: BoolPref
+    lateinit var wifiLost: BoolPref
+    lateinit var captcha: BoolPref
+    lateinit var targetLimitOn: BoolPref
+    lateinit var targetLimit: IntPref
+
+    // ----- Kết nối PC -----
+    lateinit var syncKeys: BoolPref
+    lateinit var syncHistory: BoolPref
+    lateinit var syncFiles: BoolPref
+    lateinit var lanControl: BoolPref
+    lateinit var acceptAgent: BoolPref
+    lateinit var syncClipboard: BoolPref
+    lateinit var micCam: BoolPref
+    lateinit var lastPairing: StrPref
+
+    // ----- Quyền -----
+    lateinit var naturalTap: BoolPref
+    lateinit var askBeforePost: BoolPref
+
+    // ----- Chat -----
+    lateinit var webSearch: BoolPref
+    lateinit var thinking: BoolPref
+    lateinit var imgRatio: StrPref
+    lateinit var imgStyle: StrPref
+
+    // ----- Trạng thái chạy -----
+    var mode: Mode by mutableStateOf(Mode.CHAT)
+    var currentSessionId: String by mutableStateOf(newId())
+    var sessions: List<Session> by mutableStateOf(emptyList())
+    var busy: Boolean by mutableStateOf(false)
+    val logs = mutableStateListOf<LogEntry>()
+    val skills = mutableStateListOf<Skill>()
+    val memories = mutableStateListOf<MemoryItem>()
+    val schedules = mutableStateListOf<ScheduleItem>()
+    var currentScript: Skill? by mutableStateOf(null)
+    var permTick by mutableIntStateOf(0)
+    var keysTick by mutableIntStateOf(0)
+    var pcClipboard: String by mutableStateOf("")
+    var micToPc: Boolean by mutableStateOf(false)
+    var camToPc: Boolean by mutableStateOf(false)
+
+    // ----- Điều hướng giao diện -----
+    var drawerOpen by mutableStateOf(false)
+    var settingsOpen by mutableStateOf(false)
+    var settingsTab by mutableIntStateOf(0)
+    var skillsSub by mutableIntStateOf(0)
+    var modeMenuOpen by mutableStateOf(false)
+    var plusMenuOpen by mutableStateOf(false)
+    var composerDraft: String by mutableStateOf("")
+
+    fun init(ctx: Context) {
+        app = ctx.applicationContext
+        sp = app.getSharedPreferences("glass_settings", Context.MODE_PRIVATE)
+        keys = EncryptedKeyStore(app)
+
+        userName = StrPref(sp, "userName", "Quýt")
+        glassMode = StrPref(sp, "glassMode", "liquid")
+        theme = StrPref(sp, "theme", "classic")
+        autoTheme = BoolPref(sp, "autoTheme", true)
+        ripple = BoolPref(sp, "ripple", true)
+        greetSlot = StrPref(sp, "greetSlot", "auto")
+        greetSeed = IntPref(sp, "greetSeed", (System.currentTimeMillis() % 1000).toInt())
+
+        provider = StrPref(sp, "provider", "gemini")
+        onlyFree = BoolPref(sp, "onlyFree", false)
+        roleChat = StrPref(sp, "roleChat", "gemini-2.5-flash")
+        roleCode = StrPref(sp, "roleCode", "gemini-2.5-flash")
+        roleAgent = StrPref(sp, "roleAgent", "gemini-2.5-flash")
+        roleImage = StrPref(sp, "roleImage", "pollinations-flux")
+
+        runMode = StrPref(sp, "runMode", "hybrid")
+        humanize = BoolPref(sp, "humanize", true)
+        autoLearn = BoolPref(sp, "autoLearn", true)
+        autoRecover = BoolPref(sp, "autoRecover", true)
+        uiTreeVision = BoolPref(sp, "uiTreeVision", true)
+        crossApp = BoolPref(sp, "crossApp", true)
+        screenAware = BoolPref(sp, "screenAware", true)
+        loopInfinite = BoolPref(sp, "loopInfinite", false)
+        durationSec = IntPref(sp, "durationSec", 180)
+        tapRandom = BoolPref(sp, "tapRandom", true)
+        tapFixed = FloatPref(sp, "tapFixed", 1.2f)
+        tapMin = FloatPref(sp, "tapMin", 0.8f)
+        tapMax = FloatPref(sp, "tapMax", 2.4f)
+
+        riskGreen = BoolPref(sp, "riskGreen", true)
+        riskOrange = BoolPref(sp, "riskOrange", true)
+        riskRed = BoolPref(sp, "riskRed", true)
+        lowBattery = BoolPref(sp, "lowBattery", true)
+        wifiLost = BoolPref(sp, "wifiLost", true)
+        captcha = BoolPref(sp, "captcha", true)
+        targetLimitOn = BoolPref(sp, "targetLimitOn", true)
+        targetLimit = IntPref(sp, "targetLimit", 15)
+
+        syncKeys = BoolPref(sp, "syncKeys", true)
+        syncHistory = BoolPref(sp, "syncHistory", true)
+        syncFiles = BoolPref(sp, "syncFiles", true)
+        lanControl = BoolPref(sp, "lanControl", true)
+        acceptAgent = BoolPref(sp, "acceptAgent", true)
+        syncClipboard = BoolPref(sp, "syncClipboard", true)
+        micCam = BoolPref(sp, "micCam", false)
+        lastPairing = StrPref(sp, "lastPairing", "")
+
+        naturalTap = BoolPref(sp, "naturalTap", true)
+        askBeforePost = BoolPref(sp, "askBeforePost", true)
+
+        webSearch = BoolPref(sp, "webSearch", false)
+        thinking = BoolPref(sp, "thinking", false)
+        imgRatio = StrPref(sp, "imgRatio", "9:16")
+        imgStyle = StrPref(sp, "imgStyle", "Điện ảnh")
+
+        skills.clear(); skills.addAll(SkillRepository.loadAll(app))
+        memories.clear(); memories.addAll(loadMemories())
+        schedules.clear(); schedules.addAll(ScheduleRepository.load(app))
+        sessions = loadSessions()
+        log("Hệ thống", "GlassAgent Android khởi động")
+    }
+
+    // ---------------- Tiện ích ----------------
+    fun newId(): String = "s" + System.currentTimeMillis() + (Math.random() * 1000).toInt()
+
+    fun onMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else main.post { block() }
+    }
+
+    fun log(tag: String, msg: String) {
+        val t = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date())
+        onMain {
+            logs.add(LogEntry(t, tag, msg))
+            while (logs.size > 300) logs.removeAt(0)
+        }
+    }
+
+    fun logCategory(tag: String): String = when (tag) {
+        "Agent", "Auto Click", "Ghi" -> "Agent"
+        "PC", "LAN" -> "PC"
+        "Kĩ Năng", "Lịch" -> "Kĩ Năng"
+        else -> "Hệ thống"
+    }
+
+    fun effectiveTheme(): ThemeInfo =
+        if (autoTheme.value) Themes.byKey(Themes.keyForMode(mode)) else Themes.byKey(theme.value)
+
+    fun glass(): GlassMode = GlassMode.fromKey(glassMode.value)
+
+    fun isLightGlass(): Boolean =
+        glass() == GlassMode.LIGHT || (glass() == GlassMode.LIQUID && effectiveTheme().key == "terranova")
+
+    fun hasKey(provider: String): Boolean = keys.activeKey(provider) != null
+
+    fun currentSlot(): String {
+        val s = greetSlot.value
+        if (s != "auto") return s
+        return Greetings.slotOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+    }
+
+    // ---------------- Phiên trò chuyện ----------------
+    fun session(id: String): Session? = sessions.firstOrNull { it.id == id }
+
+    fun currentMessages(): List<Msg> = session(currentSessionId)?.messages ?: emptyList()
+
+    fun currentCodeHtml(): String = session(currentSessionId)?.codeHtml ?: ""
+
+    private fun upsert(id: String, modeKey: String, block: (Session) -> Session) {
+        val existing = session(id)
+        val base = existing ?: Session(id, modeKey, "Phiên mới", false, System.currentTimeMillis(), emptyList())
+        val updated = block(base).copy(updatedAt = System.currentTimeMillis())
+        sessions = if (existing == null) sessions + updated else sessions.map { if (it.id == id) updated else it }
+        saveSessions()
+    }
+
+    fun addMsg(msg: Msg, sessionId: String = currentSessionId, modeKey: String = mode.key) {
+        onMain {
+            upsert(sessionId, modeKey) { s ->
+                val title = if (s.messages.isEmpty() && msg.role == "user") msg.text.take(30) else s.title
+                s.copy(messages = s.messages + msg, title = title)
+            }
+        }
+    }
+
+    fun setCodeHtml(html: String, sessionId: String = currentSessionId) {
+        onMain { upsert(sessionId, Mode.CODE.key) { it.copy(codeHtml = html) } }
+    }
+
+    fun newSession() {
+        currentSessionId = newId()
+        plusMenuOpen = false
+        drawerOpen = false
+    }
+
+    fun openSession(id: String) {
+        val s = session(id) ?: return
+        mode = Mode.fromKey(s.mode)
+        currentSessionId = id
+        drawerOpen = false
+    }
+
+    fun switchMode(m: Mode) {
+        mode = m
+        modeMenuOpen = false
+        plusMenuOpen = false
+        val latest = sessions.filter { it.mode == m.key }.maxByOrNull { it.updatedAt }
+        currentSessionId = latest?.id ?: newId()
+    }
+
+    fun togglePin(id: String) {
+        sessions = sessions.map { if (it.id == id) it.copy(pinned = !it.pinned) else it }
+        saveSessions()
+    }
+
+    fun rename(id: String, title: String) {
+        val t = title.trim()
+        if (t.isEmpty()) return
+        sessions = sessions.map { if (it.id == id) it.copy(title = t) else it }
+        saveSessions()
+    }
+
+    fun duplicate(id: String) {
+        val s = session(id) ?: return
+        val copy = s.copy(id = newId(), title = s.title + " (bản sao)", pinned = false, updatedAt = System.currentTimeMillis())
+        sessions = sessions + copy
+        saveSessions()
+    }
+
+    fun delete(id: String) {
+        sessions = sessions.filter { it.id != id }
+        if (currentSessionId == id) currentSessionId = newId()
+        saveSessions()
+    }
+
+    fun sortedSessions(): List<Session> =
+        sessions.sortedWith(compareByDescending<Session> { it.pinned }.thenByDescending { it.updatedAt })
+
+    // ---------------- Lưu và đọc ----------------
+    private fun sessionsFile() = File(app.filesDir, "sessions.json")
+
+    private fun saveSessions() {
+        try {
+            val arr = JSONArray()
+            sessions.forEach { s ->
+                val o = JSONObject()
+                o.put("id", s.id).put("mode", s.mode).put("title", s.title)
+                o.put("pinned", s.pinned).put("updatedAt", s.updatedAt).put("codeHtml", s.codeHtml)
+                val ms = JSONArray()
+                s.messages.forEach { m ->
+                    val mo = JSONObject()
+                    mo.put("role", m.role).put("text", m.text)
+                    if (m.thinking != null) mo.put("thinking", m.thinking)
+                    if (m.imagePath != null) mo.put("imagePath", m.imagePath)
+                    mo.put("sources", JSONArray(m.sources))
+                    mo.put("attachments", JSONArray(m.attachments))
+                    ms.put(mo)
+                }
+                o.put("messages", ms)
+                arr.put(o)
+            }
+            sessionsFile().writeText(arr.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadSessions(): List<Session> {
+        return try {
+            val f = sessionsFile()
+            if (!f.exists()) return emptyList()
+            val arr = JSONArray(f.readText())
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val ma = o.optJSONArray("messages") ?: JSONArray()
+                val msgs = (0 until ma.length()).map { j ->
+                    val mo = ma.getJSONObject(j)
+                    val src = mo.optJSONArray("sources")
+                    val att = mo.optJSONArray("attachments")
+                    Msg(
+                        role = mo.optString("role", "ai"),
+                        text = mo.optString("text", ""),
+                        thinking = if (mo.has("thinking")) mo.optString("thinking") else null,
+                        sources = if (src != null) (0 until src.length()).map { src.getString(it) } else emptyList(),
+                        imagePath = if (mo.has("imagePath")) mo.optString("imagePath") else null,
+                        attachments = if (att != null) (0 until att.length()).map { att.getString(it) } else emptyList(),
+                    )
+                }
+                Session(
+                    id = o.getString("id"),
+                    mode = o.optString("mode", "chat"),
+                    title = o.optString("title", "Phiên"),
+                    pinned = o.optBoolean("pinned", false),
+                    updatedAt = o.optLong("updatedAt", 0L),
+                    messages = msgs,
+                    codeHtml = o.optString("codeHtml", ""),
+                )
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    // ---------------- Kĩ Năng và Bộ nhớ ----------------
+    fun saveSkills() = SkillRepository.saveAll(app, skills.toList())
+
+    fun upsertSkill(s: Skill) {
+        onMain {
+            val i = skills.indexOfFirst { it.id == s.id }
+            if (i >= 0) skills[i] = s else skills.add(s)
+            saveSkills()
+        }
+    }
+
+    fun removeSkill(id: String) {
+        skills.removeAll { it.id == id }
+        saveSkills()
+    }
+
+    private fun memFile() = File(app.filesDir, "memories.json")
+
+    private fun loadMemories(): List<MemoryItem> {
+        return try {
+            val f = memFile()
+            if (!f.exists()) {
+                return listOf(
+                    MemoryItem("Tự học", "Khi hiện popup cập nhật, bấm Để sau rồi tiếp tục."),
+                    MemoryItem("Thói quen", "Nhịp chạm tự nhiên khoảng 1 đến 2 giây giữa các bước."),
+                )
+            }
+            val a = JSONArray(f.readText())
+            (0 until a.length()).map { MemoryItem(a.getJSONObject(it).optString("tag"), a.getJSONObject(it).optString("text")) }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun saveMemories() {
+        try {
+            val a = JSONArray()
+            memories.forEach { a.put(JSONObject().put("tag", it.tag).put("text", it.text)) }
+            memFile().writeText(a.toString())
+        } catch (_: Exception) {
+        }
+    }
+
+    fun addMemory(tag: String, text: String) {
+        onMain {
+            memories.add(MemoryItem(tag, text))
+            saveMemories()
+        }
+    }
+
+    fun saveSchedules() = ScheduleRepository.save(app, schedules.toList())
+}

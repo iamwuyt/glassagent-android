@@ -1,0 +1,204 @@
+package com.glassagent.android
+
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.glassagent.android.bridge.QrPairingScanner
+import com.glassagent.android.bridge.RemoteMicCamStreamer
+import com.glassagent.android.data.AppState
+import com.glassagent.android.data.Mode
+import com.glassagent.android.ui.Pickers
+import com.glassagent.android.ui.components.HistoryDrawer
+import com.glassagent.android.ui.components.ModeMenu
+import com.glassagent.android.ui.components.Perms
+import com.glassagent.android.ui.components.SettingsSheet
+import com.glassagent.android.ui.components.TopBar
+import com.glassagent.android.ui.screens.AgentWorkspace
+import com.glassagent.android.ui.screens.ChatWorkspace
+import com.glassagent.android.ui.screens.CodeWorkspace
+import com.glassagent.android.ui.screens.ImageWorkspace
+import com.glassagent.android.ui.theme.BackgroundVideo
+import com.glassagent.android.ui.theme.GlassTheme
+import com.glassagent.android.ui.theme.RippleLayer
+import com.journeyapps.barcodescanner.ScanContract
+import kotlinx.coroutines.launch
+import java.io.File
+
+class MainActivity : ComponentActivity() {
+    private var streamer: RemoteMicCamStreamer? = null
+
+    private var imageCb: ((Uri?) -> Unit)? = null
+    private var importCb: ((String?) -> Unit)? = null
+    private var qrCb: ((String?) -> Unit)? = null
+    private var permCb: (() -> Unit)? = null
+    private var pendingExportText: String = ""
+    private var pendingExportFile: String? = null
+
+    private val imageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        imageCb?.invoke(uri); imageCb = null
+    }
+    private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val text = try {
+            if (uri == null) null else contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+        } catch (e: Exception) {
+            null
+        }
+        importCb?.invoke(text); importCb = null
+    }
+    private val exportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        if (uri != null) {
+            try {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    val f = pendingExportFile
+                    if (f != null) out.write(File(f).readBytes()) else out.write(pendingExportText.toByteArray(Charsets.UTF_8))
+                }
+                AppState.log("Hệ thống", "Đã lưu tệp")
+            } catch (e: Exception) {
+                AppState.log("Hệ thống", "Không lưu được tệp: " + e.message)
+            }
+        }
+        pendingExportFile = null
+    }
+    private val qrLauncher = registerForActivityResult(ScanContract()) { res ->
+        val c = res?.contents
+        if (c != null) AppState.lastPairing.set(c)
+        qrCb?.invoke(c); qrCb = null
+    }
+    private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        AppState.permTick++
+        if (ok) permCb?.invoke()
+        permCb = null
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        streamer = RemoteMicCamStreamer(this)
+
+        Pickers.pickImage = { cb -> imageCb = cb; imageLauncher.launch("image/*") }
+        Pickers.importText = { cb -> importCb = cb; importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
+        Pickers.exportText = { name, content, _ ->
+            if (name.startsWith("image:")) {
+                pendingExportFile = name.removePrefix("image:")
+                pendingExportText = ""
+                exportLauncher.launch("glassagent_" + System.currentTimeMillis() + ".png")
+            } else {
+                pendingExportFile = null
+                pendingExportText = content
+                exportLauncher.launch(name)
+            }
+        }
+        Pickers.scanQr = { cb ->
+            val go = {
+                qrCb = cb
+                qrLauncher.launch(QrPairingScanner.options())
+            }
+            if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) go()
+            else {
+                permCb = go
+                permLauncher.launch(android.Manifest.permission.CAMERA)
+            }
+        }
+        Pickers.requestOverlay = {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        }
+        Pickers.openAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        Pickers.requestNotifications = {
+            if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        Pickers.requestAllFiles = {
+            try {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+                }
+            } catch (e: Exception) {
+                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        }
+        Pickers.requestExactAlarm = {
+            if (Build.VERSION.SDK_INT >= 31) {
+                startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
+            }
+        }
+        Perms.ask = { perm, then ->
+            if (ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED) then()
+            else {
+                permCb = then
+                permLauncher.launch(perm)
+            }
+        }
+
+        lifecycleScope.launch {
+            snapshotFlow { AppState.micToPc }.collect { on -> if (on) streamer?.startMic() else streamer?.stopMic() }
+        }
+        lifecycleScope.launch {
+            snapshotFlow { AppState.camToPc }.collect { on -> if (on) streamer?.startCamera() else streamer?.stopCamera() }
+        }
+
+        setContent {
+            GlassTheme { Root() }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppState.permTick++
+    }
+
+    override fun onDestroy() {
+        streamer?.stopAll()
+        super.onDestroy()
+    }
+
+    @Composable
+    private fun Root() {
+        BackHandler(AppState.settingsOpen || AppState.drawerOpen || AppState.modeMenuOpen || AppState.plusMenuOpen) {
+            when {
+                AppState.settingsOpen -> AppState.settingsOpen = false
+                AppState.drawerOpen -> AppState.drawerOpen = false
+                else -> {
+                    AppState.modeMenuOpen = false
+                    AppState.plusMenuOpen = false
+                }
+            }
+        }
+        Box(Modifier.fillMaxSize()) {
+            BackgroundVideo(AppState.effectiveTheme())
+            RippleLayer(AppState.ripple.value) {
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                    TopBar()
+                    Box(Modifier.weight(1f)) {
+                        when (AppState.mode) {
+                            Mode.CHAT -> ChatWorkspace()
+                            Mode.IMAGE -> ImageWorkspace()
+                            Mode.AGENT -> AgentWorkspace()
+                            Mode.CODE -> CodeWorkspace()
+                        }
+                    }
+                }
+                Box(Modifier.fillMaxSize().statusBarsPadding()) { ModeMenu() }
+                HistoryDrawer()
+                SettingsSheet()
+            }
+        }
+    }
+}

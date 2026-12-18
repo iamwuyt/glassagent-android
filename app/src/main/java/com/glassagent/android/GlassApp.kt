@@ -1,0 +1,11 @@
+package com.glassagent.android
+
+import android.app.Application
+import com.glassagent.android.data.AppState
+
+class GlassApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        AppState.init(this)
+    }
+}

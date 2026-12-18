@@ -1,0 +1,116 @@
+package com.glassagent.android.data
+
+enum class Mode(val key: String, val label: String, val subtitle: String) {
+    CHAT("chat", "Chat", "Tìm kiếm Web và Suy nghĩ"),
+    IMAGE("img", "Tạo ảnh", "Studio ConSentinel"),
+    AGENT("agent", "Agent", "Điều khiển OS và Tự động hóa"),
+    CODE("code", "Code Web", "Viết code và Xem Website");
+
+    companion object {
+        fun fromKey(k: String): Mode = values().firstOrNull { it.key == k } ?: CHAT
+    }
+}
+
+enum class GlassMode(val key: String, val label: String) {
+    LIQUID("liquid", "Kính Lỏng"),
+    LIGHT("light", "Kính Sáng"),
+    DARK("dark", "Kính Tối");
+
+    companion object {
+        fun fromKey(k: String): GlassMode = values().firstOrNull { it.key == k } ?: LIQUID
+    }
+}
+
+data class ThemeInfo(
+    val key: String,
+    val label: String,
+    val note: String,
+    val videoUrl: String,
+    val posterUrl: String?,
+    val mode: Mode?,
+)
+
+object Themes {
+    private const val BASE = "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/"
+    val all = listOf(
+        ThemeInfo("classic", "Hoàng hôn", "Mặc định", BASE + "hf_20260826_124724_bc041163-d651-425f-aea3-2acc1efc2c96.mp4", null, null),
+        ThemeInfo("terranova", "Terranova", "Chat sáng", BASE + "hf_20260816_125506_3a597378-ec85-4ebd-bd22-03b45508ac62.mp4", null, Mode.CHAT),
+        ThemeInfo("consentinel", "ConSentinel", "Tạo ảnh", BASE + "hf_20260912_105953_21ad8049-9088-4a00-bad3-aee6b5575a2b.mp4", BASE + "hf_20260912_105822_bf7c2d53-9957-4521-bbbf-7c1ab7a70130.png", Mode.IMAGE),
+        ThemeInfo("equilibrium", "Equilibrium", "Code Web", BASE + "hf_20260511_230229_7c9bc431-46cf-489a-948d-e8144d8eb5d4.mp4", null, Mode.CODE),
+        ThemeInfo("lumen", "LŪMEN", "Agent tối", BASE + "hf_20260813_115057_94c3699b-0fd1-4124-bcf3-3626bb8c1f77.mp4", null, Mode.AGENT),
+    )
+
+    fun byKey(key: String): ThemeInfo = all.firstOrNull { it.key == key } ?: all[0]
+
+    /** Nền tự đổi theo chế độ làm việc (giống maket: Chat dùng Hoàng hôn). */
+    fun keyForMode(mode: Mode): String = when (mode) {
+        Mode.CHAT -> "classic"
+        Mode.IMAGE -> "consentinel"
+        Mode.CODE -> "equilibrium"
+        Mode.AGENT -> "lumen"
+    }
+}
+
+data class Msg(
+    val role: String, // "user" hoặc "ai"
+    val text: String,
+    val thinking: String? = null,
+    val sources: List<String> = emptyList(),
+    val imagePath: String? = null,
+    val attachments: List<String> = emptyList(),
+)
+
+data class Session(
+    val id: String,
+    val mode: String,
+    val title: String,
+    val pinned: Boolean,
+    val updatedAt: Long,
+    val messages: List<Msg>,
+    val codeHtml: String = "",
+)
+
+data class SkillStep(
+    val order: Int,
+    val type: String, // tap, swipe, input, wait, back, home
+    val xRatio: Double = 0.0,
+    val yRatio: Double = 0.0,
+    val targetText: String = "",
+    val resourceId: String = "",
+    val fromX: Double = 0.0,
+    val fromY: Double = 0.0,
+    val toX: Double = 0.0,
+    val toY: Double = 0.0,
+    val durationMs: Int = 400,
+    val delayMin: Double = 0.8,
+    val delayMax: Double = 1.8,
+    val riskTier: String = "green",
+    val text: String = "",
+)
+
+data class MemoryItem(val tag: String, val text: String)
+
+data class Skill(
+    val id: String,
+    val name: String,
+    val trigger: String = "",
+    val mode: String = "hybrid",
+    val humanize: Boolean = true,
+    val steps: List<SkillStep> = emptyList(),
+    val memories: List<MemoryItem> = emptyList(),
+    val enabled: Boolean = true,
+    val successRate: Int = 0,
+    val runs: Int = 0,
+)
+
+data class ScheduleItem(
+    val id: String,
+    val sourceId: String, // id Kĩ Năng hoặc "current"
+    val sourceName: String,
+    val hour: Int,
+    val minute: Int,
+    val freq: String, // daily, weekdays, once
+    val enabled: Boolean = true,
+)
+
+data class LogEntry(val time: String, val tag: String, val msg: String)
