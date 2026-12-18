@@ -15,6 +15,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -54,7 +57,7 @@ import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
 import com.glassagent.android.ui.theme.OrangeDark
 import com.glassagent.android.ui.theme.OrangeLight
-import com.glassagent.android.ui.theme.glass
+import com.glassagent.android.ui.theme.BeVietnam
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Cầu nối xin quyền runtime do MainActivity gán. */
@@ -141,61 +144,71 @@ fun CapsuleComposer(
     onPlus: (() -> Unit)?,
     statusDots: List<Color> = emptyList(),
     chips: (@Composable () -> Unit)? = null,
+    trailingText: String? = null,
+    sendLabel: String? = null,
 ) {
     val p = LocalGlass.current
     val sendCb by rememberUpdatedState(onSend)
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+    val pill = RoundedCornerShape(50)
+    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp)) {
         if (chips != null) {
             Row(Modifier.padding(bottom = 6.dp, start = 4.dp)) { chips() }
         }
         Row(
-            Modifier.fillMaxWidth().glass(RoundedCornerShape(50)).padding(start = 6.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().height(46.dp).glassPanel(pill).clip(pill).padding(start = 8.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onPlus != null) {
                 Box(
-                    Modifier.size(34.dp).clip(CircleShape).background(p.chip).tap(onPlus),
+                    Modifier.size(32.dp).clip(CircleShape).background(p.chip).tap(onPlus),
                     contentAlignment = Alignment.Center,
-                ) { GText("+", size = 19f, weight = FontWeight.Medium, maxLines = 1) }
-            } else {
-                Box(Modifier.size(8.dp))
+                ) { GText("+", size = 16f, weight = FontWeight.Bold, maxLines = 1) }
             }
-            Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
-                if (AppState.composerDraft.isEmpty()) GText(hint, size = 13f, sub = true, maxLines = 1)
+            Box(Modifier.weight(1f).padding(horizontal = if (onPlus != null) 10.dp else 6.dp), contentAlignment = Alignment.CenterStart) {
+                if (AppState.composerDraft.isEmpty()) GText(hint, size = 12f, color = p.text.copy(alpha = 0.55f), maxLines = 1)
                 BasicTextField(
                     value = AppState.composerDraft,
                     onValueChange = { AppState.composerDraft = it },
-                    maxLines = 4,
-                    textStyle = TextStyle(color = p.text, fontSize = 13.sp),
+                    maxLines = 2,
+                    textStyle = TextStyle(color = p.text, fontSize = 12.sp, fontFamily = BeVietnam),
                     cursorBrush = SolidColor(Orange),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            statusDots.forEach {
-                Dot(it, 7)
-                Box(Modifier.size(4.dp))
+            if (trailingText != null) {
+                GText(trailingText, size = 10f, weight = FontWeight.SemiBold, alpha = 0.7f, maxLines = 1, modifier = Modifier.padding(end = 6.dp))
             }
-            SendButton(voice, sendCb)
+            if (statusDots.isNotEmpty()) {
+                Row(Modifier.padding(end = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    statusDots.forEach { Dot(it, 8) }
+                }
+            }
+            if (sendLabel != null) {
+                GBtn(sendLabel, sendCb, warm = true, size = 12f, weight = FontWeight.Bold, shape = pill, h = 14.dp, v = 6.dp)
+            } else {
+                SendButton(voice, sendCb)
+            }
         }
     }
 }
 
 @Composable
 private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
+    val p = LocalGlass.current
     val tapCb by rememberUpdatedState(onTapSend)
     val transition = rememberInfiniteTransition(label = "pulse")
     val ringScale by transition.animateFloat(
-        initialValue = 1f, targetValue = 2.1f,
+        initialValue = 1f, targetValue = 1.5f,
         animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "ringScale",
     )
     val ringAlpha by transition.animateFloat(
-        initialValue = 0.55f, targetValue = 0f,
+        initialValue = 0.5f, targetValue = 0f,
         animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "ringAlpha",
     )
-    Box(contentAlignment = Alignment.Center) {
+    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
         if (voice.holding) {
             Box(
-                Modifier.size(36.dp).graphicsLayer {
+                Modifier.size(32.dp).graphicsLayer {
                     scaleX = ringScale
                     scaleY = ringScale
                     alpha = ringAlpha
@@ -203,8 +216,8 @@ private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
             )
         }
         Box(
-            Modifier.size(36.dp).scale(if (voice.holding) 1.08f else 1f).clip(CircleShape)
-                .background(Brush.linearGradient(listOf(OrangeLight, Orange, OrangeDark)))
+            Modifier.size(32.dp).scale(if (voice.holding) 1.06f else 1f)
+                .background(p.warmFill, CircleShape).border(1.dp, p.warmBorder, CircleShape).clip(CircleShape)
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown()
@@ -219,6 +232,6 @@ private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
                     }
                 },
             contentAlignment = Alignment.Center,
-        ) { GText("↑", size = 17f, weight = FontWeight.Bold, color = Color.White, maxLines = 1) }
+        ) { GText("↑", size = 15f, weight = FontWeight.Bold, color = p.warmText, maxLines = 1) }
     }
 }

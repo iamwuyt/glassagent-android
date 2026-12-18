@@ -1,9 +1,7 @@
 package com.glassagent.android.ui.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,20 +23,17 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -46,13 +41,13 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.glassagent.android.ui.theme.BeVietnam
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
-import com.glassagent.android.ui.theme.OrangeDark
-import com.glassagent.android.ui.theme.OrangeLight
-import kotlinx.coroutines.launch
 
 @Composable
 fun Modifier.tap(onClick: () -> Unit): Modifier =
@@ -62,7 +57,7 @@ fun Modifier.tap(onClick: () -> Unit): Modifier =
 fun GText(
     text: String,
     modifier: Modifier = Modifier,
-    size: Float = 13f,
+    size: Float = 12f,
     weight: FontWeight = FontWeight.Normal,
     sub: Boolean = false,
     color: Color? = null,
@@ -70,10 +65,13 @@ fun GText(
     align: TextAlign? = null,
     mono: Boolean = false,
     lineHeight: Float = 0f,
+    spacing: Float = 0f,
+    alpha: Float = 1f,
 ) {
     val p = LocalGlass.current
-    val c = color ?: if (sub) p.sub else p.text
-    val shadow = if (p.liquid && !p.light) Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 1f), 4f) else null
+    val base = color ?: if (sub) p.sub else p.text
+    val c = if (alpha < 1f) base.copy(alpha = base.alpha * alpha) else base
+    val shadow = if (p.shadowText) Shadow(Color(0x7A000000), Offset(0f, 1f), 4f) else null
     BasicText(
         text = text,
         modifier = modifier,
@@ -84,11 +82,43 @@ fun GText(
             fontSize = size.sp,
             fontWeight = weight,
             textAlign = align ?: TextAlign.Unspecified,
-            fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+            fontFamily = if (mono) FontFamily.Monospace else BeVietnam,
             shadow = shadow,
+            letterSpacing = if (spacing != 0f) spacing.em else androidx.compose.ui.unit.TextUnit.Unspecified,
             lineHeight = if (lineHeight > 0f) lineHeight.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
         ),
     )
+}
+
+/** Nút kính chuẩn của maket (.glass-btn); warm = biến thể cam (.gb-warm, .gb-sky, .gb-emerald...). */
+@Composable
+fun GBtn(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    warm: Boolean = false,
+    enabled: Boolean = true,
+    size: Float = 12f,
+    weight: FontWeight = FontWeight.SemiBold,
+    shape: Shape = RoundedCornerShape(12.dp),
+    h: Dp = 12.dp,
+    v: Dp = 8.dp,
+    textColor: Color? = null,
+) {
+    val p = LocalGlass.current
+    val fill = if (warm) p.warmFill else p.btnFill
+    val bd = if (warm) p.warmBorder else p.btnBorder
+    val tc = textColor ?: if (warm) p.warmText else p.btnText
+    Box(
+        modifier.alpha(if (enabled) 1f else 0.45f)
+            .background(fill, shape).border(1.dp, bd, shape).clip(shape)
+            .drawBehind { drawLine(p.highlight, Offset(this.size.height * 0.35f, 1f), Offset(this.size.width - this.size.height * 0.35f, 1f), 1.5f) }
+            .tap { if (enabled) onClick() }
+            .padding(horizontal = h, vertical = v),
+        contentAlignment = Alignment.Center,
+    ) {
+        GText(text, size = size, weight = weight, color = tc, maxLines = 1, align = TextAlign.Center)
+    }
 }
 
 @Composable
@@ -98,122 +128,85 @@ fun GlassButton(
     modifier: Modifier = Modifier,
     primary: Boolean = false,
     enabled: Boolean = true,
-    fontSize: Float = 12f,
+    fontSize: Float = 11f,
 ) {
-    val p = LocalGlass.current
-    val shape = RoundedCornerShape(50)
-    val sheen = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    val bg: Modifier = if (primary) {
-        Modifier.background(Brush.linearGradient(listOf(OrangeLight, Orange, OrangeDark)), shape)
-    } else {
-        Modifier.background(p.chip, shape).border(1.dp, p.border, shape)
-    }
-    Box(
-        modifier
-            .alpha(if (enabled) 1f else 0.45f)
-            .then(bg)
-            .clip(shape)
-            .drawWithContent {
-                drawContent()
-                val f = sheen.value
-                if (f > 0f && f < 1f) {
-                    val x = -size.width * 0.4f + f * size.width * 1.8f
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            listOf(Color.Transparent, Color.White.copy(alpha = 0.38f), Color.Transparent),
-                            startX = x, endX = x + size.width * 0.4f,
-                        )
-                    )
-                }
-            }
-            .tap {
-                if (enabled) {
-                    scope.launch {
-                        sheen.snapTo(0f)
-                        sheen.animateTo(1f, tween(320))
-                    }
-                    onClick()
-                }
-            }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        GText(text, size = fontSize, weight = FontWeight.SemiBold, color = if (primary) Color.White else null, maxLines = 1)
-    }
+    GBtn(text, onClick, modifier, warm = primary, enabled = enabled, size = fontSize, v = 7.dp)
 }
 
+/** Nút lựa chọn: đang chọn = nút cam, chưa chọn = viền mờ (.border bg-white/8). */
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val p = LocalGlass.current
-    val shape = RoundedCornerShape(50)
-    val bg = if (selected) Modifier.background(Brush.linearGradient(listOf(OrangeLight, Orange, OrangeDark)), shape)
-    else Modifier.background(p.chip, shape).border(1.dp, p.border, shape)
-    Box(modifier.then(bg).clip(shape).tap(onClick).padding(horizontal = 12.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-        GText(text, size = 11.5f, weight = FontWeight.Medium, color = if (selected) Color.White else null, maxLines = 1)
-    }
+    OptionBtn(text, selected, onClick, modifier)
 }
 
 @Composable
-fun GSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+fun OptionBtn(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Float = 10.5f,
+    shape: Shape = RoundedCornerShape(12.dp),
+    v: Dp = 6.dp,
+) {
     val p = LocalGlass.current
-    val x by animateDpAsState(if (checked) 16.dp else 0.dp, tween(160), label = "sw")
-    Box(
-        Modifier.size(38.dp, 22.dp).clip(CircleShape)
-            .background(if (checked) Orange else p.sub.copy(alpha = 0.35f))
-            .tap { onChange(!checked) }.padding(3.dp)
-    ) {
+    if (selected) {
+        GBtn(text, onClick, modifier, warm = true, size = size, shape = shape, h = 8.dp, v = v)
+    } else {
+        Box(
+            modifier.background(p.unselFill, shape).border(1.dp, p.unselBorder, shape).clip(shape).tap(onClick)
+                .padding(horizontal = 8.dp, vertical = v),
+            contentAlignment = Alignment.Center,
+        ) { GText(text, size = size, weight = FontWeight.SemiBold, color = p.unselText, maxLines = 1, align = TextAlign.Center) }
+    }
+}
+
+/** Công tắc 36x20 của maket: tắt xám, bật gradient cam có quầng sáng, núm trắng 16. */
+@Composable
+fun GSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
+    val x by animateDpAsState(if (checked) 16.dp else 0.dp, spring(dampingRatio = 0.6f, stiffness = 500f), label = "sw")
+    val track = if (checked) {
+        Modifier.background(Brush.linearGradient(listOf(Color(0xFFFB923C), Color(0xFFEA580C))), CircleShape)
+    } else {
+        Modifier.background(Color(0x59949FB8), CircleShape)
+    }
+    Box(Modifier.size(36.dp, 20.dp).then(track).clip(CircleShape).tap { onChange(!checked) }.padding(2.dp)) {
         Box(Modifier.offset(x = x).size(16.dp).clip(CircleShape).background(Color.White))
     }
 }
 
-/** Dòng công tắc gọn đúng 1 dòng. */
+/** Dòng công tắc: chữ 11.5 đậm vừa bên trái, công tắc bên phải. */
 @Composable
 fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        GText(label, modifier = Modifier.weight(1f).padding(end = 10.dp), size = 12.5f, maxLines = 1)
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        GText(label, modifier = Modifier.weight(1f).padding(end = 10.dp), size = 11.5f, weight = FontWeight.Medium, maxLines = 2)
         GSwitch(checked, onChange)
     }
 }
 
-/** Dòng tích chọn gọn đúng 1 dòng. */
+/** Giữ lại cho các màn hình cũ: dòng tích chọn dùng công tắc của maket. */
 @Composable
 fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, trailing: (@Composable () -> Unit)? = null) {
-    val p = LocalGlass.current
-    Row(Modifier.fillMaxWidth().tap { onChange(!checked) }.padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            Modifier.size(18.dp).clip(RoundedCornerShape(5.dp))
-                .background(if (checked) Orange else Color.Transparent)
-                .border(1.5.dp, if (checked) Orange else p.sub, RoundedCornerShape(5.dp)),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) {
-                Canvas(Modifier.size(12.dp)) {
-                    val path = Path().apply {
-                        moveTo(size.width * 0.12f, size.height * 0.55f)
-                        lineTo(size.width * 0.42f, size.height * 0.85f)
-                        lineTo(size.width * 0.9f, size.height * 0.18f)
-                    }
-                    drawPath(path, Color.White, style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round))
-                }
-            }
-        }
-        GText(label, modifier = Modifier.weight(1f).padding(start = 10.dp), size = 12.5f, maxLines = 1)
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        GText(label, modifier = Modifier.weight(1f).padding(end = 10.dp), size = 11.5f, weight = FontWeight.Medium, maxLines = 2)
         if (trailing != null) trailing()
+        GSwitch(checked, onChange)
     }
 }
 
+/** Tiêu đề mục trong thẻ: 10px đậm, chữ hoa, màu cam nhạt. */
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    GText(text.uppercase(), modifier = modifier.padding(top = 12.dp, bottom = 4.dp), size = 10.5f, weight = FontWeight.SemiBold, sub = true, maxLines = 1)
+    val p = LocalGlass.current
+    GText(text.uppercase(), modifier = modifier.padding(top = 4.dp, bottom = 2.dp), size = 10f, weight = FontWeight.Bold, color = p.label, maxLines = 1, spacing = 0.05f)
 }
 
 @Composable
 fun Stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        GText(label, modifier = Modifier.weight(1f), size = 12.5f, maxLines = 1)
-        SmallRound("-", onMinus)
-        GText(value, modifier = Modifier.width(58.dp), size = 12.5f, weight = FontWeight.SemiBold, align = TextAlign.Center, maxLines = 1)
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        GText(label, modifier = Modifier.weight(1f), size = 11f, weight = FontWeight.Medium, maxLines = 1)
+        SmallRound("−", onMinus)
+        GText(value, modifier = Modifier.width(56.dp), size = 11f, weight = FontWeight.SemiBold, align = TextAlign.Center, maxLines = 1)
         SmallRound("+", onPlus)
     }
 }
@@ -222,11 +215,12 @@ fun Stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Uni
 fun SmallRound(symbol: String, onClick: () -> Unit) {
     val p = LocalGlass.current
     Box(
-        Modifier.size(28.dp).clip(CircleShape).background(p.chip).border(1.dp, p.border, CircleShape).tap(onClick),
+        Modifier.size(24.dp).clip(CircleShape).background(p.unselFill).border(1.dp, p.unselBorder, CircleShape).tap(onClick),
         contentAlignment = Alignment.Center,
-    ) { GText(symbol, size = 15f, weight = FontWeight.Bold, maxLines = 1) }
+    ) { GText(symbol, size = 13f, weight = FontWeight.Bold, color = p.unselText, maxLines = 1) }
 }
 
+/** Ô nhập .glass-field: bo 11, đệm 6.5/9, chữ 11. */
 @Composable
 fun GlassField(
     value: String,
@@ -238,19 +232,19 @@ fun GlassField(
     mono: Boolean = false,
 ) {
     val p = LocalGlass.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(11.dp)
     Box(
-        modifier.clip(shape).background(p.chip).border(1.dp, p.border, shape).padding(horizontal = 12.dp, vertical = 9.dp),
+        modifier.clip(shape).background(p.fieldFill, shape).border(1.dp, p.fieldBorder, shape).padding(horizontal = 9.dp, vertical = 7.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        if (value.isEmpty()) GText(hint, size = 12.5f, sub = true, maxLines = 1)
+        if (value.isEmpty()) GText(hint, size = 11f, color = p.text.copy(alpha = 0.5f), maxLines = 1)
         BasicTextField(
             value = value,
             onValueChange = onChange,
             singleLine = singleLine,
             textStyle = TextStyle(
-                color = p.text, fontSize = 12.5.sp,
-                fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+                color = p.text, fontSize = 11.sp,
+                fontFamily = if (mono) FontFamily.Monospace else BeVietnam,
             ),
             cursorBrush = SolidColor(Orange),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
@@ -259,11 +253,34 @@ fun GlassField(
     }
 }
 
+/** Thẻ trong Cài đặt: bo 16, viền mờ, đệm 10, các mục cách nhau 10. */
 @Composable
 fun GlassCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val p = LocalGlass.current
-    val shape = RoundedCornerShape(18.dp)
-    Column(modifier.fillMaxWidth().clip(shape).background(p.chip, shape).border(1.dp, p.border, shape).padding(12.dp)) { content() }
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier.fillMaxWidth().clip(shape).background(p.cardFill, shape).border(1.dp, p.cardBorder, shape).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
+}
+
+/** Thẻ có tiêu đề (chữ hoa cam) và phần bên phải tùy chọn. */
+@Composable
+fun SCard(title: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+    val p = LocalGlass.current
+    GlassCard(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GText(title.uppercase(), modifier = Modifier.weight(1f), size = 10f, weight = FontWeight.Bold, color = p.label, maxLines = 1, spacing = 0.05f)
+            if (trailing != null) trailing()
+        }
+        content()
+    }
+}
+
+@Composable
+fun Divider() {
+    val p = LocalGlass.current
+    Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
 }
 
 @Composable

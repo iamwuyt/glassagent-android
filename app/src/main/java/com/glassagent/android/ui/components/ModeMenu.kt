@@ -10,8 +10,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
+import com.glassagent.android.ui.theme.modeDot
 
-/** Menu 4 chế độ thả xuống từ pill `Chat ▾`; chạm ra ngoài để đóng. */
+/** Menu 4 chế độ (rộng 208) thả xuống ngay dưới pill; nền trong suốt, chạm ra ngoài để đóng. */
 @Composable
 fun ModeMenu() {
     if (AppState.modeMenuOpen) {
@@ -21,11 +22,11 @@ fun ModeMenu() {
         PopMenu(
             visible = AppState.modeMenuOpen,
             origin = TransformOrigin(0.5f, 0f),
-            modifier = Modifier.padding(top = 58.dp),
-            width = 264.dp, durationMs = 320,
+            modifier = Modifier.padding(top = 48.dp),
+            width = 208.dp, durationMs = 230,
         ) {
             Mode.values().forEach { m ->
-                MenuItem(m.label, m.subtitle, selected = AppState.mode == m) { AppState.switchMode(m) }
+                MenuItem(m.label, m.subtitle, selected = AppState.mode == m, dot = modeDot(m)) { AppState.switchMode(m) }
             }
         }
     }

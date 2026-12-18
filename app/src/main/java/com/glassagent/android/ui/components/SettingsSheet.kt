@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,34 +15,37 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.data.AppState
 import com.glassagent.android.ui.theme.LocalGlass
-import com.glassagent.android.ui.theme.Orange
-import com.glassagent.android.ui.theme.glass
 
 private val TABS = listOf("Model AI", "Kĩ Năng", "Kết nối PC", "Giao diện", "Nhật ký", "Quyền")
 
 @Composable
 fun SettingsSheet() {
+    val p = LocalGlass.current
     Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(AppState.settingsOpen, enter = fadeIn(tween(200)), exit = fadeOut(tween(160))) {
-            Box(Modifier.fillMaxSize().background(Color(0x73000000)).tap { AppState.settingsOpen = false })
+        AnimatedVisibility(AppState.settingsOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
+            Box(Modifier.fillMaxSize().background(if (p.liquid || p.light) Color(0x38020617) else Color(0x6B020617)).tap { AppState.settingsOpen = false })
         }
         AnimatedVisibility(
             AppState.settingsOpen,
             modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(tween(340, easing = SpringCurve)) { it },
-            exit = slideOutVertically(tween(240)) { it },
+            enter = slideInVertically(tween(260, easing = SpringCurve)) { it },
+            exit = slideOutVertically(tween(180)) { it },
         ) {
             SheetBody()
         }
@@ -50,25 +54,38 @@ fun SettingsSheet() {
 
 @Composable
 private fun SheetBody() {
+    val p = LocalGlass.current
+    val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
     Column(
-        Modifier.fillMaxWidth().fillMaxHeight(0.93f).glass(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp), solid = true)
-            .padding(horizontal = 16.dp).padding(top = 14.dp)
+        Modifier.fillMaxWidth().fillMaxHeight(0.82f)
+            .background(p.sheetFill, shape).border(1.25.dp, p.panelBorder, shape).clip(shape)
+            .tap { }
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        Box(Modifier.align(Alignment.CenterHorizontally).width(40.dp).height(4.dp).clip(RoundedCornerShape(50)).background(p.text.copy(alpha = 0.35f)))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            GText("Cài đặt", modifier = Modifier.weight(1f), size = 17f, weight = FontWeight.SemiBold, maxLines = 1)
-            GText("✕", modifier = Modifier.tap { AppState.settingsOpen = false }.padding(8.dp), size = 15f, maxLines = 1)
+            GText("Cài đặt hệ thống", modifier = Modifier.weight(1f), size = 14f, weight = FontWeight.Bold, maxLines = 1)
+            GBtn("Xong", { AppState.settingsOpen = false }, size = 11f, shape = RoundedCornerShape(50), h = 12.dp, v = 4.dp)
         }
-        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val cs = RoundedCornerShape(16.dp)
+        Column(
+            Modifier.fillMaxWidth().background(p.cardFill, cs).border(1.dp, p.cardBorder, cs).padding(4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             for (r in 0 until 2) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     for (c in 0 until 3) {
                         val i = r * 3 + c
-                        Chip(TABS[i], AppState.settingsTab == i, { AppState.settingsTab = i }, Modifier.weight(1f))
+                        TabBtn(TABS[i], AppState.settingsTab == i, Modifier.weight(1f)) { AppState.settingsTab = i }
                     }
                 }
             }
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             when (AppState.settingsTab) {
                 0 -> ModelTab()
                 1 -> SkillsTab()
@@ -77,6 +94,19 @@ private fun SheetBody() {
                 4 -> LogTab()
                 else -> PermTab()
             }
+        }
+    }
+}
+
+@Composable
+private fun TabBtn(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = LocalGlass.current
+    val shape = RoundedCornerShape(12.dp)
+    if (selected) {
+        GBtn(text, onClick, modifier, warm = true, size = 10.5f, shape = shape, h = 6.dp, v = 6.dp)
+    } else {
+        Box(modifier.clip(shape).tap(onClick).padding(horizontal = 6.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
+            GText(text, size = 10.5f, weight = FontWeight.SemiBold, alpha = 0.75f, maxLines = 1)
         }
     }
 }

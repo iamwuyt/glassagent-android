@@ -3,7 +3,7 @@ package com.glassagent.android.data
 enum class Mode(val key: String, val label: String, val subtitle: String) {
     CHAT("chat", "Chat", "Tìm kiếm Web và Suy nghĩ"),
     IMAGE("img", "Tạo ảnh", "Studio ConSentinel"),
-    AGENT("agent", "Agent", "Điều khiển OS và Tự động hóa"),
+    AGENT("agent", "Agent", "Auto Click và Kịch bản AI"),
     CODE("code", "Code Web", "Viết code và Xem Website");
 
     companion object {

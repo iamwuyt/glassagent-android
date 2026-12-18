@@ -4,24 +4,41 @@ import android.annotation.SuppressLint
 import android.graphics.BitmapFactory
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,146 +48,215 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Greetings
-import com.glassagent.android.data.Mode
 import com.glassagent.android.data.Msg
 import com.glassagent.android.ui.ChatController
 import com.glassagent.android.ui.ImageUtil
 import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.components.CapsuleComposer
-import com.glassagent.android.ui.components.Chip
-import com.glassagent.android.ui.components.Dot
+import com.glassagent.android.ui.components.Divider
+import com.glassagent.android.ui.components.GBtn
+import com.glassagent.android.ui.components.GSwitch
 import com.glassagent.android.ui.components.GText
-import com.glassagent.android.ui.components.GlassButton
-import com.glassagent.android.ui.components.MenuItem
-import com.glassagent.android.ui.components.PopMenu
+import com.glassagent.android.ui.components.GlassCard
+import com.glassagent.android.ui.components.SpringCurve
+import com.glassagent.android.ui.components.glassPanel
 import com.glassagent.android.ui.components.rememberVoice
 import com.glassagent.android.ui.components.tap
+import com.glassagent.android.ui.theme.BeVietnam
 import com.glassagent.android.ui.theme.LocalGlass
-import com.glassagent.android.ui.theme.glass
+
+// ---------- Thành phần dùng chung ----------
+
+/** Lời chào nổi nhẹ lên xuống (±4px, 5.5s) giống `.hero-headline` của maket. */
+@Composable
+private fun Hero(text: String, sub: String? = null, action: (@Composable () -> Unit)? = null) {
+    val p = LocalGlass.current
+    val t = rememberInfiniteTransition(label = "float")
+    val dy by t.animateFloat(
+        initialValue = -4f, targetValue = 4f,
+        animationSpec = infiniteRepeatable(tween(2750, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "dy",
+    )
+    Box(Modifier.fillMaxSize().padding(horizontal = 36.dp), contentAlignment = Alignment.Center) {
+        Column(Modifier.offset(y = dy.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText(
+                text = text,
+                style = TextStyle(
+                    color = p.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, fontFamily = BeVietnam,
+                    textAlign = TextAlign.Center, letterSpacing = (-0.03f).em, lineHeight = 31.sp,
+                    shadow = if (p.light) null else Shadow(Color(0x73000000), Offset(0f, 2f), 14f),
+                ),
+            )
+            if (sub != null) GText(sub, modifier = Modifier.padding(top = 6.dp), size = 11.5f, sub = true, align = TextAlign.Center)
+            if (action != null) {
+                Spacer(Modifier.height(14.dp))
+                action()
+            }
+        }
+    }
+}
 
 @Composable
-private fun Hero() {
+private fun GreetingHero() {
     val slot = AppState.currentSlot()
     val text = remember(slot, AppState.userName.value, AppState.greetSeed.value, AppState.currentSessionId) {
         Greetings.pick(AppState.userName.value, slot, AppState.greetSeed.value + AppState.currentSessionId.hashCode())
     }
-    Box(Modifier.fillMaxSize().padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
-        GText(text, size = 24f, weight = FontWeight.SemiBold, align = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 32f)
-    }
+    Hero(text)
 }
 
 @Composable
 private fun Bubble(m: Msg) {
     val p = LocalGlass.current
     val isUser = m.role == "user"
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
-        val shape = RoundedCornerShape(
-            topStart = 20.dp, topEnd = 20.dp,
-            bottomStart = if (isUser) 20.dp else 6.dp, bottomEnd = if (isUser) 6.dp else 20.dp,
-        )
+    val shape = RoundedCornerShape(16.dp)
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
         Column(
-            Modifier.widthIn(max = 300.dp).clip(shape)
+            Modifier.widthIn(max = 302.dp)
                 .background(if (isUser) p.userFill else p.fill, shape)
                 .border(1.dp, if (isUser) p.userBorder else p.border, shape)
+                .clip(shape)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (!m.thinking.isNullOrBlank()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Dot(Color(0xFF8B5CF6), 6)
-                    GText("Suy nghĩ", modifier = Modifier.padding(start = 6.dp), size = 10.5f, sub = true, maxLines = 1)
+                val ps = RoundedCornerShape(12.dp)
+                Column(Modifier.fillMaxWidth().background(Color(0x268B5CF6), ps).border(1.dp, Color(0x4DA855F7), ps).padding(8.dp)) {
+                    GText("Suy nghĩ sâu", size = 9.5f, weight = FontWeight.Bold, color = Color(0xFFC084FC), maxLines = 1)
+                    GText(m.thinking.take(400), modifier = Modifier.padding(top = 2.dp), size = 10f, color = if (p.light) Color(0xFF6B21A8) else Color(0xFFE9D5FF), lineHeight = 14f)
                 }
-                GText(m.thinking.take(400), modifier = Modifier.padding(top = 3.dp, bottom = 6.dp), size = 11f, sub = true)
             }
             if (m.imagePath != null) {
                 val bmp = remember(m.imagePath) { runCatching { BitmapFactory.decodeFile(m.imagePath) }.getOrNull() }
                 if (bmp != null) {
-                    Image(
-                        bmp.asImageBitmap(), null,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).tap {
-                            Pickers.exportText("image:" + m.imagePath, "", "image/png")
-                        },
-                        contentScale = ContentScale.FillWidth,
-                    )
+                    Image(bmp.asImageBitmap(), null, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.FillWidth)
                 }
             }
             if (m.attachments.isNotEmpty()) {
-                GText("Đính kèm " + m.attachments.size + " ảnh", size = 10.5f, sub = true, maxLines = 1)
+                Chip2("Đính kèm " + m.attachments.size + " ảnh", Color(0xFFFB923C))
             }
             if (m.text.isNotBlank()) {
-                GText(m.text, size = 13.5f, color = if (isUser) p.userText else null, lineHeight = 19f)
+                GText(m.text, size = 11.5f, color = if (isUser) p.userText else null, lineHeight = 18.7f)
             }
             if (m.sources.isNotEmpty()) {
-                GText("Nguồn", modifier = Modifier.padding(top = 8.dp), size = 10f, sub = true, weight = FontWeight.SemiBold, maxLines = 1)
-                m.sources.take(5).forEach { GText(it, size = 10.5f, color = com.glassagent.android.ui.theme.Orange, maxLines = 1) }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    m.sources.take(5).forEach { Chip2(it, Color(0xFF38BDF8)) }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ThinkingRow() {
-    Row(Modifier.padding(vertical = 8.dp, horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        var n by remember { mutableIntStateOf(0) }
-        LaunchedEffect(Unit) {
-            while (true) {
-                kotlinx.coroutines.delay(350)
-                n = (n + 1) % 4
-            }
-        }
-        for (i in 0 until 3) {
-            Dot(if (i < n || n == 3) com.glassagent.android.ui.theme.Orange else LocalGlass.current.sub, 7)
-            androidx.compose.foundation.layout.Spacer(Modifier.padding(3.dp))
-        }
-        GText("Đang xử lý", size = 11.5f, sub = true, maxLines = 1)
+private fun Chip2(text: String, tint: Color) {
+    val p = LocalGlass.current
+    val s = RoundedCornerShape(50)
+    Box(Modifier.background(tint.copy(alpha = 0.16f), s).border(1.dp, tint.copy(alpha = 0.34f), s).padding(horizontal = 8.dp, vertical = 2.dp)) {
+        GText(text, size = 9.5f, weight = FontWeight.SemiBold, color = if (p.light) Color(0xFF0369A1) else tint, maxLines = 1)
     }
 }
 
 @Composable
-private fun MessageList(modifier: Modifier = Modifier) {
+private fun TypingRow() {
+    val t = rememberInfiniteTransition(label = "type")
+    val a by t.animateFloat(0.3f, 1f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "a")
+    val p = LocalGlass.current
+    val shape = RoundedCornerShape(16.dp)
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(
+            Modifier.background(p.fill, shape).border(1.dp, p.border, shape).padding(horizontal = 14.dp, vertical = 12.dp).alpha(a),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (i in 0 until 3) Box(Modifier.height(6.dp).widthIn(min = 6.dp).clip(CircleShape).background(p.text))
+        }
+    }
+}
+
+@Composable
+private fun MessageList(modifier: Modifier = Modifier, itemContent: @Composable (Int, Msg) -> Unit = { _, m -> Bubble(m) }) {
     val msgs = AppState.currentMessages()
     val state = rememberLazyListState()
     LaunchedEffect(msgs.size, AppState.busy) {
         val n = msgs.size + if (AppState.busy) 1 else 0
         if (n > 0) state.animateScrollToItem(n - 1)
     }
-    LazyColumn(modifier.fillMaxSize().padding(horizontal = 16.dp), state = state) {
-        items(msgs) { Bubble(it) }
-        if (AppState.busy) item { ThinkingRow() }
+    LazyColumn(modifier.fillMaxSize().padding(horizontal = 14.dp), state = state) {
+        itemsIndexed(msgs) { i, m -> itemContent(i, m) }
+        if (AppState.busy) item { TypingRow() }
     }
 }
 
+/** Bảng nổi dấu + (glass-surface bo 20, đệm 12, các khối cách nhau 10), nằm sát đáy, hai bên cách 14. */
 @Composable
-private fun PlusMenuHost(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    PopMenu(
-        visible = AppState.plusMenuOpen,
-        origin = TransformOrigin(0f, 1f),
-        modifier = Modifier.padding(start = 12.dp, bottom = 70.dp),
-        width = 250.dp, durationMs = 340, content = content,
-    )
-}
-
-@Composable
-private fun ImageThumbRow() {
-    if (ChatController.pendingImages.isNotEmpty()) {
-        Row(Modifier.padding(start = 16.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Dot(com.glassagent.android.ui.theme.Orange, 7)
-            GText(" " + ChatController.pendingImages.size + " ảnh đính kèm", size = 11f, sub = true, maxLines = 1)
-            GText("  ✕", modifier = Modifier.tap { ChatController.pendingImages.clear() }, size = 12f, weight = FontWeight.Bold, maxLines = 1)
+private fun PlusPanel(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        if (AppState.plusMenuOpen) Box(Modifier.fillMaxSize().tap { AppState.plusMenuOpen = false })
+        AnimatedVisibility(
+            visible = AppState.plusMenuOpen,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(start = 14.dp, end = 14.dp, bottom = 64.dp),
+            enter = fadeIn(tween(200)) + scaleIn(tween(340, easing = SpringCurve), initialScale = 0.9f, transformOrigin = TransformOrigin(0f, 1f)),
+            exit = fadeOut(tween(110)) + scaleOut(tween(120), targetScale = 0.94f, transformOrigin = TransformOrigin(0f, 1f)),
+        ) {
+            Column(Modifier.fillMaxWidth().glassPanel(RoundedCornerShape(20.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    GText(title.uppercase(), modifier = Modifier.weight(1f), size = 10.5f, weight = FontWeight.Bold, alpha = 0.65f, maxLines = 1, spacing = 0.08f)
+                    GText("Đóng", modifier = Modifier.tap { AppState.plusMenuOpen = false }, size = 11f, maxLines = 1)
+                }
+                content()
+            }
         }
     }
 }
+
+@Composable
+private fun ToolRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        GText(label, modifier = Modifier.weight(1f), size = 12f, weight = FontWeight.Medium, maxLines = 1)
+        GSwitch(checked, onChange)
+    }
+}
+
+@Composable
+private fun PendingImages() {
+    if (ChatController.pendingImages.isNotEmpty()) {
+        Row(Modifier.padding(start = 20.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            GText(ChatController.pendingImages.size.toString() + " ảnh đính kèm", size = 10.5f, sub = true, maxLines = 1)
+            GText("  ✕", modifier = Modifier.tap { ChatController.pendingImages.clear() }, size = 11f, weight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+}
+
+private fun pickAttachImage(ctx: android.content.Context, single: Boolean) {
+    Pickers.pickImage { uri ->
+        if (uri != null) ImageUtil.uriToBase64(ctx, uri)?.let {
+            if (single) ChatController.pendingImages.clear()
+            ChatController.pendingImages.add(it)
+        }
+    }
+}
+
+// ---------- Chat ----------
 
 @Composable
 fun ChatWorkspace() {
@@ -179,37 +265,78 @@ fun ChatWorkspace() {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                if (AppState.currentMessages().isEmpty()) Hero() else MessageList()
+                if (AppState.currentMessages().isEmpty()) GreetingHero() else MessageList()
             }
-            ImageThumbRow()
+            PendingImages()
             CapsuleComposer(
                 hint = "Hỏi hoặc giao việc...",
                 onSend = { ChatController.send(ctx) },
                 voice = voice,
                 onPlus = { AppState.modeMenuOpen = false; AppState.plusMenuOpen = !AppState.plusMenuOpen },
                 statusDots = buildList {
-                    if (AppState.webSearch.value) add(Color(0xFF3B82F6))
-                    if (AppState.thinking.value) add(Color(0xFF8B5CF6))
+                    if (AppState.webSearch.value) add(Color(0xFF0EA5E9))
+                    if (AppState.thinking.value) add(Color(0xFFA855F7))
                 },
             )
         }
-        Box(Modifier.align(Alignment.BottomStart)) {
-            PlusMenuHost {
-                MenuItem("Đính kèm ảnh", "Gửi kèm ảnh cho AI xem") {
+        PlusPanel("Công cụ thông minh") {
+            ToolRow("Tìm kiếm Web", AppState.webSearch.value) { AppState.webSearch.set(it) }
+            ToolRow("Suy nghĩ sâu (Thinking)", AppState.thinking.value) { AppState.thinking.set(it) }
+            Divider()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GBtn("Tải ảnh lên", { AppState.plusMenuOpen = false; pickAttachImage(ctx, false) }, Modifier.weight(1f), warm = true, size = 11f, v = 8.dp)
+                GBtn("Tải tệp lên", {
                     AppState.plusMenuOpen = false
-                    Pickers.pickImage { uri ->
-                        if (uri != null) ImageUtil.uriToBase64(ctx, uri)?.let { ChatController.pendingImages.add(it) }
+                    Pickers.importText { t ->
+                        if (t != null) AppState.composerDraft = (if (AppState.composerDraft.isBlank()) "" else AppState.composerDraft + "\n") + t.take(6000)
                     }
-                }
-                MenuItem("Tìm kiếm Web", "Tra cứu thông tin mới", selected = AppState.webSearch.value) { AppState.webSearch.toggle() }
-                MenuItem("Suy nghĩ", "Cho AI nghĩ kĩ trước khi trả lời", selected = AppState.thinking.value) { AppState.thinking.toggle() }
+                }, Modifier.weight(1f), size = 11f, v = 8.dp)
             }
         }
     }
 }
 
-private val RATIOS = listOf("9:16", "1:1", "16:9", "4:5")
+// ---------- Tạo ảnh ----------
+
+private val RATIOS = listOf("9:16" to "Dọc", "1:1" to "Vuông", "16:9" to "Ngang", "4:5" to "Chân dung")
 private val STYLES = listOf("Điện ảnh", "3D Kính", "Anime", "Tối giản")
+
+@Composable
+private fun ImageCard(path: String, prompt: String) {
+    val ctx = LocalContext.current
+    val shape = RoundedCornerShape(16.dp)
+    val p = LocalGlass.current
+    val bmp = remember(path) { runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).glassPanel(shape).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (bmp != null) {
+            Image(bmp.asImageBitmap(), null, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.FillWidth)
+        }
+        if (prompt.isNotBlank()) GText(prompt, size = 11f, weight = FontWeight.Medium, maxLines = 3)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GBtn("Lưu máy", { Pickers.exportText("image:$path", "", "image/png") }, Modifier.weight(1f), size = 11f, v = 6.dp)
+            GBtn("Đăng TikTok", {
+                AppState.log("TikTok", "Mở chế độ Agent để đăng ảnh lên TikTok")
+                AppState.switchMode(com.glassagent.android.data.Mode.AGENT)
+                AppState.composerDraft = "Đăng ảnh vừa tạo lên TikTok"
+            }, Modifier.weight(1f), warm = true, size = 11f, v = 6.dp)
+        }
+    }
+}
+
+@Composable
+private fun Shimmer(text: String) {
+    val t = rememberInfiniteTransition(label = "shimmer")
+    val a by t.animateFloat(0.35f, 0.85f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "a")
+    val p = LocalGlass.current
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp).height(150.dp).background(p.fill, shape).border(1.dp, p.border, shape).alpha(a),
+        contentAlignment = Alignment.Center,
+    ) { GText(text, size = 11f, weight = FontWeight.Medium, maxLines = 2, align = TextAlign.Center) }
+}
 
 @Composable
 fun ImageWorkspace() {
@@ -218,115 +345,180 @@ fun ImageWorkspace() {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                if (AppState.currentMessages().isEmpty()) {
-                    Box(Modifier.fillMaxSize().padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            GText("Studio ConSentinel", size = 22f, weight = FontWeight.SemiBold)
-                            GText("Mô tả bức ảnh bạn muốn tạo", modifier = Modifier.padding(top = 6.dp), size = 12.5f, sub = true)
-                        }
+                val msgs = AppState.currentMessages()
+                if (msgs.isEmpty() && !AppState.busy) {
+                    Hero("Tạo ảnh cùng " + AppState.userName.value) {
+                        GBtn("Thử tạo ảnh Hoàng hôn " + AppState.imgRatio.value, {
+                            AppState.composerDraft = "Hồ hoàng hôn kính lỏng phát sáng phản chiếu ánh tím cam"
+                            ChatController.send(ctx)
+                        }, warm = true, size = 11f, shape = RoundedCornerShape(50), h = 14.dp, v = 7.dp)
                     }
-                } else MessageList()
-            }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                RATIOS.forEach { r -> Chip(r, AppState.imgRatio.value == r, { AppState.imgRatio.set(r) }) }
-                STYLES.forEach { st -> Chip(st, AppState.imgStyle.value == st, { AppState.imgStyle.set(st) }) }
-            }
-            ImageThumbRow()
-            CapsuleComposer(
-                hint = "Mô tả bức ảnh...",
-                onSend = { ChatController.send(ctx) },
-                voice = voice,
-                onPlus = { AppState.modeMenuOpen = false; AppState.plusMenuOpen = !AppState.plusMenuOpen },
-            )
-        }
-        Box(Modifier.align(Alignment.BottomStart)) {
-            PlusMenuHost {
-                MenuItem("Ảnh tham chiếu", "Tạo ảnh dựa trên một ảnh mẫu") {
-                    AppState.plusMenuOpen = false
-                    Pickers.pickImage { uri ->
-                        if (uri != null) ImageUtil.uriToBase64(ctx, uri)?.let {
-                            ChatController.pendingImages.clear()
-                            ChatController.pendingImages.add(it)
+                } else {
+                    MessageList { i, m ->
+                        if (m.role == "user") {
+                            // lời nhắc hiển thị ngay trong thẻ ảnh, không hiện bong bóng riêng
+                        } else if (m.imagePath != null) {
+                            val prompt = if (i > 0 && msgs[i - 1].role == "user") msgs[i - 1].text else ""
+                            ImageCard(m.imagePath, prompt)
+                        } else Bubble(m)
+                    }
+                    if (AppState.busy) {
+                        Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 14.dp)) {
+                            Shimmer("Đang vẽ ảnh (" + AppState.imgStyle.value + " · " + AppState.imgRatio.value + ")...")
                         }
                     }
                 }
-                MenuItem("Xóa ảnh tham chiếu", null) { ChatController.pendingImages.clear(); AppState.plusMenuOpen = false }
+            }
+            PendingImages()
+            CapsuleComposer(
+                hint = "Mô tả ảnh muốn tạo...",
+                onSend = { ChatController.send(ctx) },
+                voice = voice,
+                onPlus = { AppState.modeMenuOpen = false; AppState.plusMenuOpen = !AppState.plusMenuOpen },
+                trailingText = AppState.imgRatio.value,
+            )
+        }
+        PlusPanel("Tùy chọn tạo ảnh") {
+            GlassCard {
+                GText("CHỌN KÍCH THƯỚC ẢNH", size = 10f, weight = FontWeight.Bold, color = LocalGlass.current.label, maxLines = 1, spacing = 0.05f)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RATIOS.forEach { (r, l) ->
+                        val on = AppState.imgRatio.value == r
+                        Box(Modifier.weight(1f)) {
+                            TwoLineBtn(r, l, on) { AppState.imgRatio.set(r) }
+                        }
+                    }
+                }
+            }
+            GlassCard {
+                GText("PHONG CÁCH", size = 10f, weight = FontWeight.Bold, color = LocalGlass.current.label, maxLines = 1, spacing = 0.05f)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    STYLES.forEach { st ->
+                        Box(Modifier.weight(1f)) {
+                            val on = AppState.imgStyle.value == st
+                            com.glassagent.android.ui.components.OptionBtn(st, on, { AppState.imgStyle.set(st) }, Modifier.fillMaxWidth(), size = 10f, v = 7.dp)
+                        }
+                    }
+                }
+            }
+            val has = ChatController.pendingImages.isNotEmpty()
+            val bs = RoundedCornerShape(12.dp)
+            val p = LocalGlass.current
+            Row(
+                Modifier.fillMaxWidth().background(p.btnFill, bs).border(1.dp, p.btnBorder, bs).clip(bs)
+                    .tap { AppState.plusMenuOpen = false; pickAttachImage(ctx, true) }.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GText("Tải ảnh lên (Ảnh tham chiếu)", modifier = Modifier.weight(1f), size = 11f, weight = FontWeight.SemiBold, color = p.btnText, maxLines = 1)
+                GText(if (has) "Đã chọn 1 ảnh" else "Chọn từ máy", size = 10f, color = p.btnText, alpha = 0.7f, maxLines = 1)
             }
         }
     }
 }
 
 @Composable
+private fun TwoLineBtn(top: String, bottom: String, selected: Boolean, onClick: () -> Unit) {
+    val p = LocalGlass.current
+    val shape = RoundedCornerShape(12.dp)
+    val fill = if (selected) p.warmFill else androidx.compose.ui.graphics.SolidColor(p.unselFill)
+    val bd = if (selected) p.warmBorder else p.unselBorder
+    val tc = if (selected) p.warmText else p.unselText
+    Column(
+        Modifier.fillMaxWidth().background(fill, shape).border(1.dp, bd, shape).clip(shape).tap(onClick).padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        GText(top, size = 11f, weight = FontWeight.Bold, color = tc, maxLines = 1)
+        GText(bottom, size = 9f, color = tc, alpha = 0.75f, maxLines = 1)
+    }
+}
+
+// ---------- Agent ----------
+
+@Composable
 fun AgentWorkspace() {
     val ctx = LocalContext.current
     val voice = rememberVoice { AppState.composerDraft = it; ChatController.send(ctx) }
+    val mode = AppState.runMode.value
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                if (AppState.currentMessages().isEmpty()) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 70.dp))
-                        GText("Agent điều khiển điện thoại", size = 21f, weight = FontWeight.SemiBold, align = androidx.compose.ui.text.style.TextAlign.Center)
-                        GText("Giao việc bằng lời hoặc chạy một Kĩ Năng đã lưu", modifier = Modifier.padding(top = 6.dp, bottom = 22.dp), size = 12.5f, sub = true, align = androidx.compose.ui.text.style.TextAlign.Center)
-                        AppState.skills.filter { it.enabled }.take(4).forEach { s ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(vertical = 4.dp).glass(RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                GText(s.name, modifier = Modifier.weight(1f), size = 12.5f, maxLines = 1)
-                                GText("▶", modifier = Modifier.tap { runSkill(ctx, s) }.padding(start = 12.dp), size = 13f, color = com.glassagent.android.ui.theme.Orange, maxLines = 1)
-                            }
-                        }
-                    }
-                } else MessageList()
+                if (AppState.currentMessages().isEmpty()) Hero("Giao việc cho Agent") else MessageList()
             }
             CapsuleComposer(
                 hint = "Giao việc cho Agent...",
                 onSend = { ChatController.send(ctx) },
                 voice = voice,
                 onPlus = { AppState.modeMenuOpen = false; AppState.plusMenuOpen = !AppState.plusMenuOpen },
+                statusDots = buildList {
+                    if (mode == "hybrid") add(if (AppState.humanize.value) Color(0xFFFB923C) else Color(0xFF38BDF8))
+                    if (mode != "ai" && AppState.loopInfinite.value) add(Color(0xFFC084FC))
+                },
             )
         }
-        Box(Modifier.align(Alignment.BottomStart)) {
-            PlusMenuHost {
-                MenuItem("Chấm thao tác", "Ghi kịch bản bằng CHẤM và VUỐT") {
+        PlusPanel("Điều khiển Agent") {
+            val p = LocalGlass.current
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GBtn("Chấm thao tác", {
                     AppState.plusMenuOpen = false
                     if (!AgentRuntime.overlayOk(ctx)) Pickers.requestOverlay() else AgentRuntime.startRecording(ctx)
-                }
-                MenuItem("Chạy kịch bản vừa ghi", if (AppState.currentScript != null) AppState.currentScript!!.name else "Chưa có kịch bản") {
+                }, Modifier.weight(1f), warm = true, size = 11f, weight = FontWeight.Bold, v = 8.dp)
+                GBtn("Auto Click", {
                     AppState.plusMenuOpen = false
                     AgentRuntime.startCurrentScript(ctx, AppState.currentSessionId)
-                }
-                MenuItem("Đọc màn hình", "Tóm tắt nội dung đang hiển thị") {
-                    AppState.plusMenuOpen = false
-                    AgentRuntime.readScreen(ctx)
-                }
-                MenuItem("Thư viện Kĩ Năng", null) {
+                }, Modifier.weight(1f), size = 11f, v = 8.dp)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GBtn("Tác vụ xuyên app", { AppState.crossApp.set(!AppState.crossApp.value) }, Modifier.weight(1f), warm = AppState.crossApp.value, size = 11f, v = 8.dp)
+                GBtn("Kịch bản mẫu", {
                     AppState.plusMenuOpen = false
                     AppState.settingsTab = 1
                     AppState.skillsSub = 1
                     AppState.settingsOpen = true
+                }, Modifier.weight(1f), size = 11f, v = 8.dp)
+            }
+            GlassCard {
+                GText("CHẾ ĐỘ CHẠY KỊCH BẢN", size = 10f, weight = FontWeight.Bold, color = p.label, maxLines = 1, spacing = 0.05f)
+                val hy = mode == "hybrid"
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RunBtn("Kết hợp", hy && !AppState.humanize.value, Modifier.weight(1f)) { AppState.runMode.set("hybrid"); AppState.humanize.set(false) }
+                    RunBtn("Kết hợp Nâng cao", hy && AppState.humanize.value, Modifier.weight(1f)) { AppState.runMode.set("hybrid"); AppState.humanize.set(true) }
                 }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    RunBtn("Thuần kịch bản", mode == "script", Modifier.weight(1f)) { AppState.runMode.set("script") }
+                    RunBtn("Thuần AI", mode == "ai", Modifier.weight(1f)) { AppState.runMode.set("ai") }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (mode == "ai") {
+                    GText("Thuần AI tự quyết định từng bước", modifier = Modifier.weight(1f), size = 10.5f, sub = true, maxLines = 2)
+                } else {
+                    val interval = if (AppState.tapRandom.value) fmt(AppState.tapMin.value) + "–" + fmt(AppState.tapMax.value) + "s" else fmt(AppState.tapFixed.value) + "s"
+                    val label = if (AppState.loopInfinite.value) "Vòng lặp vô hạn (∞)" else "Hẹn giờ " + (AppState.durationSec.value / 60) + "p · " + interval
+                    GBtn(label, { AppState.loopInfinite.set(!AppState.loopInfinite.value) }, Modifier.weight(1f), warm = AppState.loopInfinite.value, size = 10.5f, v = 7.dp)
+                }
+                GBtn("Kĩ Năng", {
+                    AppState.plusMenuOpen = false
+                    AppState.settingsTab = 1
+                    AppState.skillsSub = 0
+                    AppState.settingsOpen = true
+                }, size = 10.5f, v = 7.dp)
             }
         }
     }
 }
 
-private fun runSkill(ctx: android.content.Context, s: com.glassagent.android.data.Skill) {
-    val err = AgentRuntime.ready(ctx)
-    if (err != null) {
-        AppState.addMsg(Msg("ai", err), AppState.currentSessionId, "agent")
-        return
-    }
-    if (!AgentRuntime.overlayOk(ctx)) {
-        Pickers.requestOverlay()
-        return
-    }
-    AgentRuntime.startSkill(ctx, s, sessionId = AppState.currentSessionId)
+private fun fmt(v: Float): String = String.format(java.util.Locale.US, "%.1f", v)
+
+@Composable
+private fun RunBtn(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    com.glassagent.android.ui.components.OptionBtn(text, selected, onClick, modifier, size = 10f, v = 7.dp)
 }
 
-private var codeTab by mutableIntStateOf(0)
+// ---------- Code Web ----------
+
+private var codeView by mutableIntStateOf(0)
 private var codeFull by mutableStateOf(false)
+private var codePick by mutableIntStateOf(-1)
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -352,78 +544,115 @@ private fun Preview(html: String, modifier: Modifier) {
 }
 
 private fun colorize(code: String): androidx.compose.ui.text.AnnotatedString {
-    val tagC = Color(0xFFFB923C)
-    val strC = Color(0xFF86EFAC)
+    val tagC = Color(0xFF6EE7B7)
+    val strC = Color(0xFFFDE68A)
     val cmtC = Color(0xFF94A3B8)
-    return androidx.compose.ui.text.buildAnnotatedString {
+    return buildAnnotatedString {
         append(code)
         Regex("<!--[\\s\\S]*?-->|/\\*[\\s\\S]*?\\*/").findAll(code).forEach {
-            addStyle(androidx.compose.ui.text.SpanStyle(color = cmtC), it.range.first, it.range.last + 1)
+            addStyle(SpanStyle(color = cmtC), it.range.first, it.range.last + 1)
         }
         Regex("\"[^\"\\n]*\"|'[^'\\n]*'").findAll(code).forEach {
-            addStyle(androidx.compose.ui.text.SpanStyle(color = strC), it.range.first, it.range.last + 1)
+            addStyle(SpanStyle(color = strC), it.range.first, it.range.last + 1)
         }
         Regex("</?[a-zA-Z][a-zA-Z0-9-]*").findAll(code).forEach {
-            addStyle(androidx.compose.ui.text.SpanStyle(color = tagC), it.range.first, it.range.last + 1)
+            addStyle(SpanStyle(color = tagC), it.range.first, it.range.last + 1)
         }
     }
 }
 
 @Composable
+private fun CapPill(text: String, on: Boolean, onClick: () -> Unit) {
+    val p = LocalGlass.current
+    val shape = RoundedCornerShape(50)
+    val fill = if (on) p.warmFill else p.btnFill
+    val bd = if (on) p.warmBorder else p.btnBorder
+    val tc = if (on) p.warmText else p.btnText
+    Box(
+        Modifier.background(fill, shape).border(1.dp, bd, shape).clip(shape).tap(onClick).padding(horizontal = 10.dp, vertical = 4.5.dp),
+        contentAlignment = Alignment.Center,
+    ) { GText(text, size = 10.5f, weight = FontWeight.SemiBold, color = tc, maxLines = 1) }
+}
+
+@Composable
 fun CodeWorkspace() {
     val ctx = LocalContext.current
+    val p = LocalGlass.current
     val voice = rememberVoice { AppState.composerDraft = it; ChatController.send(ctx) }
     val html = AppState.currentCodeHtml()
     if (codeFull && html.isNotBlank()) {
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.End) {
-                GlassButton("Thu nhỏ", { codeFull = false })
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                GText("Xem trước toàn màn hình", modifier = Modifier.weight(1f), size = 12f, weight = FontWeight.Bold, maxLines = 1)
+                CapPill("Thu nhỏ ✕", false) { codeFull = false }
             }
             Preview(html, Modifier.fillMaxSize())
         }
         return
     }
+    fun ask(i: Int, prompt: String) {
+        codePick = i
+        AppState.composerDraft = prompt
+        ChatController.send(ctx)
+    }
+    val card = RoundedCornerShape(16.dp)
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)) {
-            if (html.isBlank()) {
-                if (AppState.currentMessages().isEmpty()) {
-                    Box(Modifier.fillMaxSize().padding(horizontal = 28.dp), contentAlignment = Alignment.Center) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            GText("Code Web", size = 22f, weight = FontWeight.SemiBold)
-                            GText("Mô tả trang web, AI viết mã và hiển thị ngay", modifier = Modifier.padding(top = 6.dp), size = 12.5f, sub = true, align = androidx.compose.ui.text.style.TextAlign.Center)
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CapPill("Landing Page", codePick == 0) { ask(0, "Tạo Landing Page giới thiệu sản phẩm, có nút đặt hàng") }
+            CapPill("Tính Lãi", codePick == 1) { ask(1, "Tạo công cụ tính lãi tiết kiệm có ô nhập số tiền, kỳ hạn và lãi suất") }
+            CapPill("Xuất .html", false) { if (html.isNotBlank()) Pickers.exportText("page.html", html, "text/html") }
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp).fillMaxWidth().glassPanel(card).clip(card)) {
+            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                val seg = RoundedCornerShape(50)
+                Row(Modifier.background(p.chip, seg).padding(2.dp)) {
+                    SegBtn("Web", codeView == 0) { codeView = 0 }
+                    SegBtn("Code", codeView == 1) { codeView = 1 }
+                }
+                Spacer(Modifier.weight(1f))
+                CapPill("Toàn màn hình", false) { if (html.isNotBlank()) codeFull = true }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                if (html.isBlank()) {
+                    if (AppState.currentMessages().isEmpty()) {
+                        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                            GText("Mô tả trang web ở ô bên dưới, AI viết mã và hiển thị ngay", size = 11.5f, sub = true, align = TextAlign.Center)
                         }
-                    }
-                } else MessageList()
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Chip("Xem trước", codeTab == 0, { codeTab = 0 })
-                        Chip("Mã nguồn", codeTab == 1, { codeTab = 1 })
-                        Chip("Trò chuyện", codeTab == 2, { codeTab = 2 })
-                        Chip("Toàn màn hình", false, { codeFull = true })
-                        Chip("Xuất .html", false, { Pickers.exportText("page.html", html, "text/html") })
-                    }
-                    Box(Modifier.weight(1f).padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp))) {
-                        when (codeTab) {
-                            0 -> Preview(html, Modifier.fillMaxSize())
-                            1 -> Box(Modifier.fillMaxSize().background(Color(0xE60B1020)).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(12.dp)) {
-                                androidx.compose.foundation.text.BasicText(
-                                    colorize(html),
-                                    style = androidx.compose.ui.text.TextStyle(color = Color(0xFFE2E8F0), fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp), fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
-                                )
-                            }
-                            else -> MessageList()
-                        }
+                    } else MessageList()
+                } else if (codeView == 0) {
+                    Preview(html, Modifier.fillMaxSize())
+                } else {
+                    Box(Modifier.fillMaxSize().background(Color(0xE60B1020)).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(10.dp)) {
+                        BasicText(
+                            colorize(html),
+                            style = TextStyle(color = Color(0xFFA7F3D0), fontSize = 10.2.sp, fontFamily = FontFamily.Monospace),
+                        )
                     }
                 }
             }
         }
         CapsuleComposer(
-            hint = "Mô tả trang web cần tạo...",
+            hint = "Tạo website, form đặt hàng...",
             onSend = { ChatController.send(ctx) },
             voice = voice,
             onPlus = null,
-            statusDots = if (AppState.thinking.value) listOf(Color(0xFF8B5CF6)) else emptyList(),
+            sendLabel = "Viết",
         )
+    }
+}
+
+@Composable
+private fun SegBtn(text: String, on: Boolean, onClick: () -> Unit) {
+    val p = LocalGlass.current
+    val shape = RoundedCornerShape(50)
+    if (on) {
+        Box(
+            Modifier.background(p.warmFill, shape).border(1.dp, p.warmBorder, shape).clip(shape).tap(onClick).padding(horizontal = 10.dp, vertical = 2.dp),
+            contentAlignment = Alignment.Center,
+        ) { GText(text, size = 10.5f, weight = FontWeight.SemiBold, color = p.warmText, maxLines = 1) }
+    } else {
+        Box(Modifier.clip(shape).tap(onClick).padding(horizontal = 10.dp, vertical = 2.dp), contentAlignment = Alignment.Center) {
+            GText(text, size = 10.5f, weight = FontWeight.SemiBold, alpha = 0.75f, maxLines = 1)
+        }
     }
 }

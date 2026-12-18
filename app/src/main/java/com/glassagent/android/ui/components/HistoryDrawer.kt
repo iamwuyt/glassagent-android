@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,10 +15,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,24 +32,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.data.AppState
-import com.glassagent.android.data.Mode
 import com.glassagent.android.data.Session
 import com.glassagent.android.ui.theme.LocalGlass
-import com.glassagent.android.ui.theme.glass
+
+private val Rose = Color(0xFFFB7185)
 
 @Composable
 fun HistoryDrawer() {
+    val p = LocalGlass.current
     Box(Modifier.fillMaxSize()) {
-        AnimatedVisibility(AppState.drawerOpen, enter = fadeIn(tween(200)), exit = fadeOut(tween(160))) {
-            Box(Modifier.fillMaxSize().background(Color(0x66000000)).tap { AppState.drawerOpen = false })
+        AnimatedVisibility(AppState.drawerOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
+            Box(Modifier.fillMaxSize().background(if (p.liquid || p.light) Color(0x38020617) else Color(0x6B020617)).tap { AppState.drawerOpen = false })
         }
         AnimatedVisibility(
             AppState.drawerOpen,
-            enter = slideInHorizontally(tween(320, easing = SpringCurve)) { -it },
-            exit = slideOutHorizontally(tween(220)) { -it },
+            enter = slideInHorizontally(tween(150)) { -it },
+            exit = slideOutHorizontally(tween(130)) { -it },
         ) {
             DrawerBody()
         }
@@ -59,22 +65,33 @@ private fun DrawerBody() {
     var renaming by remember { mutableStateOf<String?>(null) }
     var renameText by remember { mutableStateOf("") }
     val list = AppState.sortedSessions()
+    val shape = RoundedCornerShape(topEnd = 24.dp, bottomEnd = 24.dp)
     Column(
-        Modifier.fillMaxHeight().width(304.dp).glass(RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp), solid = true)
-            .padding(top = 44.dp, start = 14.dp, end = 14.dp, bottom = 16.dp)
+        Modifier.fillMaxHeight().width(262.dp)
+            .background(p.drawerFill, shape).border(1.25.dp, p.panelBorder, shape).clip(shape)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            GText("Lịch sử", modifier = Modifier.weight(1f), size = 17f, weight = FontWeight.SemiBold, maxLines = 1)
-            GText("✕", modifier = Modifier.tap { AppState.drawerOpen = false }.padding(8.dp), size = 15f, maxLines = 1)
+            Column(Modifier.weight(1f)) {
+                GText("GlassAgent", size = 14f, weight = FontWeight.Bold, maxLines = 1)
+                GText("Lịch sử và Giao diện", size = 10.5f, sub = true, maxLines = 1)
+            }
+            Box(
+                Modifier.size(28.dp).background(p.whisperFill, CircleShape).border(1.dp, p.whisperBorder, CircleShape).clip(CircleShape).tap { AppState.drawerOpen = false },
+                contentAlignment = Alignment.Center,
+            ) { GText("✕", size = 11f, maxLines = 1) }
         }
-        GlassButton("Phiên mới", { AppState.newSession() }, Modifier.padding(top = 8.dp, bottom = 10.dp), primary = true)
+        Divider()
+        GBtn("+ Cuộc trò chuyện mới", { AppState.newSession() }, Modifier.fillMaxWidth(), warm = true, size = 12f, weight = FontWeight.Bold, v = 8.dp)
+        GText("GẦN ĐÂY", size = 10f, weight = FontWeight.SemiBold, alpha = 0.7f, maxLines = 1, spacing = 0.05f)
         if (list.isEmpty()) {
-            GText("Chưa có cuộc trò chuyện nào", modifier = Modifier.padding(top = 20.dp), size = 12.5f, sub = true)
+            GText("Chưa có cuộc trò chuyện nào", modifier = Modifier.padding(top = 6.dp), size = 11f, alpha = 0.6f)
         }
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(list, key = { it.id }) { s ->
                 SessionRow(
-                    s, selected = s.id == AppState.currentSessionId, menuOpen = openMenu == s.id,
+                    s, menuOpen = openMenu == s.id,
                     renaming = renaming == s.id, renameText = renameText,
                     onRenameText = { renameText = it },
                     onOpen = { AppState.openSession(s.id) },
@@ -82,9 +99,18 @@ private fun DrawerBody() {
                     onPin = { AppState.togglePin(s.id); openMenu = null },
                     onRenameStart = { renaming = s.id; renameText = s.title; openMenu = null },
                     onRenameDone = { AppState.rename(s.id, renameText); renaming = null },
+                    onRenameCancel = { renaming = null },
                     onDuplicate = { AppState.duplicate(s.id); openMenu = null },
                     onDelete = { AppState.delete(s.id); openMenu = null },
                 )
+            }
+        }
+        Divider()
+        GText("NỀN VIDEO DESKTOP", size = 10f, weight = FontWeight.SemiBold, alpha = 0.7f, maxLines = 1, spacing = 0.05f)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("classic" to "Hồ", "terranova" to "Sáng", "lumen" to "Tối").forEach { (k, l) ->
+                val on = AppState.effectiveTheme().key == k
+                OptionBtn(l, on, { AppState.autoTheme.set(false); AppState.theme.set(k) }, Modifier.weight(1f), size = 11f, v = 6.dp)
             }
         }
     }
@@ -92,40 +118,52 @@ private fun DrawerBody() {
 
 @Composable
 private fun SessionRow(
-    s: Session, selected: Boolean, menuOpen: Boolean, renaming: Boolean, renameText: String,
+    s: Session, menuOpen: Boolean, renaming: Boolean, renameText: String,
     onRenameText: (String) -> Unit, onOpen: () -> Unit, onMenu: () -> Unit, onPin: () -> Unit,
-    onRenameStart: () -> Unit, onRenameDone: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit,
+    onRenameStart: () -> Unit, onRenameDone: () -> Unit, onRenameCancel: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit,
 ) {
     val p = LocalGlass.current
-    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(16.dp)).background(if (selected) p.chip else Color.Transparent)) {
-        Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).tap(onOpen)) {
-                if (renaming) {
-                    GlassField(renameText, onRenameText, "Tên mới", Modifier.fillMaxWidth())
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (s.pinned) {
-                            Dot(com.glassagent.android.ui.theme.Orange, 6)
-                            Box(Modifier.width(6.dp))
+    val shape = RoundedCornerShape(12.dp)
+    Column(Modifier.fillMaxWidth().background(Color(0x1AFFFFFF).let { if (p.light) Color(0x0F0F172A) else it }, shape).clip(shape)) {
+        if (renaming) {
+            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                GlassField(renameText, onRenameText, "Tên mới", Modifier.weight(1f))
+                GBtn("Lưu", onRenameDone, warm = true, size = 10f, h = 8.dp, v = 4.dp)
+                GBtn("Hủy", onRenameCancel, size = 10f, h = 8.dp, v = 4.dp)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().padding(start = 10.dp, top = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).tap(onOpen).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GText(s.title, modifier = Modifier.weight(1f, fill = false), size = 12f, weight = if (s.id == AppState.currentSessionId) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+                    if (s.pinned) {
+                        val b = RoundedCornerShape(50)
+                        Box(Modifier.padding(start = 6.dp).background(p.chip, b).padding(horizontal = 6.dp, vertical = 1.dp)) {
+                            GText("Ghim", size = 9f, weight = FontWeight.SemiBold, maxLines = 1)
                         }
-                        GText(s.title, size = 13f, weight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
                     }
-                    GText(Mode.fromKey(s.mode).label, size = 10.5f, sub = true, maxLines = 1)
+                }
+                Box(Modifier.size(28.dp).clip(CircleShape).tap(onMenu), contentAlignment = Alignment.Center) { GText("⋯", size = 14f, weight = FontWeight.Bold, maxLines = 1) }
+            }
+            AnimatedVisibility(menuOpen) {
+                val ms = RoundedCornerShape(12.dp)
+                Column(
+                    Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp).glassPanel(ms).padding(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                ) {
+                    MenuLine(if (s.pinned) "Bỏ ghim" else "Ghim lên đầu", null, onPin)
+                    MenuLine("Đổi tên", null, onRenameStart)
+                    MenuLine("Nhân bản", null, onDuplicate)
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(p.divider))
+                    MenuLine("Xóa", Rose, onDelete)
                 }
             }
-            if (renaming) {
-                GText("Lưu", modifier = Modifier.tap(onRenameDone).padding(10.dp), size = 12f, weight = FontWeight.SemiBold, color = com.glassagent.android.ui.theme.Orange, maxLines = 1)
-            } else {
-                GText("⋯", modifier = Modifier.tap(onMenu).padding(horizontal = 12.dp, vertical = 4.dp), size = 18f, weight = FontWeight.Bold, maxLines = 1)
-            }
         }
-        AnimatedVisibility(menuOpen) {
-            Column(Modifier.padding(start = 8.dp, end = 8.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                MenuItem(if (s.pinned) "Bỏ ghim" else "Ghim", null, onClick = onPin)
-                MenuItem("Đổi tên", null, onClick = onRenameStart)
-                MenuItem("Nhân bản", null, onClick = onDuplicate)
-                MenuItem("Xóa", null, onClick = onDelete)
-            }
-        }
+    }
+}
+
+@Composable
+private fun MenuLine(text: String, color: Color?, onClick: () -> Unit) {
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).tap(onClick).padding(horizontal = 8.dp, vertical = 6.dp)) {
+        GText(text, size = 11f, weight = FontWeight.Medium, color = color, maxLines = 1)
     }
 }
