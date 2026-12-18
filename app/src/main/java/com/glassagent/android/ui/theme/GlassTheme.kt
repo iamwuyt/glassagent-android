@@ -414,6 +414,41 @@ fun BackgroundVideo(theme: ThemeInfo) {
     }
 }
 
+/**
+ * Nền tĩnh dùng cho chế độ XEM TRƯỚC (@Preview trong Android Studio và ảnh chụp tự động trên CI).
+ * Giống BackgroundVideo nhưng không phát video: nền gradient + lớp phủ, và vẫn ghi vào lớp backdrop để thẻ kính mờ đúng.
+ * App thật vẫn dùng BackgroundVideo như cũ.
+ */
+@Composable
+fun StaticBackground(theme: ThemeInfo) {
+    val backdrop = LocalBackdrop.current
+    val density = LocalDensity.current
+    val scrim = if (theme.key == "terranova") {
+        Brush.verticalGradient(listOf(Color(0x61F8FAFC), Color(0x2EF8FAFC), Color(0x70F8FAFC)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0x57060A14), Color(0x1F060A14), Color(0x7A060A14)))
+    }
+    Box(Modifier.fillMaxSize()) {
+        FallbackBackground(theme.key)
+        Box(Modifier.fillMaxSize().background(scrim))
+        if (backdrop != null && BackdropBlurSupported) {
+            val r = with(density) { 20.dp.toPx() }
+            Box(
+                Modifier.fillMaxSize().drawWithContent {
+                    backdrop.renderEffect = BlurEffect(r, r, TileMode.Clamp)
+                    backdrop.colorFilter = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.8f) })
+                    backdrop.record(size = IntSize(size.width.toInt(), size.height.toInt())) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+            ) {
+                FallbackBackground(theme.key)
+                Box(Modifier.fillMaxSize().background(scrim))
+            }
+        }
+    }
+}
+
 private class Ripple(val x: Float, val y: Float, val t0: Long)
 
 /** Vòng gợn sóng nước lan tỏa khi chạm, không chặn sự kiện của thành phần bên dưới. */
