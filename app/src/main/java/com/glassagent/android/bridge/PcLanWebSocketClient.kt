@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.ai.Http
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.PcPlaybook
 import com.glassagent.android.data.SkillRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -144,6 +145,13 @@ object PcBridge {
         return ok
     }
 
+    /** Ra lệnh PC chạy thẳng một playbook của PC (Agent PC dùng computer use/Chrome). */
+    fun runPlaybookOnPc(pb: PcPlaybook): Boolean {
+        val ok = send("remote_voice_cmd", JSONObject().put("transcript", SkillRepository.playbookRunCommand(pb.title)).put("target", "agent"))
+        AppState.log("PC", if (ok) "Đã nhờ PC chạy: ${pb.title}" else "Chưa kết nối PC")
+        return ok
+    }
+
     private fun startPing() {
         pingJob?.cancel()
         pingJob = scope.launch {
@@ -183,6 +191,14 @@ object PcBridge {
                         AppState.upsertSkill(s)
                         AppState.log("Kĩ Năng", "Nhận Kĩ Năng từ PC: ${s.name}")
                     }
+                }
+                "playbook_list" -> {
+                    val list = SkillRepository.parsePlaybookList(p)
+                    AppState.onMain {
+                        AppState.pcPlaybooks.clear()
+                        AppState.pcPlaybooks.addAll(list)
+                    }
+                    AppState.log("PC", "Nhận ${list.size} quy trình PC")
                 }
                 "agent_dispatch" -> {
                     if (!AppState.lanControl.value || !AppState.acceptAgent.value) {

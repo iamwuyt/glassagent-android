@@ -48,4 +48,13 @@ class SkillRepositoryTest {
         assertEquals(sample.steps.size, back.steps.size)
         assertEquals(0.25, back.steps[1].toY, 0.01)
     }
+
+    @Test fun parsesPcPlaybookList() {
+        val p = JSONObject("""{"source":"pc","playbooks":[{"id":"a1","title":"Tin tức","steps":["Mở báo","Tóm tắt"],"mode":"browser_cdp"},{"id":"x","title":""}]}""")
+        val list = SkillRepository.parsePlaybookList(p)
+        assertEquals(1, list.size)
+        assertEquals("Tin tức", list[0].title)
+        assertEquals(2, list[0].steps.size)
+        assertEquals("[Chạy quy trình đã lưu: Tin tức]", SkillRepository.playbookRunCommand(list[0].title))
+    }
 }

@@ -98,6 +98,23 @@ object SkillRepository {
         )
     }
 
+    /** Cùng cú pháp PC dùng để chạy thẳng quy trình đã lưu (backend/agent_engine.py). */
+    fun playbookRunCommand(title: String): String = "[Chạy quy trình đã lưu: $title]"
+
+    fun parsePlaybookList(p: JSONObject): List<PcPlaybook> {
+        val arr = p.optJSONArray("playbooks") ?: return emptyList()
+        val out = ArrayList<PcPlaybook>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val title = o.optString("title", "")
+            if (title.isEmpty()) continue
+            val st = o.optJSONArray("steps")
+            val steps = if (st == null) emptyList() else (0 until st.length()).map { st.optString(it, "") }
+            out.add(PcPlaybook(o.optString("id", ""), title, steps, o.optString("mode", "")))
+        }
+        return out
+    }
+
     fun nowIso(): String {
         val f = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
         f.timeZone = TimeZone.getTimeZone("UTC")

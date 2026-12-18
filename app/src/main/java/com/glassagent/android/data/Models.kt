@@ -88,6 +88,9 @@ data class SkillStep(
     val text: String = "",
 )
 
+/** Quy trình (playbook) trên PC; điện thoại chỉ xem và ra lệnh PC chạy. */
+data class PcPlaybook(val id: String, val title: String, val steps: List<String>, val mode: String = "")
+
 data class MemoryItem(val tag: String, val text: String)
 
 data class Skill(
