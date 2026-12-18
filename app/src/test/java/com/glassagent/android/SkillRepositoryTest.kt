@@ -40,27 +40,12 @@ class SkillRepositoryTest {
         assertTrue(SkillRepository.importJson(bare).steps.isNotEmpty())
     }
 
-    // Kĩ Năng do PC gửi xuống (backend/skill_sync.py playbook_to_skill).
-    private val fromPc = """
-        {"id":"pb_a1b2c3d4","name":"Tổng hợp tin tức nhanh","trigger":"tin tức","mode":"ai","humanize":true,
-         "steps":[{"order":1,"type":"instruction","text":"Mở vnexpress.net","delayRangeSec":[0.8,1.8],"riskTier":"green"},
-                  {"order":2,"type":"instruction","text":"Tóm tắt 5 tin đầu","delayRangeSec":[0.8,1.8],"riskTier":"green"}],
-         "memories":[{"tag":"PC","text":"Nếu trang chậm thì thử tuoitre.vn"}]}
-    """.trimIndent()
-
-    @Test fun importsPcPlaybookAsInstructions() {
-        val s = SkillRepository.importJson(fromPc)
-        assertEquals("pb_a1b2c3d4", s.id)
-        assertEquals("instruction", s.steps[0].type)
-        assertEquals("Tóm tắt 5 tin đầu", s.steps[1].text)
-        assertTrue(SkillRepository.needsAi(s))
-        assertTrue(!SkillRepository.needsAi(sample))
-    }
-
-    @Test fun instructionTextSurvivesExport() {
-        val s = SkillRepository.importJson(fromPc)
-        val step = SkillRepository.skillToJson(s).getJSONArray("steps").getJSONObject(0)
-        assertEquals("instruction", step.getString("type"))
-        assertEquals("Mở vnexpress.net", step.getString("text"))
+    // PC gửi trả bản sao (skill_sync source "pc"): phải nhận lại đúng Kĩ Năng gốc.
+    @Test fun restoredCopyFromPcKeepsSteps() {
+        val payload = JSONObject().put("source", "pc").put("skill", SkillRepository.skillToJson(sample))
+        val back = SkillRepository.skillFromJson(payload.getJSONObject("skill"))
+        assertEquals(sample.id, back.id)
+        assertEquals(sample.steps.size, back.steps.size)
+        assertEquals(0.25, back.steps[1].toY, 0.01)
     }
 }

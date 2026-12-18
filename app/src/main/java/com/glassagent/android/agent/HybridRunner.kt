@@ -330,7 +330,7 @@ object AgentRuntime {
         )
         say(sessionId, "Bắt đầu: ${req.label}")
         val skill = req.skill
-        if (skill != null && req.runMode != "ai" && !SkillRepository.needsAi(skill)) {
+        if (skill != null && req.runMode != "ai") {
             while (true) {
                 currentCoroutineContext().ensureActive()
                 checkStop(ctx, svc, stopCfg)
@@ -342,9 +342,7 @@ object AgentRuntime {
         } else {
             val goal = if (skill != null) {
                 "Thực hiện Kĩ Năng \"${skill.name}\". Các bước gợi ý: " +
-                    skill.steps.joinToString("; ") {
-                        if (it.type == "instruction") "${it.order}. ${it.text}" else "${it.order}. ${it.type} ${it.targetText}"
-                    } + skill.memories.joinToString("") { "\nLưu ý: " + it.text }
+                    skill.steps.joinToString("; ") { "${it.order}. ${it.type} ${it.targetText}" }
             } else req.prompt ?: ""
             runAi(ctx, svc, goal, stopCfg)
             roundsDone = maxOf(roundsDone, 1)
@@ -425,7 +423,6 @@ object AgentRuntime {
         "wait" -> "Chờ"
         "back" -> "Quay lại"
         "home" -> "Về màn hình chính"
-        "instruction" -> s.text.take(40)
         else -> s.type
     }
 

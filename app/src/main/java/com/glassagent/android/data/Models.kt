@@ -72,7 +72,7 @@ data class Session(
 
 data class SkillStep(
     val order: Int,
-    val type: String, // tap, swipe, input, wait, back, home, instruction (lời dặn cho AI, từ playbook PC)
+    val type: String, // tap, swipe, input, wait, back, home
     val xRatio: Double = 0.0,
     val yRatio: Double = 0.0,
     val targetText: String = "",
