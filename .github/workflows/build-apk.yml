@@ -95,8 +95,8 @@ jobs:
           path: app/build/reports/tests/testDebugUnitTest
           if-no-files-found: ignore
 
-      # Chi phat hanh ban latest-debug khi push len main, khong phat hanh tu PR.
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      # Phat hanh ban latest-debug khi main doi hoac chay tay (workflow_dispatch), khong phat hanh tu PR.
+      - if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-debug
