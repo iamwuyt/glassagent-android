@@ -83,6 +83,18 @@ private fun ControlSub() {
         ToggleRow("AI tự học sau mỗi lần chạy", AppState.autoLearn.value) { AppState.autoLearn.set(it) }
         ToggleRow("AI tự cứu hộ khi lệch hướng", AppState.autoRecover.value) { AppState.autoRecover.set(it) }
     }
+    SCard("Độ bền khi chạy") {
+        ToggleRow("Chờ theo điều kiện (thấy chữ, màn hình đứng yên)", AppState.waitSmart.value) { AppState.waitSmart.set(it) }
+        ToggleRow("Kiểm tra sau mỗi bước, thử lại 1 lần", AppState.verifyStep.value) { AppState.verifyStep.set(it) }
+        ToggleRow("Điểm neo ảnh khi không thấy phần tử", AppState.imageAnchor.value) { AppState.imageAnchor.set(it) }
+        ToggleRow("Phát hiện kẹt (5 lần không đổi thì dừng)", AppState.stuckDetect.value) { AppState.stuckDetect.set(it) }
+        ToggleRow("Giữ phím giảm âm lượng 2 giây để dừng", AppState.volumeStop.value) { AppState.volumeStop.set(it) }
+        ToggleRow("Lắc máy để dừng", AppState.shakeStop.value) { AppState.shakeStop.set(it) }
+        ToggleRow("Giữ màn hình sáng khi đang chạy", AppState.keepScreenOn.value) { AppState.keepScreenOn.set(it) }
+        ToggleRow("Chạy thử từng bước (bấm Tiếp trên Mini-Bar)", AppState.dryRun.value) { AppState.dryRun.set(it) }
+        ToggleRow("Ghi nhật ký từng bước kèm ảnh lỗi", AppState.runLogOn.value) { AppState.runLogOn.set(it) }
+        GText("Bấm theo phần tử trước (resource-id, chữ, vị trí), không thấy mới dùng ảnh neo rồi tọa độ %. Không bao giờ chạm vào thanh trạng thái, thanh điều hướng hay Mini-Bar.", size = 10f, alpha = 0.65f)
+    }
     SCard("Năng lực OS Agent") {
         ToggleRow("Đọc UI Tree + Vision dự phòng", AppState.uiTreeVision.value) { AppState.uiTreeVision.set(it) }
         ToggleRow("Tác vụ xuyên nhiều ứng dụng", AppState.crossApp.value) { AppState.crossApp.set(it) }
@@ -179,6 +191,21 @@ private fun LibrarySub() {
             }
         }
     }
+    if (AppState.pcPlaybooks.isNotEmpty()) {
+        SCard("Quy trình trên PC (" + AppState.pcPlaybooks.size + ")") {
+            GText("Chạy trên máy tính bằng Chrome/computer use, không chạy trên điện thoại.", size = 9.5f, alpha = 0.7f)
+            AppState.pcPlaybooks.toList().forEach { pb ->
+                val rs = RoundedCornerShape(12.dp)
+                Row(Modifier.fillMaxWidth().background(p.unselFill, rs).border(1.dp, p.unselBorder, rs).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        GText(pb.title, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
+                        GText(pb.steps.size.toString() + " bước · " + pb.steps.firstOrNull().orEmpty(), size = 9.5f, alpha = 0.7f, maxLines = 1)
+                    }
+                    GBtn("Chạy trên PC", { msg = if (PcBridge.runPlaybookOnPc(pb)) "Đã nhờ PC chạy: " + pb.title else "Chưa kết nối PC" }, enabled = PcBridge.connected, warm = true, size = 10f, h = 10.dp, v = 4.dp)
+                }
+            }
+        }
+    }
     SCard("Kĩ năng đã cài (" + AppState.skills.size + ")") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GBtn("Xuất .json", {
@@ -224,6 +251,9 @@ private fun LibrarySub() {
                     else if (!AgentRuntime.overlayOk(ctx)) Pickers.requestOverlay()
                     else AgentRuntime.startSkill(ctx, s, sessionId = AppState.currentSessionId)
                 }, warm = true, size = 10f, h = 10.dp, v = 4.dp)
+                if (PcBridge.connected) {
+                    GBtn("Gửi PC", { msg = if (PcBridge.pushSkill(s)) "Đã gửi lên PC: " + s.name else "Chưa kết nối PC" }, size = 10f, h = 10.dp, v = 4.dp)
+                }
                 GSwitch(s.enabled) { AppState.upsertSkill(s.copy(enabled = it)) }
                 GText("Xóa", modifier = Modifier.tap { AppState.removeSkill(s.id) }, size = 10f, weight = FontWeight.SemiBold, color = RoseC, maxLines = 1)
             }
@@ -427,6 +457,44 @@ private fun PermRow(label: String, ok: Boolean, onFix: () -> Unit) {
     }
 }
 
+private fun batteryOk(ctx: android.content.Context): Boolean {
+    val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
+    return pm.isIgnoringBatteryOptimizations(ctx.packageName)
+}
+
+private fun openBatterySettings(ctx: android.content.Context) {
+    val direct = android.content.Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + ctx.packageName))
+        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    try {
+        ctx.startActivity(direct)
+    } catch (_: Exception) {
+        try {
+            ctx.startActivity(android.content.Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+        }
+    }
+}
+
+@Composable
+private fun VendorGuideCard() {
+    val ctx = LocalContext.current
+    val maker = Build.MANUFACTURER ?: ""
+    SCard("Giữ app chạy nền trên " + maker.replaceFirstChar { it.uppercase() }) {
+        com.glassagent.android.agent.VendorGuide.steps(maker).forEachIndexed { i, st ->
+            GText((i + 1).toString() + ". " + st, size = 10.5f)
+        }
+        GBtn("Mở cài đặt pin của app", {
+            try {
+                ctx.startActivity(
+                    android.content.Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + ctx.packageName))
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: Exception) {
+            }
+        }, Modifier.fillMaxWidth(), size = 10.5f, v = 7.dp)
+    }
+}
+
 @Composable
 fun PermTab() {
     val ctx = LocalContext.current
@@ -447,9 +515,11 @@ fun PermTab() {
             val am = ctx.getSystemService(android.content.Context.ALARM_SERVICE) as android.app.AlarmManager
             PermRow("Báo thức chính xác", am.canScheduleExactAlarms()) { Pickers.requestExactAlarm() }
         }
+        PermRow("Không bị tối ưu pin (chạy nền ổn định)", batteryOk(ctx)) { openBatterySettings(ctx) }
         Divider()
         ToggleRow("Nhịp chạm tự nhiên (±8 px)", AppState.naturalTap.value) { AppState.naturalTap.set(it) }
         ToggleRow("Xin duyệt trước khi Đăng", AppState.askBeforePost.value) { AppState.askBeforePost.set(it) }
         GText("Mọi thao tác nhạy cảm như tiền, mật khẩu, OTP luôn bị khóa cứng và không thể bỏ qua.", size = 10f, alpha = 0.65f)
     }
+    VendorGuideCard()
 }

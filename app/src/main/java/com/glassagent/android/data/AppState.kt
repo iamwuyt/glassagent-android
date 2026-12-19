@@ -81,6 +81,24 @@ object AppState {
     lateinit var roleAgent: StrPref
     lateinit var roleImage: StrPref
 
+    // ----- Chế độ Key API -----
+    lateinit var keyRolesEnabled: BoolPref
+    lateinit var coordinatorKey: StrPref
+    lateinit var autoRotate: BoolPref
+    var keyHealthTick by mutableIntStateOf(0)
+    var modelSub by mutableIntStateOf(0)
+
+    // ----- Độ bền khi chạy Kĩ Năng -----
+    lateinit var waitSmart: BoolPref
+    lateinit var verifyStep: BoolPref
+    lateinit var imageAnchor: BoolPref
+    lateinit var stuckDetect: BoolPref
+    lateinit var volumeStop: BoolPref
+    lateinit var shakeStop: BoolPref
+    lateinit var keepScreenOn: BoolPref
+    lateinit var dryRun: BoolPref
+    lateinit var runLogOn: BoolPref
+
     // ----- Kĩ Năng: điều khiển -----
     lateinit var runMode: StrPref // hybrid, script, ai
     lateinit var humanize: BoolPref
@@ -135,6 +153,8 @@ object AppState {
     val skills = mutableStateListOf<Skill>()
     val memories = mutableStateListOf<MemoryItem>()
     val schedules = mutableStateListOf<ScheduleItem>()
+    /** Danh sách playbook PC nhận qua gói playbook_list (không lưu xuống máy). */
+    val pcPlaybooks = mutableStateListOf<PcPlaybook>()
     var currentScript: Skill? by mutableStateOf(null)
     var permTick by mutableIntStateOf(0)
     var keysTick by mutableIntStateOf(0)
@@ -166,10 +186,30 @@ object AppState {
 
         provider = StrPref(sp, "provider", "gemini")
         onlyFree = BoolPref(sp, "onlyFree", false)
-        roleChat = StrPref(sp, "roleChat", "gemini-2.5-flash")
-        roleCode = StrPref(sp, "roleCode", "gemini-2.5-flash")
-        roleAgent = StrPref(sp, "roleAgent", "gemini-2.5-flash")
+        roleChat = StrPref(sp, "roleChat", "gemini-4-hydrogen")
+        roleCode = StrPref(sp, "roleCode", "gemini-4-hydrogen")
+        roleAgent = StrPref(sp, "roleAgent", "gemini-4-hydrogen")
         roleImage = StrPref(sp, "roleImage", "pollinations-flux")
+        // Model cũ đã bị hãng khai tử (gemini-2.5, deepseek-chat, claude-sonnet-4, llama-3.3...) → đổi sang model còn dùng.
+        listOf(roleChat, roleCode, roleAgent, roleImage).forEach { pref ->
+            val m = com.glassagent.android.ai.ProviderRouter.migrate(pref.value)
+            if (m != pref.value) pref.set(m)
+        }
+
+        keyRolesEnabled = BoolPref(sp, "keyRolesEnabled", false)
+        coordinatorKey = StrPref(sp, "coordinatorKey", "")
+        autoRotate = BoolPref(sp, "autoRotate", true)
+        AppKeySource.install(app)
+
+        waitSmart = BoolPref(sp, "waitSmart", true)
+        verifyStep = BoolPref(sp, "verifyStep", true)
+        imageAnchor = BoolPref(sp, "imageAnchor", true)
+        stuckDetect = BoolPref(sp, "stuckDetect", true)
+        volumeStop = BoolPref(sp, "volumeStop", true)
+        shakeStop = BoolPref(sp, "shakeStop", false)
+        keepScreenOn = BoolPref(sp, "keepScreenOn", true)
+        dryRun = BoolPref(sp, "dryRun", false)
+        runLogOn = BoolPref(sp, "runLogOn", true)
 
         runMode = StrPref(sp, "runMode", "hybrid")
         humanize = BoolPref(sp, "humanize", true)

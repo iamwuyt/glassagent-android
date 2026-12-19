@@ -33,9 +33,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.agent.GlassAccessibilityService
-import com.glassagent.android.ai.ClaudeClient
-import com.glassagent.android.ai.GeminiClient
-import com.glassagent.android.ai.OpenAICompatClient
 import com.glassagent.android.ai.ProviderRouter
 import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.data.AppState
@@ -80,7 +77,7 @@ fun SelectBox(value: String, options: List<Pair<String, String>>, onPick: (Strin
 }
 
 @Composable
-private fun Badge(text: String, color: Color) {
+internal fun Badge(text: String, color: Color) {
     val s = RoundedCornerShape(50)
     Box(Modifier.background(color.copy(alpha = 0.18f), s).border(1.dp, color.copy(alpha = 0.4f), s).padding(horizontal = 7.dp, vertical = 1.dp)) {
         GText(text, size = 9f, weight = FontWeight.SemiBold, color = color, maxLines = 1)
@@ -88,114 +85,10 @@ private fun Badge(text: String, color: Color) {
 }
 
 @Composable
-private fun RoleRow(label: String, value: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
+internal fun RoleRow(label: String, value: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         GText(label, modifier = Modifier.weight(1f).padding(top = 8.dp), size = 11f, weight = FontWeight.Medium, maxLines = 2)
         SelectBox(value, options, onPick, Modifier.width(160.dp))
-    }
-}
-
-@Composable
-fun ModelTab() {
-    AppState.keysTick
-    val scope = rememberCoroutineScope()
-    var prov by remember { mutableStateOf(AppState.provider.value) }
-    var newKey by remember { mutableStateOf("") }
-    var showKey by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("") }
-    val p = LocalGlass.current
-
-    SCard("Nhà cung cấp API") {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ProviderRouter.providers.forEach { pr ->
-                OptionBtn(ProviderRouter.providerLabel(pr), prov == pr, { prov = pr; AppState.provider.set(pr); status = ""; model = "" }, Modifier.weight(1f), size = 10.5f, v = 6.dp)
-            }
-        }
-        val keys = AppState.keys.keys(prov)
-        val active = AppState.keys.activeIndex(prov)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GText("Danh sách API Key (" + keys.size + ")", modifier = Modifier.weight(1f), size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
-            GText(ProviderRouter.providerLabel(prov), size = 10f, sub = true, maxLines = 1)
-        }
-        if (keys.isEmpty()) GText("Chưa có Key nào", size = 10.5f, alpha = 0.6f)
-        keys.forEachIndexed { i, k ->
-            val rs = RoundedCornerShape(12.dp)
-            Row(
-                Modifier.fillMaxWidth().background(p.unselFill, rs).border(1.dp, p.unselBorder, rs).clip(rs)
-                    .tap { AppState.keys.setActive(prov, i); AppState.keysTick++ }.padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        GText("Key " + (i + 1), size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
-                        if (i == active) Badge("Đang dùng", EmeraldC)
-                    }
-                    GText(k.take(4) + "••••••••" + k.takeLast(4), size = 10f, mono = true, alpha = 0.75f, maxLines = 1)
-                }
-                GText("Xóa", modifier = Modifier.tap { AppState.keys.remove(prov, i); AppState.keysTick++ }.padding(4.dp), size = 10.5f, weight = FontWeight.SemiBold, color = RoseC, maxLines = 1)
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GlassField(newKey, { newKey = it }, "Dán API Key...", Modifier.weight(1f), password = !showKey, mono = true)
-            GText(if (showKey) "Ẩn" else "Hiện", modifier = Modifier.tap { showKey = !showKey }.padding(4.dp), size = 10.5f, weight = FontWeight.SemiBold, maxLines = 1)
-        }
-        GBtn("+ Lưu API Key mới", {
-            if (newKey.isNotBlank()) {
-                AppState.keys.add(prov, newKey)
-                newKey = ""
-                AppState.keysTick++
-                status = "Đã lưu Key"
-            }
-        }, Modifier.fillMaxWidth(), warm = true, size = 11f, v = 7.dp)
-    }
-
-    SCard("Model kiểm tra và bộ lọc") {
-        ToggleRow("Chỉ miễn phí", AppState.onlyFree.value) { AppState.onlyFree.set(it) }
-        val list = ProviderRouter.models(prov).filter { !AppState.onlyFree.value || it.free }
-        val opts = list.map { it.id to (it.id + if (it.free) " (Miễn phí)" else "") }
-        val cur = if (list.any { it.id == model }) model else list.firstOrNull()?.id ?: ""
-        SelectBox(cur, opts, { model = it }, Modifier.fillMaxWidth())
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GBtn("Tải lại danh sách", { status = "Đã tải lại danh sách model"; model = "" }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
-            GBtn("Kiểm tra kết nối", {
-                val k = AppState.keys.activeKey(prov)
-                if (k == null) status = "Chưa có Key để kiểm tra" else {
-                    status = "Đang kiểm tra..."
-                    scope.launch {
-                        status = try {
-                            withContext(Dispatchers.IO) {
-                                when (prov) {
-                                    "gemini" -> GeminiClient.ping(k)
-                                    "anthropic" -> ClaudeClient.ping(k)
-                                    "deepseek" -> OpenAICompatClient.ping("https://api.deepseek.com/models", k)
-                                    else -> OpenAICompatClient.ping("https://api.groq.com/openai/v1/models", k)
-                                }
-                            }
-                            "Kết nối thành công"
-                        } catch (e: Exception) {
-                            "Không kết nối được: " + (e.message ?: "lỗi").take(80)
-                        }
-                    }
-                }
-            }, Modifier.weight(1f), warm = true, size = 10.5f, v = 7.dp)
-        }
-        if (status.isNotEmpty()) {
-            val fs = RoundedCornerShape(12.dp)
-            Box(Modifier.fillMaxWidth().background(p.unselFill, fs).border(1.dp, p.unselBorder, fs).padding(8.dp)) {
-                GText(status, size = 10.5f, maxLines = 3)
-            }
-        }
-    }
-
-    SCard("Phân vai model theo tác vụ") {
-        val all = ProviderRouter.providers.flatMap { pr -> ProviderRouter.models(pr).filter { !AppState.onlyFree.value || it.free }.map { it.id to (it.id + if (it.free) " (Miễn phí)" else "") } }
-        RoleRow("Chat và Tìm kiếm", AppState.roleChat.value, all) { AppState.roleChat.set(it) }
-        RoleRow("Viết Code Web", AppState.roleCode.value, all) { AppState.roleCode.set(it) }
-        RoleRow("Agent Auto Click", AppState.roleAgent.value, all) { AppState.roleAgent.set(it) }
-        val imgs = ProviderRouter.imageModels.filter { !AppState.onlyFree.value || it.free }.map { it.id to ProviderRouter.imageLabel(it.id) }
-        RoleRow("Tạo ảnh", AppState.roleImage.value, imgs) { AppState.roleImage.set(it) }
-        GText("Chuỗi dự phòng ảnh: Pollinations → AI Horde → Gemini", size = 10f, alpha = 0.65f)
     }
 }
 
@@ -313,6 +206,7 @@ fun LogTab() {
             GBtn("Xóa log", { AppState.logs.clear(); copied = false }, Modifier.weight(1f), size = 10.5f, v = 7.dp, textColor = RoseC)
         }
     }
+    RunLogCard()
     GlassCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             GText("AccessibilityService", modifier = Modifier.weight(1f), size = 11f, weight = FontWeight.Medium, maxLines = 1)
@@ -321,6 +215,34 @@ fun LogTab() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             GText("LAN PC", modifier = Modifier.weight(1f), size = 11f, weight = FontWeight.Medium, maxLines = 1)
             GText(if (PcBridge.connected) (if (PcBridge.latencyMs >= 0) PcBridge.latencyMs.toString() + " ms" else "Đã ghép") else "Chưa ghép", size = 11f, weight = FontWeight.SemiBold, color = if (PcBridge.connected) EmeraldC else null, sub = !PcBridge.connected, maxLines = 1)
+        }
+    }
+}
+
+/** Nhật ký từng lần chạy (bước, thời gian, kết quả, ảnh lỗi) — xuất 1 tệp JSON để gửi PC hoặc nhờ Claude đọc. */
+@Composable
+private fun RunLogCard() {
+    val ctx = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    val runs = remember(tick, AppState.logs.size) { com.glassagent.android.agent.RunLog.list(ctx) }
+    SCard("Nhật ký từng lần chạy (" + runs.size + ")") {
+        if (runs.isEmpty()) GText("Chưa có lần chạy nào được ghi.", size = 10.5f, alpha = 0.6f)
+        runs.take(8).forEach { r ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    GText(r.label, size = 11f, weight = FontWeight.Medium, maxLines = 1)
+                    GText(com.glassagent.android.agent.RunLog.fmt(r.startedAt) + " · " + r.steps + " bước · " + r.failed + " lỗi · " + r.summary, size = 9.5f, sub = true, maxLines = 2)
+                }
+                GBtn("Xuất", {
+                    com.glassagent.android.ui.Pickers.exportText(r.id + ".json", com.glassagent.android.agent.RunLog.exportAll(ctx, r.id), "application/json")
+                }, size = 10f, v = 5.dp)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GBtn("Xuất tất cả", {
+                com.glassagent.android.ui.Pickers.exportText("glassagent_runlogs.json", com.glassagent.android.agent.RunLog.exportAll(ctx), "application/json")
+            }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
+            GBtn("Xóa", { com.glassagent.android.agent.RunLog.clear(ctx); tick++ }, Modifier.weight(1f), size = 10.5f, v = 7.dp, textColor = RoseC)
         }
     }
 }

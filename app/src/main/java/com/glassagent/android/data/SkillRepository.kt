@@ -35,6 +35,9 @@ object SkillRepository {
         }
         o.put("delayRangeSec", JSONArray().put(s.delayMin).put(s.delayMax))
         o.put("riskTier", s.riskTier)
+        if (s.anchor.isNotEmpty()) o.put("anchor", s.anchor)
+        if (s.waitText.isNotEmpty()) o.put("waitText", s.waitText)
+        if (s.timeoutMs > 0) o.put("timeoutMs", s.timeoutMs)
         return o
     }
 
@@ -58,6 +61,9 @@ object SkillRepository {
             delayMax = delay?.optDouble(1, 1.8) ?: 1.8,
             riskTier = o.optString("riskTier", "green"),
             text = o.optString("text", ""),
+            anchor = o.optString("anchor", ""),
+            waitText = o.optString("waitText", ""),
+            timeoutMs = o.optInt("timeoutMs", 0),
         )
     }
 
@@ -74,6 +80,7 @@ object SkillRepository {
         val mems = JSONArray()
         s.memories.forEach { mems.put(JSONObject().put("tag", it.tag).put("text", it.text)) }
         o.put("memories", mems)
+        if (s.appPackage.isNotEmpty()) o.put("appPackage", s.appPackage)
         return o
     }
 
@@ -95,7 +102,25 @@ object SkillRepository {
             humanize = o.optBoolean("humanize", true),
             steps = steps,
             memories = mems,
+            appPackage = o.optString("appPackage", ""),
         )
+    }
+
+    /** Cùng cú pháp PC dùng để chạy thẳng quy trình đã lưu (backend/agent_engine.py). */
+    fun playbookRunCommand(title: String): String = "[Chạy quy trình đã lưu: $title]"
+
+    fun parsePlaybookList(p: JSONObject): List<PcPlaybook> {
+        val arr = p.optJSONArray("playbooks") ?: return emptyList()
+        val out = ArrayList<PcPlaybook>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val title = o.optString("title", "")
+            if (title.isEmpty()) continue
+            val st = o.optJSONArray("steps")
+            val steps = if (st == null) emptyList() else (0 until st.length()).map { st.optString(it, "") }
+            out.add(PcPlaybook(o.optString("id", ""), title, steps, o.optString("mode", "")))
+        }
+        return out
     }
 
     fun nowIso(): String {

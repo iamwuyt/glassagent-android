@@ -40,7 +40,8 @@ object ChatController {
 
     private fun errorText(e: Throwable): String = when (e) {
         is NoKeyException -> "Chưa có API Key. Mở Cài đặt, tab Model AI để thêm Key."
-        else -> "Lỗi: " + (e.message ?: "không rõ").take(200)
+        is com.glassagent.android.ai.AllProvidersFailedException -> "Không gọi được AI:\n" + (e.message ?: "").take(800)
+        else -> "Lỗi: " + com.glassagent.android.ai.Http.friendly(e)
     }
 
     fun extractHtml(text: String): String? {
@@ -74,7 +75,7 @@ object ChatController {
                 val r = LlmGateway.complete(
                     AppState.roleChat.value, turns(text.ifBlank { "Mô tả giúp tôi ảnh này" }, imgs),
                     CHAT_SYSTEM, AppState.webSearch.value, AppState.thinking.value,
-                ) { AppState.keys.activeKey(it) }
+                )
                 AppState.addMsg(Msg("ai", r.text, thinking = r.thinking, sources = r.sources), sid)
             } catch (e: Exception) {
                 AppState.addMsg(Msg("ai", errorText(e)), sid)
@@ -92,7 +93,7 @@ object ChatController {
                 val r = LlmGateway.complete(
                     AppState.roleCode.value, turns(text, emptyList()),
                     CODE_SYSTEM, false, AppState.thinking.value,
-                ) { AppState.keys.activeKey(it) }
+                )
                 val html = extractHtml(r.text)
                 if (html != null) AppState.setCodeHtml(html, sid)
                 val shown = if (html != null) r.text.replace(Regex("```html[\\s\\S]*?```", RegexOption.IGNORE_CASE), "").trim().ifBlank { "Đã tạo trang. Mở Xem trước để xem kết quả." } else r.text

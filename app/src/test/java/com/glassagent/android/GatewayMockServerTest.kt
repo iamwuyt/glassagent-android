@@ -1,0 +1,212 @@
+package com.glassagent.android
+
+import com.glassagent.android.ai.AllProvidersFailedException
+import com.glassagent.android.ai.ChatTurn
+import com.glassagent.android.ai.Endpoints
+import com.glassagent.android.ai.Http
+import com.glassagent.android.ai.KeyRef
+import com.glassagent.android.ai.KeyRouter
+import com.glassagent.android.ai.LiveModels
+import com.glassagent.android.ai.LlmGateway
+import com.glassagent.android.ai.MemoryKeySource
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * Kiểm thử đầu-cuối với máy chủ API giả (không gọi mạng thật): định dạng yêu cầu từng hãng,
+ * xoay key khi 429, ghi thời điểm hồi hạn mức, Chế độ Key API, tự đổi model bị khai tử.
+ */
+class GatewayMockServerTest {
+    private lateinit var server: MockWebServer
+    private val seen = CopyOnWriteArrayList<Pair<String, String>>() // (auth/key, path)
+    private val bodies = CopyOnWriteArrayList<JSONObject>()
+    private var route: (RecordedRequest, String) -> MockResponse = { _, _ -> MockResponse().setResponseCode(500) }
+    private var clockNow = 1_000_000L
+    private val sleeps = ArrayList<Long>()
+
+    private fun keyOf(r: RecordedRequest): String =
+        r.getHeader("x-api-key") ?: r.getHeader("x-goog-api-key") ?: r.getHeader("Authorization")?.removePrefix("Bearer ") ?: ""
+
+    private fun ok(text: String) = MockResponse().setResponseCode(200).setBody(
+        JSONObject().put("choices", org.json.JSONArray().put(JSONObject().put("message", JSONObject().put("role", "assistant").put("content", text)))).toString()
+    )
+
+    @Before fun setUp() {
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val key = keyOf(request)
+                seen.add(key to (request.path ?: ""))
+                val b = request.body.readUtf8()
+                if (b.isNotBlank()) bodies.add(JSONObject(b))
+                return route(request, key)
+            }
+        }
+        server.start()
+        val base = server.url("").toString().trimEnd('/')
+        Endpoints.gemini = "$base/gm"
+        Endpoints.anthropic = "$base/an"
+        Endpoints.deepseek = "$base/ds"
+        Endpoints.groq = "$base/gq"
+        Http.sleeper = { }
+        LlmGateway.clock = { clockNow }
+        LlmGateway.sleeper = { sleeps.add(it); clockNow += it }
+        LiveModels.clearCache()
+    }
+
+    @After fun tearDown() {
+        server.shutdown()
+        Endpoints.reset()
+        Http.sleeper = { Thread.sleep(it) }
+        LlmGateway.clock = { System.currentTimeMillis() }
+        LlmGateway.sleeper = { Thread.sleep(it) }
+        LiveModels.clearCache()
+    }
+
+    private fun ask(model: String, src: MemoryKeySource) =
+        LlmGateway.completeBlocking(model, listOf(ChatTurn("user", "xin chào")), "sys", false, false, src)
+
+    @Test fun groqRotatesToNextKeyOn429AndRemembersRecoveryTime() {
+        route = { _, key ->
+            if (key == "gsk_A") MockResponse().setResponseCode(429).setHeader("retry-after", "30")
+                .setBody("{\"error\":{\"message\":\"Rate limit reached. Please try again in 30s\"}}")
+            else ok("chào từ B")
+        }
+        val src = MemoryKeySource(mapOf("groq" to listOf("gsk_A", "gsk_B")))
+        val r = ask("openai/gpt-oss-120b", src)
+        assertEquals("chào từ B", r.text)
+        assertEquals("groq", r.provider)
+        assertEquals(listOf("gsk_A", "gsk_B"), seen.map { it.first })
+        assertTrue(seen.all { it.second == "/gq/v1/chat/completions" })
+        val h = src.health(KeyRef("groq", "gsk_A").id)
+        assertEquals("quota", h.status)
+        assertEquals(clockNow + 30_000, h.cooldownUntil)
+
+        // Lần gọi sau: key A đang chờ hồi hạn mức nên B được gọi trước, A không bị gọi.
+        seen.clear()
+        ask("openai/gpt-oss-120b", src)
+        assertEquals(listOf("gsk_B"), seen.map { it.first })
+
+        // Hết 30 giây: A quay lại hàng đầu.
+        clockNow += 31_000
+        seen.clear()
+        route = { _, _ -> ok("A ổn") }
+        ask("openai/gpt-oss-120b", src)
+        assertEquals(listOf("gsk_A"), seen.map { it.first })
+    }
+
+    @Test fun invalidKeyFailsOverToOtherProvider() {
+        route = { req, _ ->
+            if (req.path!!.startsWith("/ds")) MockResponse().setResponseCode(401).setBody("{\"error\":{\"message\":\"Authentication Fails, Your api key is invalid\"}}")
+            else MockResponse().setResponseCode(200).setBody(
+                "{\"content\":[{\"type\":\"thinking\",\"thinking\":\"...\"},{\"type\":\"text\",\"text\":\"Claude trả lời\"}]}"
+            )
+        }
+        val src = MemoryKeySource(mapOf("deepseek" to listOf("sk-ds"), "anthropic" to listOf("sk-ant-1")))
+        val r = ask("deepseek-flash", src)
+        assertEquals("Claude trả lời", r.text)
+        assertEquals("anthropic", r.provider)
+        assertEquals("invalid", src.health(KeyRef("deepseek", "sk-ds").id).status)
+        // DeepSeek: tắt thinking; Claude: không gửi tham số thinking, có system riêng.
+        val ds = bodies[0]
+        assertEquals("deepseek-flash", ds.getString("model"))
+        assertEquals("disabled", ds.getJSONObject("thinking").getString("type"))
+        val cl = bodies[1]
+        assertFalse(cl.has("thinking"))
+        assertEquals("sys", cl.optString("system"))
+        assertTrue(cl.getString("model").startsWith("claude"))
+        val req = server.takeRequest(); server.takeRequest().also { assertEquals("2023-06-01", it.getHeader("anthropic-version")) }
+        assertEquals("Bearer sk-ds", req.getHeader("Authorization"))
+    }
+
+    @Test fun roleModeCoordinatorFirstSubAgentOnlyOnQuota() {
+        val coord = KeyRef("groq", "gsk_COORD")
+        val src = MemoryKeySource(
+            mapOf("groq" to listOf("gsk_SUB", "gsk_COORD")), roleMode = true, coordinatorRef = coord.ref,
+        )
+        route = { _, key -> ok("từ $key") }
+        repeat(3) { assertEquals(KeyRouter.ROLE_COORDINATOR, ask("openai/gpt-oss-120b", src).role) }
+        assertEquals(List(3) { "gsk_COORD" }, seen.map { it.first })
+
+        seen.clear()
+        route = { _, key -> if (key == "gsk_COORD") MockResponse().setResponseCode(429).setBody("{\"error\":{\"message\":\"quota\"}}") else ok("sub") }
+        val r = ask("openai/gpt-oss-120b", src)
+        assertEquals(KeyRouter.ROLE_SUBAGENT, r.role)
+        assertEquals(listOf("gsk_COORD", "gsk_SUB"), seen.map { it.first })
+    }
+
+    @Test fun shortQuotaOnEveryKeyWaitsThenRetriesOnce() {
+        var calls = 0
+        route = { _, _ ->
+            calls++
+            if (calls <= 2) MockResponse().setResponseCode(429).setHeader("retry-after", "3").setBody("{}") else ok("xong")
+        }
+        val src = MemoryKeySource(mapOf("groq" to listOf("gsk_1", "gsk_2")))
+        assertEquals("xong", ask("openai/gpt-oss-120b", src).text)
+        assertEquals(1, sleeps.size)
+        assertTrue(sleeps[0] in 2_500L..3_500L)
+    }
+
+    @Test fun longQuotaDoesNotBlockAndReportsAllErrors() {
+        route = { _, _ -> MockResponse().setResponseCode(429).setHeader("retry-after", "600").setBody("{\"error\":{\"message\":\"daily limit\"}}") }
+        val src = MemoryKeySource(mapOf("groq" to listOf("gsk_1", "gsk_2")))
+        try {
+            ask("openai/gpt-oss-120b", src)
+            fail("phải báo lỗi")
+        } catch (e: AllProvidersFailedException) {
+            assertTrue(e.message!!.contains("429"))
+        }
+        assertTrue(sleeps.isEmpty())
+    }
+
+    @Test fun retiredModelIsReplacedFromLiveList() {
+        route = { req, _ ->
+            when {
+                req.path == "/ds/models" -> MockResponse().setResponseCode(200)
+                    .setBody("{\"data\":[{\"id\":\"deepseek-v4-pro\"},{\"id\":\"deepseek-flash\"}]}")
+                req.method == "POST" && bodies.last().getString("model") == "deepseek-chat-v9" ->
+                    MockResponse().setResponseCode(400).setBody("{\"error\":{\"message\":\"Model Not Exist\"}}")
+                else -> ok("model mới chạy")
+            }
+        }
+        val src = MemoryKeySource(mapOf("deepseek" to listOf("sk-1")))
+        val r = ask("deepseek-chat-v9", src)
+        assertEquals("model mới chạy", r.text)
+        assertEquals("deepseek-flash", r.model)
+        assertEquals("ok", src.health(KeyRef("deepseek", "sk-1").id).status)
+        assertEquals("deepseek-flash", src.health(KeyRef("deepseek", "sk-1").id).model)
+    }
+
+    @Test fun geminiRequestShape() {
+        route = { _, _ ->
+            MockResponse().setResponseCode(200).setBody(
+                "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"nghĩ\",\"thought\":true},{\"text\":\"Gemini OK\"}]}}]}"
+            )
+        }
+        val src = MemoryKeySource(mapOf("gemini" to listOf("AIzaTEST")))
+        val r = ask("gemini-4-hydrogen", src)
+        assertEquals("Gemini OK", r.text)
+        val req = server.takeRequest()
+        assertTrue(req.path!!.startsWith("/gm/v1beta/models/gemini-4-hydrogen:generateContent"))
+        assertEquals("AIzaTEST", keyOf(req))
+    }
+
+    @Test fun serverErrorRetriedOnceThenSucceeds() {
+        var n = 0
+        route = { _, _ -> n++; if (n == 1) MockResponse().setResponseCode(503).setBody("{}") else ok("sau khi thử lại") }
+        val src = MemoryKeySource(mapOf("groq" to listOf("gsk_1")))
+        assertEquals("sau khi thử lại", ask("openai/gpt-oss-120b", src).text)
+        assertEquals(2, n)
+    }
+}

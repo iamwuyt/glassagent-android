@@ -35,6 +35,14 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Handler
+import android.os.Looper
+import com.glassagent.android.agent.ShakeDetector
+import com.glassagent.android.agent.Zone
 
 /** Mini-Bar nổi trên mọi ứng dụng: vòng trạng thái, sóng âm, nút điều khiển và thẻ Xin duyệt. */
 class MiniBarService : Service() {
@@ -72,11 +80,31 @@ class MiniBarService : Service() {
     private var sampledLight: Boolean? = null
 
     private var bubble = false
+    /** Lựa chọn của người dùng (bấm vòng tròn). Khi rời app, Mini-Bar trở về đúng lựa chọn này. */
+    private var userBubble = false
+    /** Đang tự thu gọn và nép vào mép vì GlassAgent đang mở. */
+    private var docked = false
+    private var savedX = 0
+    private var savedY = 0
     private var light = false
     private var approvalShown = false
     private var lastPulse = -1
     private var recorder: GestureRecorder? = null
     private var wasRecording = false
+    private var approvalKind = ""
+    private val main = Handler(Looper.getMainLooper())
+    private var shakeOn = false
+    private val shake = ShakeDetector()
+    private val shakeListener = object : SensorEventListener {
+        override fun onSensorChanged(e: SensorEvent) {
+            if (shake.onSample(e.values[0], e.values[1], e.values[2], System.currentTimeMillis())) {
+                AppState.log("Agent", "Dừng khẩn cấp: lắc máy")
+                AgentRuntime.stop()
+            }
+        }
+
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -98,6 +126,7 @@ class MiniBarService : Service() {
             buildViews()
             scope.launch { AgentRuntime.ui.collect { render(it) } }
             scope.launch { sampleBackground() }
+            scope.launch { AppForeground.inApp.collect { onAppForeground(it) } }
         }
         return START_NOT_STICKY
     }
@@ -114,6 +143,9 @@ class MiniBarService : Service() {
         } catch (_: Exception) {
         }
         root = null
+        OverlayZones.miniBar = null
+        OverlayZones.hider = null
+        setShake(false)
         super.onDestroy()
     }
 
@@ -265,7 +297,8 @@ class MiniBarService : Service() {
         row2.layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         btnAllow = approvalBtn("Cho phép", 0) { AgentRuntime.resolveApproval(true) }
         btnAlways = approvalBtn("Luôn phép", 1) {
-            AppState.askBeforePost.set(false)
+            if (approvalKind == "step") AgentRuntime.runAllSteps()
+            else AppState.askBeforePost.set(false)
             AgentRuntime.resolveApproval(true)
         }
         btnDeny = approvalBtn("Từ chối", 2) { AgentRuntime.resolveApproval(false) }
@@ -314,7 +347,7 @@ class MiniBarService : Service() {
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!moved) onRingClick()
+                        if (!moved) onRingClick() else if (bubble) snapToEdge()
                         return true
                     }
                 }
@@ -325,6 +358,8 @@ class MiniBarService : Service() {
         root = box
         applyTheme()
         wm.addView(box, lp)
+        box.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> publishZone() }
+        OverlayZones.hider = { hide -> main.post { setHidden(hide) } }
     }
 
     private fun statusBarHeight(): Int {
@@ -337,6 +372,44 @@ class MiniBarService : Service() {
             root?.let { wm.updateViewLayout(it, lp) }
         } catch (_: Exception) {
         }
+        publishZone()
+    }
+
+    /** Báo khung Mini-Bar cho Agent để không chạm nhầm vào nó. */
+    private fun publishZone() {
+        val v = root ?: return
+        val w = if (v.width > 0) v.width else return
+        OverlayZones.miniBar = Zone(lp.x, lp.y, lp.x + w, lp.y + v.height, "Mini-Bar")
+    }
+
+    /** Tạm ẩn Mini-Bar (trong suốt, cho chạm xuyên qua) để Agent chạm/chụp màn hình bên dưới. */
+    private fun setHidden(hide: Boolean) {
+        if (root == null) return
+        lp.alpha = if (hide) 0f else 1f
+        lp.flags = if (hide) lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        try {
+            root?.let { wm.updateViewLayout(it, lp) }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun setShake(on: Boolean) {
+        if (on == shakeOn) return
+        val sm = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+        if (on) {
+            val acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+            sm.registerListener(shakeListener, acc, SensorManager.SENSOR_DELAY_UI)
+        } else sm.unregisterListener(shakeListener)
+        shakeOn = on
+    }
+
+    private fun setKeepOn(on: Boolean) {
+        val has = lp.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0
+        if (has == on) return
+        lp.flags = if (on) lp.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        else lp.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+        updateLayout()
     }
 
     private fun cycleGlass() {
@@ -520,11 +593,62 @@ class MiniBarService : Service() {
         root?.let { morph(it) }
     }
 
-    private fun toggleBubble() = setBubble(!bubble)
+    private fun toggleBubble() {
+        userBubble = !bubble
+        docked = false
+        setBubble(!bubble)
+    }
+
+    private fun screenH(): Int = resources.displayMetrics.heightPixels
+
+    private fun navBarHeight(): Int {
+        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+
+    /** Bong bóng thả ra thì hít vào mép gần nhất, không nằm giữa nội dung. */
+    private fun snapToEdge() {
+        val w = root?.width?.takeIf { it > 0 } ?: dp(78)
+        val h = root?.height?.takeIf { it > 0 } ?: dp(78)
+        val sw = resources.displayMetrics.widthPixels
+        lp.x = if (lp.x + w / 2 < sw / 2) 0 else sw - w
+        lp.y = lp.y.coerceIn(statusBarHeight(), (screenH() - navBarHeight() - h).coerceAtLeast(statusBarHeight()))
+        updateLayout()
+    }
+
+    /**
+     * Khi GlassAgent đang mở: thu Mini-Bar thành bong bóng, nép mép phải ở khoảng 1/3 màn hình,
+     * tránh thanh tiêu đề và ô nhập chat. Rời app thì trả về vị trí và kích thước cũ.
+     * Thẻ Xin duyệt vẫn bung ra vì cần người dùng bấm.
+     */
+    private fun onAppForeground(inApp: Boolean) {
+        if (root == null || recorder != null) return
+        if (inApp) {
+            if (docked || approvalShown) return
+            savedX = lp.x
+            savedY = lp.y
+            docked = true
+            setBubble(true)
+            lp.x = resources.displayMetrics.widthPixels - dp(82)
+            lp.y = (screenH() * 0.34f).toInt()
+            root?.alpha = 0.9f
+            updateLayout()
+            // Sau khi đo lại kích thước bong bóng, hít đúng vào mép phải.
+            root?.post { if (docked) snapToEdge() }
+        } else if (docked) {
+            docked = false
+            root?.alpha = 1f
+            lp.x = savedX
+            lp.y = savedY
+            setBubble(userBubble)
+            updateLayout()
+        }
+    }
 
     private fun onRingClick() {
         if (AgentRuntime.ui.value.recording) {
             finishRecording(save = true)
+            userBubble = false
             setBubble(false)
         } else {
             toggleBubble()
@@ -536,6 +660,7 @@ class MiniBarService : Service() {
     }
 
     private fun finishRecording(save: Boolean) {
+        val pkg = recorder?.appPackage ?: ""
         val steps = try {
             recorder?.stop() ?: emptyList()
         } catch (_: Exception) {
@@ -543,7 +668,7 @@ class MiniBarService : Service() {
         }
         recorder = null
         wasRecording = false
-        AgentRuntime.finishRecording(if (save) steps else emptyList())
+        AgentRuntime.finishRecording(if (save) steps else emptyList(), pkg)
     }
 
     // ---------------- Hiển thị theo trạng thái ----------------
@@ -574,7 +699,17 @@ class MiniBarService : Service() {
         }
 
         val waiting = s.approvalText != null
+        setShake(s.running && AppState.shakeStop.value)
+        setKeepOn(s.running && AppState.keepScreenOn.value)
+        if (s.approvalKind != approvalKind) {
+            approvalKind = s.approvalKind
+            val step = s.approvalKind == "step"
+            btnAllow.text = if (step) "Tiếp" else "Cho phép"
+            btnAlways.text = if (step) "Chạy hết" else "Luôn phép"
+            btnDeny.text = if (step) "Dừng" else "Từ chối"
+        }
         statusTv.text = when {
+            waiting && s.approvalKind == "step" -> "Chạy thử · chờ bấm Tiếp"
             waiting -> "Cần xác nhận"
             s.recording -> "Đang ghi thao tác"
             s.paused -> "Tạm dừng"
@@ -601,16 +736,28 @@ class MiniBarService : Service() {
         val showApproval = s.approvalText != null
         if (showApproval && !approvalShown) {
             approvalShown = true
-            approvalTv.text = "Xin duyệt: " + s.approvalText
+            approvalTv.text = (if (s.approvalKind == "step") "Chạy thử từng bước: " else "Xin duyệt: ") + s.approvalText
+            if (docked) {
+                docked = false
+                root?.alpha = 1f
+                lp.x = savedX
+                lp.y = savedY
+            }
             if (bubble) setBubble(false)
             approvalSlot.visibility = View.VISIBLE
             approvalSlot.pivotY = 0f
             approvalSlot.scaleY = 0f
             approvalSlot.alpha = 0f
             approvalSlot.animate().scaleY(1f).alpha(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+        } else if (showApproval) {
+            approvalTv.text = (if (s.approvalKind == "step") "Chạy thử từng bước: " else "Xin duyệt: ") + s.approvalText
         } else if (!showApproval && approvalShown) {
             approvalShown = false
             approvalSlot.visibility = View.GONE
+            if (AppForeground.inApp.value) {
+                docked = false
+                onAppForeground(true)
+            }
         }
     }
 
