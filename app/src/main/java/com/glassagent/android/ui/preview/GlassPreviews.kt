@@ -1,0 +1,153 @@
+package com.glassagent.android.ui.preview
+
+import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
+import com.glassagent.android.data.AppState
+import com.glassagent.android.data.Mode
+import com.glassagent.android.data.Msg
+import com.glassagent.android.data.Session
+import com.glassagent.android.ui.components.HistoryDrawer
+import com.glassagent.android.ui.components.ModeMenu
+import com.glassagent.android.ui.components.SettingsSheet
+import com.glassagent.android.ui.components.TopBar
+import com.glassagent.android.ui.screens.AgentWorkspace
+import com.glassagent.android.ui.screens.ChatWorkspace
+import com.glassagent.android.ui.screens.CodeWorkspace
+import com.glassagent.android.ui.screens.ImageWorkspace
+import com.glassagent.android.ui.theme.GlassTheme
+import com.glassagent.android.ui.theme.StaticBackground
+
+/**
+ * XEM TRƯỚC giao diện (chỉ để xem, không chạy trong app thật).
+ * - Android Studio: mở file này → tab Split/Design để thấy các màn hình; sửa code giao diện là khung xem trước cập nhật.
+ * - CI: ScreenshotTest chụp đúng các màn hình này thành ảnh PNG.
+ * Bố cục giống Root() trong MainActivity, chỉ thay video nền bằng nền tĩnh và nạp dữ liệu mẫu.
+ */
+object PreviewData {
+    fun ensureInit(ctx: Context) {
+        val ready = try {
+            AppState.userName
+            true
+        } catch (e: UninitializedPropertyAccessException) {
+            false
+        }
+        if (!ready) AppState.init(ctx.applicationContext ?: ctx)
+    }
+
+    /** Đặt trạng thái giao diện + một phiên chat mẫu cho mỗi chế độ. */
+    fun apply(mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false) {
+        AppState.mode = mode
+        AppState.settingsOpen = settingsTab != null
+        AppState.settingsTab = settingsTab ?: 0
+        AppState.drawerOpen = drawer
+        AppState.modeMenuOpen = modeMenu
+        AppState.plusMenuOpen = false
+        val now = System.currentTimeMillis()
+        val demo = listOf(
+            Session(
+                "preview-chat", Mode.CHAT.key, "Ý tưởng bài đăng", false, now,
+                listOf(
+                    Msg("user", "Gợi ý 3 ý tưởng bài đăng cho fanpage"),
+                    Msg(
+                        "ai",
+                        "**3 ý tưởng:**\n1. Hậu trường một ngày làm việc\n2. Hỏi đáp nhanh với khách hàng\n3. Mẹo nhỏ dùng sản phẩm",
+                        thinking = "Người dùng cần nội dung ngắn, dễ làm.",
+                        sources = listOf("vnexpress.net", "wikipedia.org"),
+                    ),
+                ),
+            ),
+            Session("preview-agent", Mode.AGENT.key, "Mở Zalo gửi lời chào", true, now - 60_000, listOf(Msg("user", "Mở Zalo và gửi lời chào tới nhóm Gia đình"), Msg("ai", "Đã lập kịch bản 4 bước. Bấm Chạy để bắt đầu."))),
+            Session("preview-img", Mode.IMAGE.key, "Ảnh xe điện", false, now - 3_600_000, listOf(Msg("user", "Vẽ xe điện chở hàng dưới nắng sớm"))),
+            Session("preview-code", Mode.CODE.key, "Trang giới thiệu", false, now - 7_200_000, listOf(Msg("user", "Làm trang giới thiệu 1 trang")), codeHtml = "<h1>Xin chào</h1>"),
+        )
+        AppState.sessions = demo
+        AppState.currentSessionId = demo.firstOrNull { it.mode == mode.key }?.id ?: demo.first().id
+    }
+}
+
+/** Màn hình đầy đủ như trong app (thanh trên, vùng làm việc, menu chế độ, ngăn Lịch sử, tờ Cài đặt). */
+@Composable
+fun GlassPreviewScreen(mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false) {
+    val ctx = LocalContext.current
+    remember(mode, settingsTab, drawer, modeMenu) {
+        PreviewData.ensureInit(ctx)
+        PreviewData.apply(mode, settingsTab, drawer, modeMenu)
+        true
+    }
+    GlassTheme {
+        Box(Modifier.fillMaxSize()) {
+            StaticBackground(AppState.effectiveTheme())
+            Column(Modifier.fillMaxSize()) {
+                TopBar()
+                Box(Modifier.weight(1f)) {
+                    when (AppState.mode) {
+                        Mode.CHAT -> ChatWorkspace()
+                        Mode.IMAGE -> ImageWorkspace()
+                        Mode.AGENT -> AgentWorkspace()
+                        Mode.CODE -> CodeWorkspace()
+                    }
+                }
+            }
+            Box(Modifier.fillMaxSize()) { ModeMenu() }
+            HistoryDrawer()
+            SettingsSheet()
+        }
+    }
+}
+
+private const val PHONE = "spec:width=393dp,height=873dp,dpi=440"
+
+@Preview(name = "1 Chat", device = PHONE, showSystemUi = false)
+@Composable
+fun PreviewChat() = GlassPreviewScreen(Mode.CHAT)
+
+@Preview(name = "2 Tạo ảnh", device = PHONE)
+@Composable
+fun PreviewImage() = GlassPreviewScreen(Mode.IMAGE)
+
+@Preview(name = "3 Agent", device = PHONE)
+@Composable
+fun PreviewAgent() = GlassPreviewScreen(Mode.AGENT)
+
+@Preview(name = "4 Code Web", device = PHONE)
+@Composable
+fun PreviewCode() = GlassPreviewScreen(Mode.CODE)
+
+@Preview(name = "5 Menu chế độ", device = PHONE)
+@Composable
+fun PreviewModeMenu() = GlassPreviewScreen(Mode.CHAT, modeMenu = true)
+
+@Preview(name = "6 Lịch sử", device = PHONE)
+@Composable
+fun PreviewDrawer() = GlassPreviewScreen(Mode.CHAT, drawer = true)
+
+@Preview(name = "7 Cài đặt · Model", device = PHONE)
+@Composable
+fun PreviewSettingsModel() = GlassPreviewScreen(Mode.CHAT, settingsTab = 0)
+
+@Preview(name = "8 Cài đặt · Kĩ Năng", device = PHONE)
+@Composable
+fun PreviewSettingsSkills() = GlassPreviewScreen(Mode.CHAT, settingsTab = 1)
+
+@Preview(name = "9 Cài đặt · Kết nối PC", device = PHONE)
+@Composable
+fun PreviewSettingsPc() = GlassPreviewScreen(Mode.CHAT, settingsTab = 2)
+
+@Preview(name = "10 Cài đặt · Giao diện", device = PHONE)
+@Composable
+fun PreviewSettingsLook() = GlassPreviewScreen(Mode.CHAT, settingsTab = 3)
+
+@Preview(name = "11 Cài đặt · Nhật ký", device = PHONE)
+@Composable
+fun PreviewSettingsLog() = GlassPreviewScreen(Mode.CHAT, settingsTab = 4)
+
+@Preview(name = "12 Cài đặt · Quyền", device = PHONE)
+@Composable
+fun PreviewSettingsPerm() = GlassPreviewScreen(Mode.CHAT, settingsTab = 5)

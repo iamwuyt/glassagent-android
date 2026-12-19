@@ -66,3 +66,27 @@ jobs:
           name: GlassAgent Android (debug moi nhat)
           prerelease: true
           files: app/build/outputs/apk/debug/app-debug.apk
+
+      # Chup anh cac man hinh xem truoc (ui/preview) bang Robolectric, khong can dien thoai.
+      - name: Screenshot xem truoc giao dien
+        timeout-minutes: 20
+        run: gradle recordRoborazziDebug -PwithScreenshots --stacktrace
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassAgent-Android-Screenshots
+          path: app/build/outputs/roborazzi
+          if-no-files-found: warn
+
+      # In tung anh (PNG, base64) vao log, de xem duoc ca khi khong tai duoc artifact.
+      - if: always()
+        name: In anh xem truoc thu nho vao log
+        run: |
+          shopt -s nullglob
+          for f in app/build/outputs/roborazzi/*.png; do
+            n=$(basename "$f" .png)
+            echo "PREVIEW_IMG_BEGIN $n"
+            base64 -w 4000 "$f"
+            echo "PREVIEW_IMG_END $n"
+          done
