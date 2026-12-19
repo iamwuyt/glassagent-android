@@ -94,6 +94,9 @@ data class SkillStep(
     val timeoutMs: Int = 0,
 )
 
+/** Quy trình (playbook) trên PC; điện thoại chỉ xem và ra lệnh PC chạy. */
+data class PcPlaybook(val id: String, val title: String, val steps: List<String>, val mode: String = "")
+
 data class MemoryItem(val tag: String, val text: String)
 
 data class Skill(

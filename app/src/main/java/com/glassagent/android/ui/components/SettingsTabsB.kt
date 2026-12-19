@@ -191,6 +191,21 @@ private fun LibrarySub() {
             }
         }
     }
+    if (AppState.pcPlaybooks.isNotEmpty()) {
+        SCard("Quy trình trên PC (" + AppState.pcPlaybooks.size + ")") {
+            GText("Chạy trên máy tính bằng Chrome/computer use, không chạy trên điện thoại.", size = 9.5f, alpha = 0.7f)
+            AppState.pcPlaybooks.toList().forEach { pb ->
+                val rs = RoundedCornerShape(12.dp)
+                Row(Modifier.fillMaxWidth().background(p.unselFill, rs).border(1.dp, p.unselBorder, rs).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        GText(pb.title, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
+                        GText(pb.steps.size.toString() + " bước · " + pb.steps.firstOrNull().orEmpty(), size = 9.5f, alpha = 0.7f, maxLines = 1)
+                    }
+                    GBtn("Chạy trên PC", { msg = if (PcBridge.runPlaybookOnPc(pb)) "Đã nhờ PC chạy: " + pb.title else "Chưa kết nối PC" }, enabled = PcBridge.connected, warm = true, size = 10f, h = 10.dp, v = 4.dp)
+                }
+            }
+        }
+    }
     SCard("Kĩ năng đã cài (" + AppState.skills.size + ")") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GBtn("Xuất .json", {
@@ -236,6 +251,9 @@ private fun LibrarySub() {
                     else if (!AgentRuntime.overlayOk(ctx)) Pickers.requestOverlay()
                     else AgentRuntime.startSkill(ctx, s, sessionId = AppState.currentSessionId)
                 }, warm = true, size = 10f, h = 10.dp, v = 4.dp)
+                if (PcBridge.connected) {
+                    GBtn("Gửi PC", { msg = if (PcBridge.pushSkill(s)) "Đã gửi lên PC: " + s.name else "Chưa kết nối PC" }, size = 10f, h = 10.dp, v = 4.dp)
+                }
                 GSwitch(s.enabled) { AppState.upsertSkill(s.copy(enabled = it)) }
                 GText("Xóa", modifier = Modifier.tap { AppState.removeSkill(s.id) }, size = 10f, weight = FontWeight.SemiBold, color = RoseC, maxLines = 1)
             }
