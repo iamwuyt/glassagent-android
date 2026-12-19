@@ -42,7 +42,7 @@ class MiscPureTest {
 
     @Test fun imageChainEndsWithGeminiWhenKeyed() {
         val c = ProviderRouter.imageChain("pollinations-flux", true)
-        assertEquals("gemini-2.5-flash-image", c.last())
+        assertEquals("gemini-3.1-flash-image", c.last())
     }
 
     @Test fun weekdaysSkipWeekend() {

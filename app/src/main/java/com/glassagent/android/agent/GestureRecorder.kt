@@ -34,6 +34,10 @@ class GestureRecorder(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var lastEnd = 0L
 
+    /** Ứng dụng đích (gói đầu tiên không phải GlassAgent) để phục hồi bằng cách mở lại app. */
+    var appPackage: String = ""
+        private set
+
     private class Dot(val x: Float, val y: Float, val t: Long, val swipe: Boolean)
 
     private inner class RecView(c: Context) : View(c) {
@@ -99,9 +103,13 @@ class GestureRecorder(
 
     private fun handleUp(x0: Float, y0: Float, x1: Float, y1: Float, t0: Long) {
         val svc = GlassAccessibilityService.instance
-        val m = ctx.resources.displayMetrics
-        val w = m.widthPixels.toFloat()
-        val h = m.heightPixels.toFloat()
+        val (rw, rh) = ScreenMetrics.real(ctx)
+        val w = rw.toFloat()
+        val h = rh.toFloat()
+        if (appPackage.isEmpty()) {
+            val pkg = svc?.currentPackage() ?: ""
+            if (pkg.isNotEmpty() && pkg != ctx.packageName && !pkg.startsWith("com.android.systemui")) appPackage = pkg
+        }
         val now = System.currentTimeMillis()
         val dist = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble())
         val dur = (now - t0).coerceIn(60L, 2000L)
@@ -134,7 +142,21 @@ class GestureRecorder(
         view?.marks?.add(Dot(x1, y1, now, isSwipe))
         view?.postInvalidateOnAnimation()
         lastEnd = now
-        replay(svc, isSwipe, x0, y0, x1, y1, dur)
+        val idx = steps.size - 1
+        val wantAnchor = !isSwipe && svc != null && android.os.Build.VERSION.SDK_INT >= 30 &&
+            com.glassagent.android.data.AppState.imageAnchor.value
+        if (wantAnchor && svc != null) {
+            // Chụp ảnh neo quanh điểm chạm TRƯỚC khi phát lại, để lúc chạy tìm lại đúng nút dù bố cục xê dịch.
+            scope.launch {
+                try {
+                    val shot = svc.screenshot()
+                    val a = if (shot != null) kotlinx.coroutines.withContext(Dispatchers.Default) { AnchorImage.capture(shot, x0, y0) } else null
+                    if (a != null && idx in steps.indices) steps[idx] = steps[idx].copy(anchor = a)
+                } catch (_: Exception) {
+                }
+                replay(svc, false, x0, y0, x1, y1, dur)
+            }
+        } else replay(svc, isSwipe, x0, y0, x1, y1, dur)
     }
 
     /** Phát lại thao tác xuống ứng dụng bên dưới bằng cách tạm cho lớp phủ không nhận chạm. */

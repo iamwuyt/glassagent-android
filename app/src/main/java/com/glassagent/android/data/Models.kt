@@ -86,6 +86,12 @@ data class SkillStep(
     val delayMax: Double = 1.8,
     val riskTier: String = "green",
     val text: String = "",
+    /** Ảnh neo xám 24x24 (base64) cắt quanh điểm chạm lúc ghi; dùng khi không tìm được phần tử. */
+    val anchor: String = "",
+    /** Chờ đến khi chữ này hiện trên màn hình (bước "wait" hoặc trước khi chạm). */
+    val waitText: String = "",
+    /** Thời hạn chờ tối đa (ms); 0 = mặc định. */
+    val timeoutMs: Int = 0,
 )
 
 data class MemoryItem(val tag: String, val text: String)
@@ -101,6 +107,8 @@ data class Skill(
     val enabled: Boolean = true,
     val successRate: Int = 0,
     val runs: Int = 0,
+    /** Gói ứng dụng đích lúc ghi, để mở lại khi phục hồi. */
+    val appPackage: String = "",
 )
 
 data class ScheduleItem(

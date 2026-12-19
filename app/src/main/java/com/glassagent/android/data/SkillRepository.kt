@@ -35,6 +35,9 @@ object SkillRepository {
         }
         o.put("delayRangeSec", JSONArray().put(s.delayMin).put(s.delayMax))
         o.put("riskTier", s.riskTier)
+        if (s.anchor.isNotEmpty()) o.put("anchor", s.anchor)
+        if (s.waitText.isNotEmpty()) o.put("waitText", s.waitText)
+        if (s.timeoutMs > 0) o.put("timeoutMs", s.timeoutMs)
         return o
     }
 
@@ -58,6 +61,9 @@ object SkillRepository {
             delayMax = delay?.optDouble(1, 1.8) ?: 1.8,
             riskTier = o.optString("riskTier", "green"),
             text = o.optString("text", ""),
+            anchor = o.optString("anchor", ""),
+            waitText = o.optString("waitText", ""),
+            timeoutMs = o.optInt("timeoutMs", 0),
         )
     }
 
@@ -74,6 +80,7 @@ object SkillRepository {
         val mems = JSONArray()
         s.memories.forEach { mems.put(JSONObject().put("tag", it.tag).put("text", it.text)) }
         o.put("memories", mems)
+        if (s.appPackage.isNotEmpty()) o.put("appPackage", s.appPackage)
         return o
     }
 
@@ -95,6 +102,7 @@ object SkillRepository {
             humanize = o.optBoolean("humanize", true),
             steps = steps,
             memories = mems,
+            appPackage = o.optString("appPackage", ""),
         )
     }
 
