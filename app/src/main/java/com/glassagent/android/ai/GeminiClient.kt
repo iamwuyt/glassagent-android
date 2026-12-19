@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 object GeminiClient {
-    private const val BASE = "https://generativelanguage.googleapis.com/v1beta/models/"
+    private val BASE: String get() = Endpoints.gemini + "/v1beta/models/"
 
     private fun textPart(t: String): JSONObject = JSONObject().put("text", t)
 
@@ -108,6 +108,6 @@ object GeminiClient {
     }
 
     fun ping(key: String) {
-        Http.getJson("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1", mapOf("x-goog-api-key" to key))
+        Http.getJson(Endpoints.gemini + "/v1beta/models?pageSize=1", mapOf("x-goog-api-key" to key))
     }
 }

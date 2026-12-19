@@ -27,7 +27,7 @@ object ClaudeClient {
         val body = JSONObject().put("model", apiId(model)).put("max_tokens", if (think) 16000 else 8192).put("messages", msgs)
         if (!system.isNullOrBlank()) body.put("system", system)
         // Không gửi tham số "thinking": model Claude 5.x tự điều chỉnh suy luận (adaptive), gửi sai dạng sẽ bị lỗi 400.
-        val res = Http.postJson("https://api.anthropic.com/v1/messages", headersBase + ("x-api-key" to key), body)
+        val res = Http.postJson(Endpoints.anthropic + "/v1/messages", headersBase + ("x-api-key" to key), body)
         val content = res.optJSONArray("content")
         val sb = StringBuilder()
         val th = StringBuilder()
@@ -44,6 +44,6 @@ object ClaudeClient {
     }
 
     fun ping(key: String) {
-        Http.getJson("https://api.anthropic.com/v1/models", headersBase + ("x-api-key" to key))
+        Http.getJson(Endpoints.anthropic + "/v1/models", headersBase + ("x-api-key" to key))
     }
 }

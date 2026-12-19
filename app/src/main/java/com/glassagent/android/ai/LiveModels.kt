@@ -10,12 +10,24 @@ object LiveModels {
     private val cache = ConcurrentHashMap<String, Pair<Long, List<String>>>()
     private const val TTL = 6 * 60 * 60 * 1000L
 
-    fun list(provider: String, key: String): List<String> {
-        val ck = provider + ":" + key.takeLast(6)
-        cache[ck]?.let { (t, l) -> if (System.currentTimeMillis() - t < TTL) return l }
-        val ids = when (provider) {
+    /** Nơi lưu danh sách model đã tải để hiện trong ô chọn model sau khi mở lại app (gán khi khởi động). */
+    @Volatile
+    var onFetched: ((provider: String, ids: List<String>) -> Unit)? = null
+
+    fun list(provider: String, key: String, force: Boolean = false): List<String> {
+        val ck = provider + ":" + KeyIds.of(key)
+        if (!force) cache[ck]?.let { (t, l) -> if (System.currentTimeMillis() - t < TTL) return l }
+        val ids = fetch(provider, key)
+        cache[ck] = System.currentTimeMillis() to ids
+        onFetched?.invoke(provider, ids.filter { isChatModel(it) })
+        return ids
+    }
+
+    /** Gọi thẳng API danh sách model của hãng (không dùng bộ nhớ đệm). */
+    fun fetch(provider: String, key: String): List<String> {
+        return when (provider) {
             "gemini" -> {
-                val o = Http.getJson("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", mapOf("x-goog-api-key" to key))
+                val o = Http.getJson(Endpoints.gemini + "/v1beta/models?pageSize=200", mapOf("x-goog-api-key" to key))
                 val a = o.optJSONArray("models")
                 val out = ArrayList<String>()
                 if (a != null) for (i in 0 until a.length()) {
@@ -26,13 +38,13 @@ object LiveModels {
                 }
                 out
             }
-            "anthropic" -> idsOf(Http.getJson("https://api.anthropic.com/v1/models?limit=100", mapOf("anthropic-version" to "2023-06-01", "x-api-key" to key)))
-            "deepseek" -> idsOf(Http.getJson("https://api.deepseek.com/models", mapOf("Authorization" to "Bearer $key")))
-            else -> idsOf(Http.getJson("https://api.groq.com/openai/v1/models", mapOf("Authorization" to "Bearer $key")))
+            "anthropic" -> idsOf(Http.getJson(Endpoints.anthropic + "/v1/models?limit=100", mapOf("anthropic-version" to "2023-06-01", "x-api-key" to key)))
+            "deepseek" -> idsOf(Http.getJson(Endpoints.deepseek + "/models", mapOf("Authorization" to "Bearer $key")))
+            else -> idsOf(Http.getJson(Endpoints.groq + "/v1/models", mapOf("Authorization" to "Bearer $key")))
         }
-        cache[ck] = System.currentTimeMillis() to ids
-        return ids
     }
+
+    fun clearCache() = cache.clear()
 
     private fun idsOf(o: org.json.JSONObject): List<String> {
         val a = o.optJSONArray("data") ?: return emptyList()

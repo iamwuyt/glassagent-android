@@ -15,6 +15,8 @@ data class UiNode(
     val clickable: Boolean,
     val editable: Boolean,
     val scrollable: Boolean,
+    val checked: Boolean = false,
+    val selected: Boolean = false,
 ) {
     val label: String get() = if (text.isNotBlank()) text else desc
     val cx: Int get() = (left + right) / 2
@@ -44,6 +46,7 @@ object UiTreeParser {
                         UiNode(
                             text.take(80), desc.take(80), n.viewIdResourceName ?: "", n.className?.toString() ?: "",
                             r.left, r.top, r.right, r.bottom, n.isClickable, n.isEditable, n.isScrollable,
+                            n.isChecked, n.isSelected,
                         )
                     )
                 }

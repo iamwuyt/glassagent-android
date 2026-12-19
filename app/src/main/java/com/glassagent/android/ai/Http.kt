@@ -7,13 +7,32 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-class ApiException(val code: Int, val detail: String) : Exception(if (code > 0) "HTTP $code: $detail" else detail) {
+class ApiException(
+    val code: Int,
+    val detail: String,
+    /** Số giây hãng yêu cầu chờ (header Retry-After hoặc câu "try again in 7s"); null nếu không có. */
+    val retryAfterSec: Double? = null,
+) : Exception(if (code > 0) "HTTP $code: $detail" else detail) {
+    /** Key sai / bị thu hồi / không có quyền. */
+    fun isAuth(): Boolean {
+        if (detail.contains("api key", true) && (detail.contains("not valid", true) || detail.contains("invalid", true))) return true
+        if (code == 401) return true
+        return code == 403 && !detail.contains("region", true) && !detail.contains("location", true)
+    }
+
+    /** Hết hạn mức tạm thời (rate limit) hoặc hết tiền. */
+    fun isQuota(): Boolean = code == 429 || code == 402 ||
+        detail.contains("quota", true) || detail.contains("rate limit", true) || detail.contains("resource_exhausted", true)
+
+    fun isBusy(): Boolean = code == 500 || code == 502 || code == 503 || code == 504 || code == 529 ||
+        detail.contains("overloaded", true)
+
     /** Model đã bị hãng khai tử hoặc gõ sai tên. */
     fun isModelMissing(): Boolean {
         val d = detail.lowercase()
         if (code == 404) return true
         if (code != 400) return false
-        return d.contains("decommission") || d.contains("model_not_found") || d.contains("does not exist") ||
+        return d.contains("decommission") || d.contains("model_not_found") || d.contains("not exist") ||
             (d.contains("model") && (d.contains("not found") || d.contains("not supported") || d.contains("invalid") || d.contains("no longer")))
     }
 }
@@ -23,7 +42,42 @@ class AllProvidersFailedException(message: String) : Exception(message)
 
 class NoKeyException : Exception("Chưa có API Key. Mở Cài đặt, tab Model AI để thêm khóa.")
 
+/** Địa chỉ API của từng hãng. Để biến (var) để bộ kiểm thử trỏ sang máy chủ giả trong máy. */
+object Endpoints {
+    var gemini = "https://generativelanguage.googleapis.com"
+    var anthropic = "https://api.anthropic.com"
+    var deepseek = "https://api.deepseek.com"
+    var groq = "https://api.groq.com/openai"
+
+    fun reset() {
+        gemini = "https://generativelanguage.googleapis.com"
+        anthropic = "https://api.anthropic.com"
+        deepseek = "https://api.deepseek.com"
+        groq = "https://api.groq.com/openai"
+    }
+}
+
 object Http {
+    /** Cho phép bộ kiểm thử tắt thời gian chờ giữa các lần thử lại. */
+    @Volatile
+    var sleeper: (Long) -> Unit = { Thread.sleep(it) }
+
+    /** Đọc thời gian chờ từ header Retry-After hoặc nội dung lỗi của hãng. */
+    fun parseRetryAfter(header: String?, body: String): Double? {
+        header?.trim()?.toDoubleOrNull()?.let { return it }
+        val pats = listOf(
+            Regex("try again in ([0-9.]+)\\s*(ms|s)", RegexOption.IGNORE_CASE),
+            Regex("\"retryDelay\"\\s*:\\s*\"([0-9.]+)s\""),
+            Regex("retry after ([0-9.]+)\\s*(ms|s|seconds)?", RegexOption.IGNORE_CASE),
+        )
+        for (p in pats) {
+            val m = p.find(body) ?: continue
+            val v = m.groupValues[1].toDoubleOrNull() ?: continue
+            return if (m.groupValues.getOrNull(2)?.lowercase() == "ms") v / 1000.0 else v
+        }
+        return null
+    }
+
     val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
@@ -65,21 +119,19 @@ object Http {
         }
     }
 
-    /** Gửi POST, tự thử lại tối đa 2 lần khi hãng báo quá tải (429/5xx) hoặc rớt mạng tạm thời. */
+    /**
+     * Gửi POST. Lỗi máy chủ tạm thời (5xx) hoặc hết thời gian chờ được thử lại 1 lần sau 1,5 giây.
+     * Lỗi hết hạn mức (429) KHÔNG chờ ở đây: [LlmGateway] chuyển ngay sang key khác.
+     */
     fun postJson(url: String, headers: Map<String, String>, body: JSONObject): JSONObject {
-        var wait = 1500L
-        for (attempt in 0 until 2) {
-            try {
-                return postJsonOnce(url, headers, body)
-            } catch (e: ApiException) {
-                val transient = e.code == 429 || e.code == 500 || e.code == 502 || e.code == 503 || e.code == 529
-                if (!transient) throw e
-            } catch (e: java.net.SocketTimeoutException) {
-                if (attempt >= 1) throw e
-            }
-            Thread.sleep(wait)
-            wait *= 2
+        try {
+            return postJsonOnce(url, headers, body)
+        } catch (e: ApiException) {
+            if (!e.isBusy()) throw e
+        } catch (e: java.net.SocketTimeoutException) {
+            // thử lại 1 lần
         }
+        sleeper(1500)
         return postJsonOnce(url, headers, body)
     }
 
@@ -89,7 +141,7 @@ object Http {
         val req = builder.post(body.toString().toRequestBody("application/json".toMediaType())).build()
         client.newCall(req).execute().use { r ->
             val s = r.body?.string() ?: ""
-            if (!r.isSuccessful) throw ApiException(r.code, errorMessage(s))
+            if (!r.isSuccessful) throw ApiException(r.code, errorMessage(s), parseRetryAfter(r.header("retry-after"), s))
             return JSONObject(s)
         }
     }
@@ -99,7 +151,7 @@ object Http {
         headers.forEach { (k, v) -> builder.addHeader(k, v) }
         client.newCall(builder.get().build()).execute().use { r ->
             val s = r.body?.string() ?: ""
-            if (!r.isSuccessful) throw ApiException(r.code, errorMessage(s))
+            if (!r.isSuccessful) throw ApiException(r.code, errorMessage(s), parseRetryAfter(r.header("retry-after"), s))
             return JSONObject(s)
         }
     }

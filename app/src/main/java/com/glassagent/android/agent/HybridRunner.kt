@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import com.glassagent.android.ai.ChatTurn
-import com.glassagent.android.ai.GeminiClient
 import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.MemoryItem
@@ -44,6 +43,8 @@ data class RunUi(
     val swipeCount: Int = 0,
     val rounds: Int = 0,
     val pulse: Int = 0,
+    /** "risk" = thẻ Xin duyệt; "step" = chạy thử từng bước (Tiếp / Chạy hết / Dừng). */
+    val approvalKind: String = "risk",
 )
 
 data class RunRequest(
@@ -55,6 +56,9 @@ data class RunRequest(
     val infinite: Boolean,
     val durationSec: Int,
     val targetLimit: Int?,
+    /** Bắt đầu từ bước này (chạy tiếp sau khi Trợ năng bị tắt). */
+    val startStep: Int = 0,
+    val startRound: Int = 0,
 )
 
 data class AgentAction(
@@ -91,6 +95,21 @@ object AgentRuntime {
     @Volatile
     private var runSkill: Skill? = null
 
+    @Volatile
+    private var curStep: Int = 0
+
+    /** Chạy thử: đã bấm "Chạy hết" thì không hỏi từng bước nữa. */
+    @Volatile
+    private var dryAll = false
+
+    /** Trợ năng bị tắt giữa chừng: giữ checkpoint thay vì xóa. */
+    @Volatile
+    private var lostA11y = false
+
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private var recoveries = 0
+    private var noEffect = 0
+
     private const val SYSTEM_AGENT =
         "Bạn là OS Agent điều khiển điện thoại Android qua Trợ năng. Mỗi lượt chỉ trả về MỘT đối tượng JSON, không giải thích thêm, " +
             "dạng: {\"action\":\"tap|swipe|input|back|home|open_app|wait|done|ask\",\"index\":số thứ tự phần tử hoặc -1," +
@@ -118,14 +137,57 @@ object AgentRuntime {
         begin(ctx, req, sessionId)
     }
 
-    fun startSkill(ctx: Context, skill: Skill, fromSchedule: Boolean = false, sessionId: String? = null) {
+    fun startSkill(
+        ctx: Context,
+        skill: Skill,
+        fromSchedule: Boolean = false,
+        sessionId: String? = null,
+        startStep: Int = 0,
+        startRound: Int = 0,
+    ) {
         val req = RunRequest(
             label = skill.name, prompt = null, skill = skill, runMode = AppState.runMode.value,
             humanize = AppState.humanize.value, infinite = AppState.loopInfinite.value,
             durationSec = AppState.durationSec.value,
             targetLimit = if (AppState.targetLimitOn.value) AppState.targetLimit.value else null,
+            startStep = startStep, startRound = startRound,
         )
         begin(ctx, req, sessionId)
+    }
+
+    // ---------------- Trợ năng bị tắt / bật lại ----------------
+    /** Hệ thống tắt Dịch vụ Trợ năng khi đang chạy: lưu bước, báo người dùng, dừng gọn. */
+    fun onAccessibilityLost(ctx: Context) {
+        if (!ui.value.running) return
+        val sk = runSkill
+        if (sk != null) {
+            Checkpoint.save(ctx, Checkpoint.Point(sk.id, curStep, roundsDone, System.currentTimeMillis()))
+            lostA11y = true
+        }
+        val msg = if (sk != null) "Trợ năng bị tắt ở bước ${curStep + 1} của \"${sk.name}\". Bật lại Trợ năng trong 30 phút để chạy tiếp đúng bước này."
+        else "Trợ năng bị tắt nên Agent đã dừng. Bật lại trong Cài đặt > Trợ năng."
+        Notifier.alert(ctx, "GlassAgent dừng vì Trợ năng bị tắt", msg)
+        AppState.log("Agent", msg)
+        runCounter++
+        stopInternal()
+        finish(runSession, msg, false, sk)
+    }
+
+    /** Trợ năng bật lại: nếu còn checkpoint (dưới 30 phút) thì chạy tiếp đúng bước đã lưu. */
+    fun resumeFromCheckpoint(ctx: Context) {
+        val cp = Checkpoint.load(ctx) ?: return
+        Checkpoint.clear(ctx)
+        if (ui.value.running) return
+        val sk = AppState.skills.firstOrNull { it.id == cp.skillId } ?: return
+        AppState.log("Agent", "Chạy tiếp \"${sk.name}\" từ bước ${cp.stepIndex + 1}")
+        scope.launch {
+            delay(1500)
+            AppState.onMain { startSkill(ctx, sk, startStep = cp.stepIndex, startRound = cp.round) }
+        }
+    }
+
+    fun runAllSteps() {
+        dryAll = true
     }
 
     fun startFromPc(ctx: Context, prompt: String?, skillId: String?) {
@@ -149,7 +211,14 @@ object AgentRuntime {
         val myId = ++runCounter
         runSession = sessionId
         runSkill = req.skill
-        roundsDone = 0
+        roundsDone = req.startRound
+        curStep = req.startStep
+        dryAll = false
+        lostA11y = false
+        recoveries = 0
+        noEffect = 0
+        RunLog.start(req.label)
+        acquireWake(ctx, req)
         deadline = if (req.infinite) Long.MAX_VALUE else System.currentTimeMillis() + req.durationSec * 1000L
         ui.value = RunUi(
             visible = true, running = true, title = "Bắt đầu", desc = req.label,
@@ -206,6 +275,37 @@ object AgentRuntime {
         tick = null
     }
 
+    /** Giữ CPU thức trong lúc chạy, có hạn (thời lượng chạy + 1 phút, tối đa 2 giờ; lặp vô hạn thì gia hạn mỗi vòng). */
+    private fun acquireWake(ctx: Context, req: RunRequest) {
+        releaseWake()
+        try {
+            val pm = ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+            val wl = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "GlassAgent:run")
+            wl.setReferenceCounted(false)
+            wl.acquire(wakeMs(req))
+            wakeLock = wl
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun wakeMs(req: RunRequest): Long =
+        if (req.infinite) 30 * 60_000L else (req.durationSec * 1000L + 60_000L).coerceAtMost(2 * 3600_000L)
+
+    private fun renewWake(req: RunRequest) {
+        try {
+            wakeLock?.acquire(wakeMs(req))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseWake() {
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {
+        }
+        wakeLock = null
+    }
+
     fun resolveApproval(ok: Boolean) {
         approval?.complete(ok)
     }
@@ -228,6 +328,12 @@ object AgentRuntime {
 
     private fun finish(sessionId: String?, summary: String, success: Boolean, skill: Skill?) {
         tick?.cancel()
+        releaseWake()
+        if (!lostA11y) Checkpoint.clear(AppState.app)
+        try {
+            RunLog.finish(AppState.app, summary)
+        } catch (_: Exception) {
+        }
         ui.update { it.copy(running = false, paused = false, approvalText = null, title = summary, desc = "", rounds = roundsDone) }
         AppState.log("Agent", summary)
         say(sessionId, summary)
@@ -265,7 +371,7 @@ object AgentRuntime {
         ui.update { it.copy(dotCount = dots, swipeCount = swipes, pulse = it.pulse + 1) }
     }
 
-    fun finishRecording(steps: List<SkillStep>) {
+    fun finishRecording(steps: List<SkillStep>, appPackage: String = "") {
         if (steps.isNotEmpty()) {
             val skill = Skill(
                 id = "sk_rec_" + System.currentTimeMillis(),
@@ -275,6 +381,7 @@ object AgentRuntime {
                 humanize = true,
                 steps = steps,
                 memories = emptyList(),
+                appPackage = appPackage,
             )
             AppState.upsertSkill(skill)
             AppState.onMain { AppState.currentScript = skill }
@@ -299,18 +406,18 @@ object AgentRuntime {
                     "Hãy tóm tắt ngắn gọn trong 2 câu và đề xuất 1 hành động tiếp theo hữu ích."
                 var answer: String? = null
                 if (nodes.size < 3 && AppState.uiTreeVision.value) {
-                    val key = AppState.keys.activeKey("gemini")
                     val b64 = VisionFallbackEngine.screenshotBase64()
-                    if (key != null && b64 != null) {
-                        answer = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                            GeminiClient.vision(key, com.glassagent.android.ai.ProviderRouter.GEMINI_VISION, "Tóm tắt ngắn gọn ảnh chụp màn hình này bằng tiếng Việt và đề xuất 1 hành động tiếp theo.", b64)
+                    if (b64 != null) {
+                        answer = try {
+                            LlmGateway.vision("Tóm tắt ngắn gọn ảnh chụp màn hình này bằng tiếng Việt và đề xuất 1 hành động tiếp theo.", b64)
+                        } catch (e: com.glassagent.android.ai.NoKeyException) {
+                            null
                         }
                     }
                 }
                 if (answer == null) {
                     answer = LlmGateway.complete(
                         AppState.roleAgent.value, listOf(ChatTurn("user", prompt)), null,
-                        keyFor = { AppState.keys.activeKey(it) },
                     ).text
                 }
                 val ans: String = answer ?: ""
@@ -331,12 +438,16 @@ object AgentRuntime {
         say(sessionId, "Bắt đầu: ${req.label}")
         val skill = req.skill
         if (skill != null && req.runMode != "ai") {
+            var from = req.startStep.coerceIn(0, (skill.steps.size - 1).coerceAtLeast(0))
             while (true) {
                 currentCoroutineContext().ensureActive()
                 checkStop(ctx, svc, stopCfg)
-                runSkillOnce(ctx, svc, skill, req)
+                recoveries = 0
+                runSkillOnce(ctx, svc, skill, req, from)
+                from = 0
                 roundsDone++
                 ui.update { it.copy(rounds = roundsDone) }
+                renewWake(req)
                 if (!req.infinite && System.currentTimeMillis() >= deadline) break
             }
         } else {
@@ -402,46 +513,126 @@ object AgentRuntime {
         }
     }
 
-    private suspend fun askApproval(text: String): Boolean {
+    private suspend fun askApproval(text: String, kind: String = "risk", timeoutMs: Long = 60_000L): Boolean {
         if (!overlayOk(AppState.app)) {
             AppState.log("Agent", "Cần duyệt nhưng chưa có quyền hiển thị Mini-Bar, bỏ qua bước: $text")
             return false
         }
         val d = CompletableDeferred<Boolean>()
         approval = d
-        ui.update { it.copy(approvalText = text) }
-        val r = withTimeoutOrNull(60_000L) { d.await() } ?: false
-        ui.update { it.copy(approvalText = null) }
+        ui.update { it.copy(approvalText = text, approvalKind = kind) }
+        val r = withTimeoutOrNull(timeoutMs) { d.await() } ?: false
+        ui.update { it.copy(approvalText = null, approvalKind = "risk") }
         approval = null
         return r
+    }
+
+    /** Chạy thử từng bước: chờ người dùng bấm Tiếp (5 phút), Chạy hết, hoặc Dừng. */
+    private suspend fun dryRunGate(label: String) {
+        if (!AppState.dryRun.value || dryAll) return
+        val ok = askApproval(label, kind = "step", timeoutMs = 5 * 60_000L)
+        if (!ok) throw RunStop("Đã dừng chạy thử ở: $label", false)
     }
 
     private fun describe(s: SkillStep): String = when (s.type) {
         "tap" -> "Chạm " + (if (s.targetText.isNotEmpty()) s.targetText else "(%.0f%%, %.0f%%)".format(s.xRatio * 100, s.yRatio * 100))
         "swipe" -> "Vuốt"
         "input" -> "Nhập chữ"
-        "wait" -> "Chờ"
+        "wait" -> if (s.waitText.isNotEmpty()) "Chờ thấy \"${s.waitText}\"" else "Chờ"
         "back" -> "Quay lại"
         "home" -> "Về màn hình chính"
         else -> s.type
     }
 
-    private suspend fun runSkillOnce(ctx: Context, svc: GlassAccessibilityService, skill: Skill, req: RunRequest) {
+    private fun sigNow(svc: GlassAccessibilityService): Int = ScreenSig.of(svc.currentPackage(), svc.nodesNow())
+
+    /** Kết quả 1 bước: [ok] đã thao tác được, [changed] màn hình đổi sau thao tác, [how] cách đã dùng. */
+    private data class StepResult(val ok: Boolean, val changed: Boolean, val how: String)
+
+    private suspend fun runSkillOnce(ctx: Context, svc0: GlassAccessibilityService, skill: Skill, req: RunRequest, from: Int = 0) {
         val n = skill.steps.size
-        for ((i, step) in skill.steps.withIndex()) {
+        for (i in from until n) {
+            val step = skill.steps[i]
             currentCoroutineContext().ensureActive()
             waitIfPaused()
             if (!req.infinite && System.currentTimeMillis() >= deadline) return
-            setStep("Bước ${i + 1}/$n", describe(step))
+            val svc = GlassAccessibilityService.instance ?: throw RunStop("Trợ năng bị tắt ở bước ${i + 1}", false)
+            curStep = i
+            Checkpoint.save(ctx, Checkpoint.Point(skill.id, i, roundsDone, System.currentTimeMillis()))
+            val title = "Bước ${i + 1}/$n"
+            setStep(title, describe(step))
             val label = listOf(step.targetText, step.resourceId.substringAfterLast("/"), step.text).joinToString(" ")
             gate(tierFor(label, svc.currentPackage(), step.riskTier), "Bước ${i + 1}: ${describe(step)}")
-            val ok = doStep(svc, step, req)
-            if (!ok) {
+            dryRunGate("$title · ${describe(step)}")
+            val t0 = System.currentTimeMillis()
+            var r = doStep(svc, step, req)
+            // Kiểm tra sau bước: chạm mà màn hình không đổi thì thử lại 1 lần bằng cách khác.
+            if (r.ok && !r.changed && step.type == "tap" && AppState.verifyStep.value) {
+                delay(500)
+                val again = doStep(svc, step, req, preferCoords = r.how != "coords")
+                if (again.ok) r = again.copy(how = r.how + "+" + again.how)
+            }
+            if (!r.ok) {
+                val fixed = recover(ctx, svc, skill, step, req)
+                if (fixed != null) r = fixed
+            }
+            noEffect = if (r.ok && !r.changed && step.type in setOf("tap", "swipe")) noEffect + 1 else 0
+            val shot = if (!r.ok) failShot(svc) else null
+            RunLog.add("Vòng ${roundsDone + 1} · $title", describe(step), r.ok, System.currentTimeMillis() - t0, r.how, shot)
+            if (!r.ok) {
                 AppState.log("Agent", "Bước ${i + 1} không thành công")
                 if (!AppState.autoRecover.value) throw RunStop("Lỗi ở bước ${i + 1}", false)
             }
+            if (AppState.stuckDetect.value && noEffect >= 5) {
+                throw RunStop("Dừng vì 5 thao tác liên tiếp không làm màn hình thay đổi (có thể bị kẹt)", roundsDone > 0)
+            }
             delay(nextDelayMs(req))
         }
+    }
+
+    private suspend fun failShot(svc: GlassAccessibilityService): android.graphics.Bitmap? = try {
+        if (android.os.Build.VERSION.SDK_INT >= 30 && AppState.runLogOn.value) com.glassagent.android.overlay.OverlayZones.withHidden { svc.screenshot() } else null
+    } catch (_: Exception) {
+        null
+    }
+
+    /**
+     * Phục hồi khi 1 bước thất bại: Back tối đa 3 lần (mỗi lần thử lại bước), mở lại app đích, cuối cùng nhờ AI nhìn màn hình.
+     * Giới hạn [RecoveryPlan.MAX_PER_ROUND] lần mỗi vòng để không lặp vô tận.
+     */
+    private suspend fun recover(ctx: Context, svc: GlassAccessibilityService, skill: Skill, step: SkillStep, req: RunRequest): StepResult? {
+        if (!AppState.autoRecover.value || recoveries >= RecoveryPlan.MAX_PER_ROUND) return null
+        if (step.type != "tap" && step.type != "input") return null
+        recoveries++
+        val plan = RecoveryPlan.steps(3, skill.appPackage.isNotEmpty(), step.targetText.isNotEmpty())
+        for (a in plan) {
+            currentCoroutineContext().ensureActive()
+            when (a) {
+                RecoveryPlan.Action.BACK -> {
+                    setStep("Phục hồi", "Quay lại để tìm \"${step.targetText.ifEmpty { describe(step) }}\"")
+                    svc.back()
+                    delay(900)
+                }
+                RecoveryPlan.Action.RELAUNCH -> {
+                    setStep("Phục hồi", "Mở lại ứng dụng")
+                    if (!launchPackage(ctx, skill.appPackage)) continue
+                    delay(2500)
+                }
+                RecoveryPlan.Action.AI_LOCATE -> {
+                    setStep("Phục hồi", "Nhờ AI tìm \"${step.targetText}\"")
+                    val (w, h) = svc.displaySize()
+                    val p = VisionFallbackEngine.locate(step.targetText) ?: return null
+                    val ok = svc.safeTap(p.first * w, p.second * h)
+                    return StepResult(ok, true, "ai")
+                }
+            }
+            val r = doStep(svc, step, req, elementOnly = step.targetText.isNotEmpty() || step.resourceId.isNotEmpty())
+            if (r.ok) {
+                AppState.log("Agent", "Đã phục hồi bằng " + a.name)
+                return r.copy(how = "recover-" + a.name.lowercase() + "+" + r.how)
+            }
+        }
+        return null
     }
 
     private fun jitter(): Float {
@@ -449,36 +640,109 @@ object AgentRuntime {
         return if (on) (Random.nextFloat() * 2f - 1f) * 8f else 0f
     }
 
-    private suspend fun doStep(svc: GlassAccessibilityService, step: SkillStep, req: RunRequest): Boolean {
-        val (w, h) = svc.displaySize()
-        when (step.type) {
-            "tap" -> {
-                var ok = false
-                if (req.runMode != "script" && AppState.uiTreeVision.value) {
-                    ok = (step.resourceId.isNotEmpty() && svc.clickByResId(step.resourceId)) ||
-                        (step.targetText.isNotEmpty() && svc.clickByText(step.targetText))
-                }
-                if (!ok) ok = svc.tap((step.xRatio * w).toFloat() + jitter(), (step.yRatio * h).toFloat() + jitter())
-                if (!ok && AppState.autoRecover.value && step.targetText.isNotEmpty()) {
-                    val p = VisionFallbackEngine.locate(step.targetText)
-                    if (p != null) ok = svc.tap(p.first * w, p.second * h)
-                }
-                return ok
-            }
-            "swipe" -> return svc.swipe(
-                (step.fromX * w).toFloat() + jitter(), (step.fromY * h).toFloat() + jitter(),
-                (step.toX * w).toFloat() + jitter(), (step.toY * h).toFloat() + jitter(),
-                step.durationMs.toLong(),
-            )
-            "input" -> return svc.inputText(step.text)
-            "wait" -> {
-                delay(step.durationMs.toLong())
-                return true
-            }
-            "back" -> return svc.back()
-            "home" -> return svc.home()
+    /** Chờ đến khi thấy phần tử cần chạm (tối đa [timeoutMs]); trả về phần tử hoặc null. */
+    private suspend fun waitForTarget(svc: GlassAccessibilityService, step: SkillStep, w: Int, h: Int, timeoutMs: Long): UiNode? {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            val nodes = svc.nodesNow()
+            val n = ElementMatcher.pick(nodes, step.targetText, step.resourceId, step.xRatio, step.yRatio, w, h)
+            if (n != null) return n
+            if (System.currentTimeMillis() >= end) return null
+            delay(300)
+            currentCoroutineContext().ensureActive()
+        }
+    }
+
+    /** Chờ chữ [text] hiện trên màn hình. */
+    private suspend fun waitForText(svc: GlassAccessibilityService, text: String, timeoutMs: Long): Boolean {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            if (svc.nodesNow().any { ElementMatcher.textMatches(it.text, text) || ElementMatcher.textMatches(it.desc, text) }) return true
+            delay(400)
+            currentCoroutineContext().ensureActive()
         }
         return false
+    }
+
+    /** Chờ màn hình đứng yên (2 lần đọc liên tiếp giống nhau), tối đa [timeoutMs]. */
+    private suspend fun waitStable(svc: GlassAccessibilityService, timeoutMs: Long) {
+        val t = StableTracker()
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            if (t.offer(sigNow(svc))) return
+            delay(250)
+        }
+    }
+
+    /** Sau thao tác, chờ tối đa [ms] xem màn hình có đổi không. */
+    private suspend fun changedAfter(svc: GlassAccessibilityService, before: Int, ms: Long = 1500L): Boolean {
+        val end = System.currentTimeMillis() + ms
+        while (System.currentTimeMillis() < end) {
+            delay(250)
+            if (sigNow(svc) != before) return true
+        }
+        return false
+    }
+
+    /**
+     * Thực hiện 1 bước. Chạm theo thứ tự: phần tử (resource-id, chữ, vị trí gần nhất) → ảnh neo → tọa độ %.
+     * Tọa độ lưu theo tỷ lệ % nên chạy đúng trên màn hình khác độ phân giải.
+     */
+    private suspend fun doStep(
+        svc: GlassAccessibilityService,
+        step: SkillStep,
+        req: RunRequest,
+        preferCoords: Boolean = false,
+        elementOnly: Boolean = false,
+    ): StepResult {
+        val (w, h) = svc.displaySize()
+        val smart = AppState.waitSmart.value
+        val timeout = if (step.timeoutMs > 0) step.timeoutMs.toLong() else 4000L
+        when (step.type) {
+            "tap" -> {
+                if (smart && step.waitText.isNotEmpty()) waitForText(svc, step.waitText, timeout)
+                val before = sigNow(svc)
+                val hasTarget = step.targetText.isNotEmpty() || step.resourceId.isNotEmpty()
+                if (!preferCoords && hasTarget && AppState.uiTreeVision.value) {
+                    val node = waitForTarget(svc, step, w, h, if (smart) timeout else 0L)
+                    if (node != null && svc.clickNode(node)) return StepResult(true, changedAfter(svc, before), "element")
+                }
+                if (!preferCoords && step.anchor.isNotEmpty() && AppState.imageAnchor.value && android.os.Build.VERSION.SDK_INT >= 30) {
+                    val shot = com.glassagent.android.overlay.OverlayZones.withHidden { svc.screenshot() }
+                    val p = shot?.let { AnchorImage.locate(it, step.anchor, step.xRatio, step.yRatio) }
+                    if (p != null && svc.safeTap(p.first, p.second, allowSystem = true)) return StepResult(true, changedAfter(svc, before), "anchor")
+                }
+                if (elementOnly) return StepResult(false, false, "none")
+                val ok = svc.safeTap((step.xRatio * w).toFloat() + jitter(), (step.yRatio * h).toFloat() + jitter(), allowSystem = true)
+                return StepResult(ok, ok && changedAfter(svc, before), "coords")
+            }
+            "swipe" -> {
+                val before = sigNow(svc)
+                val ok = svc.swipe(
+                    (step.fromX * w).toFloat() + jitter(), (step.fromY * h).toFloat() + jitter(),
+                    (step.toX * w).toFloat() + jitter(), (step.toY * h).toFloat() + jitter(),
+                    step.durationMs.toLong(),
+                )
+                return StepResult(ok, ok && changedAfter(svc, before, 1200L), "swipe")
+            }
+            "input" -> return StepResult(svc.inputText(step.text), true, "input")
+            "wait" -> {
+                if (smart && step.waitText.isNotEmpty()) {
+                    val seen = waitForText(svc, step.waitText, if (step.timeoutMs > 0) step.timeoutMs.toLong() else 10_000L)
+                    return StepResult(seen, true, if (seen) "wait-text" else "wait-timeout")
+                }
+                if (smart) {
+                    val t0 = System.currentTimeMillis()
+                    waitStable(svc, step.durationMs.toLong().coerceAtLeast(600L))
+                    val rest = step.durationMs - (System.currentTimeMillis() - t0)
+                    if (rest > 0) delay(rest)
+                } else delay(step.durationMs.toLong())
+                return StepResult(true, true, "wait")
+            }
+            "back" -> return StepResult(svc.back(), true, "back")
+            "home" -> return StepResult(svc.home(), true, "home")
+        }
+        return StepResult(false, false, "unknown")
     }
 
     // ---------------- Chế độ AI ----------------
@@ -504,6 +768,7 @@ object AgentRuntime {
 
     private suspend fun runAi(ctx: Context, svc: GlassAccessibilityService, goal: String, stopCfg: StopConfig) {
         val history = ArrayList<String>()
+        val stuck = StuckDetector(5)
         for (step in 1..30) {
             currentCoroutineContext().ensureActive()
             waitIfPaused()
@@ -512,6 +777,9 @@ object AgentRuntime {
 
             val nodes = svc.nodesNow()
             val (w, h) = svc.displaySize()
+            if (AppState.stuckDetect.value && stuck.offer(ScreenSig.of(svc.currentPackage(), nodes))) {
+                throw RunStop("Dừng vì màn hình lặp lại 5 lần liên tiếp (Agent có thể bị kẹt)", false)
+            }
             val needVision = nodes.size < 3 && AppState.uiTreeVision.value
             val b64 = if (needVision) VisionFallbackEngine.screenshotBase64() else null
             val mem = AppState.memories.takeLast(5).joinToString("\n") { "- " + it.text }
@@ -521,13 +789,11 @@ object AgentRuntime {
             setStep("Agent suy nghĩ", "Bước $step")
 
             val raw: String = run {
-                val gKey = AppState.keys.activeKey("gemini")
-                if (b64 != null && gKey != null) {
-                    kotlinx.coroutines.withContext(Dispatchers.IO) { GeminiClient.vision(gKey, com.glassagent.android.ai.ProviderRouter.GEMINI_VISION, SYSTEM_AGENT + "\n\n" + prompt, b64) }
+                if (b64 != null) {
+                    LlmGateway.vision(SYSTEM_AGENT + "\n\n" + prompt, b64)
                 } else {
                     LlmGateway.complete(
                         AppState.roleAgent.value, listOf(ChatTurn("user", prompt)), SYSTEM_AGENT,
-                        keyFor = { AppState.keys.activeKey(it) },
                     ).text
                 }
             }
@@ -536,6 +802,8 @@ object AgentRuntime {
             val label = listOf(node?.label ?: "", node?.resId?.substringAfterLast("/") ?: "", if (act.action == "input") act.text else "").joinToString(" ")
             val desc = act.action + (if (node != null) " " + node.label else if (act.text.isNotEmpty()) " " + act.text.take(30) else "")
             setStep("Bước $step", desc)
+            if (act.action !in setOf("done", "ask")) dryRunGate("Bước $step · $desc")
+            val t0 = System.currentTimeMillis()
 
             when (act.action) {
                 "done" -> {
@@ -567,17 +835,30 @@ object AgentRuntime {
                 }
                 "tap" -> {
                     gate(tierFor(label, svc.currentPackage()), "Chạm ${node?.label ?: ""}".trim())
-                    val ok = if (node != null) svc.tap(node.cx + jitter(), node.cy + jitter())
-                    else if (act.x in 0f..1f && act.y in 0f..1f) svc.tap(act.x * w + jitter(), act.y * h + jitter())
+                    val ok = if (node != null) svc.clickNode(node)
+                    else if (act.x in 0f..1f && act.y in 0f..1f) svc.safeTap(act.x * w + jitter(), act.y * h + jitter())
                     else false
                     if (!ok) history.add("Chạm thất bại")
                 }
                 else -> throw RunStop("Hành động lạ: ${act.action}", false)
             }
             history.add("Bước $step: $desc")
-            delay(1200)
+            RunLog.add("AI · Bước $step", desc, history.lastOrNull()?.contains("thất bại") != true, System.currentTimeMillis() - t0, act.reason)
+            if (AppState.waitSmart.value) waitStable(svc, 2500L) else delay(1200)
         }
         throw RunStop("Đã chạy tối đa 30 bước", false)
+    }
+
+    fun launchPackage(ctx: Context, pkg: String): Boolean {
+        if (pkg.isEmpty()) return false
+        return try {
+            val launch = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            ctx.startActivity(launch)
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     fun launchApp(ctx: Context, name: String): Boolean {
@@ -612,7 +893,6 @@ object SkillAi {
     suspend fun generate(description: String): Skill {
         val reply = LlmGateway.complete(
             AppState.roleAgent.value, listOf(ChatTurn("user", description)), SYSTEM,
-            keyFor = { AppState.keys.activeKey(it) },
         )
         val a = reply.text.indexOf('{')
         val b = reply.text.lastIndexOf('}')

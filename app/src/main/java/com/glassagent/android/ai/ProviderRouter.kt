@@ -7,7 +7,15 @@ data class ModelInfo(val id: String, val free: Boolean)
 
 data class ChatTurn(val role: String, val text: String, val images: List<String> = emptyList()) // role: user hoặc assistant; images là JPEG base64
 
-data class Reply(val text: String, val thinking: String? = null, val sources: List<String> = emptyList())
+data class Reply(
+    val text: String,
+    val thinking: String? = null,
+    val sources: List<String> = emptyList(),
+    /** Hãng, model và vai key đã trả lời (điền bởi [LlmGateway]). */
+    val provider: String = "",
+    val model: String = "",
+    val role: String = "",
+)
 
 data class Resolved(val provider: String, val model: String, val key: String)
 
@@ -97,9 +105,11 @@ object ProviderRouter {
     fun providerOf(model: String): String? {
         val m = migrate(model)
         providers.firstOrNull { p -> models(p).any { it.id == m } }?.let { return it }
-        // Model lạ (người dùng gõ tay hoặc lấy từ danh sách trực tuyến): đoán theo tiền tố.
+        // Model tải từ danh sách của hãng.
+        providers.firstOrNull { p -> ModelCatalog.cached(p).contains(m) }?.let { return it }
+        // Model lạ (người dùng gõ tay): đoán theo tiền tố.
         return when {
-            m.startsWith("gemini") -> "gemini"
+            m.startsWith("gemini") || m.startsWith("gemma") -> "gemini"
             m.startsWith("deepseek") -> "deepseek"
             m.startsWith("claude") -> "anthropic"
             m.contains("/") || m.startsWith("llama") || m.startsWith("qwen") -> "groq"
@@ -115,21 +125,8 @@ object ProviderRouter {
      * Thứ tự thử: model ưu tiên trước, sau đó lần lượt các nhà cung cấp khác có key.
      * Khi một hãng lỗi (key sai, hết hạn mức, máy chủ lỗi) thì [LlmGateway] chuyển sang hãng kế tiếp.
      */
-    fun candidates(preferredModel: String, keyFor: (String) -> String?): List<Resolved> {
-        val out = ArrayList<Resolved>()
-        val pref = migrate(preferredModel)
-        val prefProvider = providerOf(pref)
-        if (prefProvider != null) {
-            val k = keyFor(prefProvider)
-            if (k != null) out.add(Resolved(prefProvider, pref, k))
-        }
-        for (p in providers) {
-            if (p == prefProvider) continue
-            val k = keyFor(p) ?: continue
-            out.add(Resolved(p, models(p).first().id, k))
-        }
-        return out
-    }
+    fun candidates(preferredModel: String, keyFor: (String) -> String?): List<Resolved> =
+        KeyRouter.plan(preferredModel, MemoryKeySource.fromKeyFor(keyFor)).map { Resolved(it.provider, it.model, it.key.key) }
 
     /** Chuỗi tạo ảnh: model đang chọn, rồi Pollinations, AI Horde, cuối cùng Gemini (nếu có key). */
     fun imageChain(selected: String, hasGeminiKey: Boolean): List<String> {
@@ -151,26 +148,43 @@ object ProviderRouter {
     }
 }
 
+/** Nguồn key mặc định của app (gán khi khởi động). */
+object KeySources {
+    @Volatile
+    var default: KeySource? = null
+}
+
 object LlmGateway {
+    /** Cho bộ kiểm thử thay đồng hồ và hàm ngủ. */
+    @Volatile
+    var clock: () -> Long = { System.currentTimeMillis() }
+
+    @Volatile
+    var sleeper: (Long) -> Unit = { Thread.sleep(it) }
+
+    /** Lần gọi gần nhất dùng key nào (để Mini-Bar và nhật ký hiển thị). */
+    @Volatile
+    var lastUsed: Attempt? = null
+
     private fun callOnce(r: Resolved, turns: List<ChatTurn>, system: String?, web: Boolean, think: Boolean): Reply =
         when (r.provider) {
             "gemini" -> GeminiClient.chat(r.key, r.model, turns, system, web)
             "anthropic" -> ClaudeClient.chat(r.key, r.model, turns, system, think)
             "deepseek" -> OpenAICompatClient.chat(
-                "https://api.deepseek.com/chat/completions", r.key, r.model, turns, system,
+                Endpoints.deepseek + "/chat/completions", r.key, r.model, turns, system,
                 deepseekThinking = think,
             )
-            else -> OpenAICompatClient.chat("https://api.groq.com/openai/v1/chat/completions", r.key, r.model, turns, system)
+            else -> OpenAICompatClient.chat(Endpoints.groq + "/v1/chat/completions", r.key, r.model, turns, system)
         }
 
-    /** Gọi 1 hãng; nếu model đã bị khai tử (404) thì lấy danh sách model thật của key đó và thử lại 1 lần. */
+    /** Gọi 1 key; nếu model đã bị khai tử (404) thì lấy danh sách model thật của key đó và thử lại 1 lần. */
     fun callProvider(r: Resolved, turns: List<ChatTurn>, system: String?, web: Boolean, think: Boolean): Reply {
         return try {
             callOnce(r, turns, system, web, think)
         } catch (e: ApiException) {
             if (!e.isModelMissing()) throw e
             val alt = LiveModels.replacement(r.provider, r.key, r.model) ?: throw e
-            callOnce(r.copy(model = alt), turns, system, web, think)
+            callOnce(r.copy(model = alt), turns, system, web, think).copy(model = alt)
         }
     }
 
@@ -180,20 +194,70 @@ object LlmGateway {
         system: String?,
         web: Boolean = false,
         think: Boolean = false,
-        keyFor: (String) -> String?,
+        keyFor: ((String) -> String?)? = null,
+        source: KeySource? = null,
+        vision: Boolean = false,
     ): Reply = withContext(Dispatchers.IO) {
-        val list = ProviderRouter.candidates(preferredModel, keyFor)
-        if (list.isEmpty()) throw NoKeyException()
-        val errors = ArrayList<String>()
-        for (r in list) {
-            try {
-                return@withContext callProvider(r, turns, system, web, think)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                errors.add(ProviderRouter.providerLabel(r.provider) + ": " + Http.friendly(e))
+        val src = source ?: keyFor?.let { MemoryKeySource.fromKeyFor(it) } ?: KeySources.default
+            ?: throw NoKeyException()
+        completeBlocking(preferredModel, turns, system, web, think, src, vision)
+    }
+
+    /** Hãng đọc được ảnh (Gemini, Claude). */
+    val VISION_PROVIDERS = setOf("gemini", "anthropic")
+
+    /** Đọc ảnh chụp màn hình bằng key xoay vòng (Gemini trước, Claude dự phòng). */
+    suspend fun vision(prompt: String, jpegBase64: String, source: KeySource? = null): String =
+        complete(
+            ProviderRouter.GEMINI_VISION, listOf(ChatTurn("user", prompt, listOf(jpegBase64))), null,
+            source = source, vision = true,
+        ).text
+
+    /**
+     * Thử lần lượt theo [KeyRouter.plan]. Key lỗi được ghi trạng thái (sai key, chờ hạn mức) để lần sau
+     * xếp xuống cuối. Nếu mọi key chỉ đang hết hạn mức ngắn (≤ 20 giây) thì chờ rồi thử lại 1 vòng,
+     * để vòng lặp dài không chết giữa chừng.
+     */
+    fun completeBlocking(
+        preferredModel: String,
+        turns: List<ChatTurn>,
+        system: String?,
+        web: Boolean,
+        think: Boolean,
+        src: KeySource,
+        vision: Boolean = false,
+    ): Reply {
+        var errors = LinkedHashMap<String, String>()
+        for (round in 0..1) {
+            val plan = KeyRouter.plan(preferredModel, src, clock())
+                .filter { !vision || it.provider in VISION_PROVIDERS }
+            if (plan.isEmpty()) throw NoKeyException()
+            errors = LinkedHashMap()
+            var onlyTransient = true
+            for (a in plan) {
+                val t0 = clock()
+                try {
+                    val reply = callProvider(Resolved(a.provider, a.model, a.key.key), turns, system, web, think)
+                    val used = reply.model.ifBlank { a.model }
+                    src.setHealth(a.key.id, KeyHealthPolicy.onSuccess(src.health(a.key.id), used, clock() - t0, clock()))
+                    lastUsed = a.copy(model = used)
+                    return reply.copy(provider = a.provider, model = used, role = a.role)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    src.setHealth(a.key.id, KeyHealthPolicy.onFailure(src.health(a.key.id), e, clock()))
+                    if (!(e is ApiException && (e.isQuota() || e.isBusy()) && e.code != 402)) onlyTransient = false
+                    val tag = ProviderRouter.providerLabel(a.provider) + " " + a.key.masked +
+                        (if (a.role != KeyRouter.ROLE_KEY) " (" + a.role + ")" else "")
+                    errors[tag] = Http.friendly(e)
+                }
             }
+            if (round == 1 || !onlyTransient) break
+            val now = clock()
+            val soonest = plan.minOf { src.health(it.key.id).cooldownUntil } - now
+            if (soonest > 20_000L) break
+            sleeper(soonest.coerceAtLeast(500L))
         }
-        throw AllProvidersFailedException(errors.joinToString("\n"))
+        throw AllProvidersFailedException(errors.entries.joinToString("\n") { it.key + ": " + it.value })
     }
 }
