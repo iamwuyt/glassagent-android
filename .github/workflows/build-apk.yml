@@ -38,12 +38,49 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      # Khoa ky co dinh (secret) de ban moi cai de duoc ban cu khi bam Cap nhat trong app.
+      - name: Chuan bi khoa ky APK
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/glassagent.jks"
+            echo "GLASS_KEYSTORE_FILE=$RUNNER_TEMP/glassagent.jks" >> "$GITHUB_ENV"
+            echo "Da nap khoa ky co dinh."
+          else
+            echo "::warning::Chua co secret ANDROID_KEYSTORE_B64: APK ky bang khoa debug ngau nhien, nut Cap nhat trong app se khong cai de duoc."
+          fi
+
       # Unit test that bai thi dung luon, khong build APK.
       - name: Unit tests
         run: gradle testDebugUnitTest --stacktrace
 
       - name: Build debug APK
+        env:
+          GLASS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: gradle assembleDebug --stacktrace
+
+      # version.json: app doc de biet co ban moi (so ban = so lan chay CI) va kiem SHA-256 khi tai.
+      - name: Ghi version.json
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message || github.event.pull_request.title || 'manual' }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, datetime
+          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          data = open(apk, "rb").read()
+          v = {
+              "sha": os.environ["GITHUB_SHA"],
+              "run": int(os.environ["GITHUB_RUN_NUMBER"]),
+              "builtAt": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "message": os.environ.get("COMMIT_MSG", "").split("\n")[0][:200],
+              "asset": "app-debug.apk",
+              "size": len(data),
+              "sha256": hashlib.sha256(data).hexdigest(),
+          }
+          json.dump(v, open("app/build/outputs/apk/debug/version.json", "w"), ensure_ascii=False, indent=2)
+          print(v)
+          PY
 
       - uses: actions/upload-artifact@v4
         with:
@@ -65,7 +102,9 @@ jobs:
           tag_name: latest-debug
           name: GlassAgent Android (debug moi nhat)
           prerelease: true
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/version.json
 
       # Chup anh cac man hinh xem truoc (ui/preview) bang Robolectric, khong can dien thoai.
       - name: Screenshot xem truoc giao dien

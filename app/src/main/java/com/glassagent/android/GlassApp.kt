@@ -7,5 +7,6 @@ class GlassApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppState.init(this)
+        com.glassagent.android.update.AppUpdater.onAppStart(this)
     }
 }
