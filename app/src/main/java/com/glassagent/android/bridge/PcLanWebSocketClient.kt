@@ -40,14 +40,20 @@ object PcBridge {
     var pcName by mutableStateOf("")
     var address by mutableStateOf("")
     var latencyMs by mutableIntStateOf(-1)
+    /** Kết quả lần bấm "Lấy key từ PC" gần nhất. */
+    var keySyncMsg by mutableStateOf("")
+    var keySyncBusy by mutableStateOf(false)
 
     private const val OPEN_TIMEOUT_MS = 4000L
     private const val AUTH_GRACE_MS = 3000L
     private const val DISCOVERY_WAIT_MS = 1500
+    private const val KEY_SYNC_TIMEOUT_MS = 15000L
 
     private var socket: WebSocket? = null
     private var pingJob: Job? = null
     private var connectJob: Job? = null
+    private var keyWaitJob: Job? = null
+    private val keyRequestPending = java.util.concurrent.atomic.AtomicBoolean(false)
     private var appCtx: Context? = null
     private val generation = AtomicInteger(0)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -269,6 +275,10 @@ object PcBridge {
 
     private fun markDown(msg: String) {
         pingJob?.cancel()
+        if (keyRequestPending.getAndSet(false)) {
+            keyWaitJob?.cancel()
+            AppState.onMain { keySyncBusy = false; keySyncMsg = "Mất kết nối PC giữa chừng" }
+        }
         ClipboardSyncManager.stop()
         AppState.onMain {
             connected = false
@@ -296,6 +306,73 @@ object PcBridge {
         val ok = send("remote_voice_cmd", JSONObject().put("transcript", SkillRepository.playbookRunCommand(pb.title)).put("target", "agent"))
         AppState.log("PC", if (ok) "Đã nhờ PC chạy: ${pb.title}" else "Chưa kết nối PC")
         return ok
+    }
+
+    /**
+     * Điện thoại bấm đồng bộ: lấy API key của PC, chỉ thêm key chưa có,
+     * key trùng bỏ qua, key đã có (và key đang dùng) giữ nguyên.
+     */
+    fun requestKeysFromPc(): Boolean {
+        if (!connected) {
+            AppState.onMain { keySyncMsg = "Chưa kết nối PC" }
+            return false
+        }
+        keyRequestPending.set(true)
+        val ok = send("key_sync_request", JSONObject().put("from", "android"))
+        if (!ok) {
+            keyRequestPending.set(false)
+            AppState.onMain { keySyncMsg = "Không gửi được yêu cầu tới PC" }
+            return false
+        }
+        AppState.onMain {
+            keySyncBusy = true
+            keySyncMsg = "Đang lấy API key từ PC..."
+        }
+        keyWaitJob?.cancel()
+        keyWaitJob = scope.launch {
+            delay(KEY_SYNC_TIMEOUT_MS)
+            if (keyRequestPending.getAndSet(false)) {
+                AppState.onMain {
+                    keySyncBusy = false
+                    keySyncMsg = "PC không trả lời. Hãy cập nhật GlassAgent trên PC lên bản mới nhất."
+                }
+            }
+        }
+        return true
+    }
+
+    private fun onKeysFromPc(p: JSONObject) {
+        // Chỉ nhận khi chính điện thoại vừa hỏi; gói tự gửi đến bị bỏ qua.
+        if (!keyRequestPending.getAndSet(false)) return
+        keyWaitJob?.cancel()
+        val text = if (p.optBoolean("refused", false)) {
+            p.optString("message", "").ifBlank { "PC từ chối đồng bộ key" }
+        } else {
+            val providers = com.glassagent.android.ai.ProviderRouter.providers
+            val plan = KeySync.plan(p.optJSONArray("keys"), providers) { AppState.keys.keys(it) }
+            var added = 0
+            for ((prov, key) in plan.toAdd) if (AppState.keys.addIfMissing(prov, key)) added++
+            KeySync.summary(added, plan.skipped + (plan.toAdd.size - added), plan.unsupported)
+        }
+        AppState.log("PC", "Lấy key từ PC: $text")
+        AppState.onMain {
+            keySyncBusy = false
+            keySyncMsg = text
+            AppState.keysTick++
+        }
+    }
+
+    /** PC bấm đồng bộ: gửi key của điện thoại lên, PC tự thêm key chưa có. */
+    private fun answerKeyRequest() {
+        if (!AppState.syncKeys.value) {
+            send("key_sync", JSONObject().put("source", "android").put("refused", true)
+                .put("message", "Điện thoại đang tắt đồng bộ \"API Key và Model\" (tab Kết nối PC > Tùy chọn đồng bộ LAN)."))
+            AppState.log("PC", "PC muốn lấy key nhưng đang tắt đồng bộ API Key")
+            return
+        }
+        val keys = KeySync.exportKeys(com.glassagent.android.ai.ProviderRouter.providers) { AppState.keys.keys(it) }
+        send("key_sync", JSONObject().put("source", "android").put("keys", keys))
+        AppState.log("PC", "PC đã lấy ${keys.length()} API key từ điện thoại")
     }
 
     private fun startPing() {
@@ -369,6 +446,8 @@ object PcBridge {
                     AppState.log("PC", "Nhận lệnh Agent từ PC")
                     AgentRuntime.startFromPc(ctx, p.optString("prompt", ""), p.optString("skillId", "").ifEmpty { null })
                 }
+                "key_sync_request" -> answerKeyRequest()
+                "key_sync" -> onKeysFromPc(p)
                 "file_push" -> AppState.log("PC", "Nhận tệp ${p.optString("name", "")} từ PC")
                 else -> {}
             }

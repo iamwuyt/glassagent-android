@@ -71,6 +71,17 @@ class EncryptedKeyStore(ctx: Context) {
         prefs.edit().putInt("active_$provider", list.indexOf(t)).apply()
     }
 
+    /** Thêm key nếu chưa có, KHÔNG đổi key đang dùng (dùng khi đồng bộ key từ PC). Trả về true nếu đã thêm. */
+    fun addIfMissing(provider: String, key: String): Boolean {
+        val t = clean(key)
+        if (t.isEmpty()) return false
+        val list = keys(provider).toMutableList()
+        if (list.contains(t)) return false
+        list.add(t)
+        write(provider, list)
+        return true
+    }
+
     fun remove(provider: String, index: Int) {
         val list = keys(provider).toMutableList()
         if (index !in list.indices) return
