@@ -67,14 +67,16 @@ jobs:
         run: |
           python3 - <<'PY'
           import hashlib, json, os, datetime
-          apk = "app/build/outputs/apk/debug/app-debug.apk"
+          import shutil
+          apk = "app/build/outputs/apk/debug/glass-agent.apk"
+          shutil.copyfile("app/build/outputs/apk/debug/app-debug.apk", apk)
           data = open(apk, "rb").read()
           v = {
               "sha": os.environ["GITHUB_SHA"],
               "run": int(os.environ["GITHUB_RUN_NUMBER"]),
               "builtAt": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
               "message": os.environ.get("COMMIT_MSG", "").split("\n")[0][:200],
-              "asset": "app-debug.apk",
+              "asset": "glass-agent.apk",
               "size": len(data),
               "sha256": hashlib.sha256(data).hexdigest(),
           }
@@ -85,7 +87,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: GlassAgent-Android-Debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/debug/glass-agent.apk
           if-no-files-found: error
 
       - if: always()
@@ -103,7 +105,7 @@ jobs:
           name: GlassAgent Android (debug moi nhat)
           prerelease: true
           files: |
-            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/glass-agent.apk
             app/build/outputs/apk/debug/version.json
 
       # Chup anh cac man hinh xem truoc (ui/preview) bang Robolectric, khong can dien thoai.

@@ -5,7 +5,7 @@ Agent điều khiển hệ điều hành qua Dịch vụ Trợ năng với 3 t�
 
 ## Tải APK để thử trên điện thoại
 1. Vào tab Actions của repo, chọn lần chạy mới nhất, tải artifact `GlassAgent-Android-Debug-APK`.
-2. Hoặc vào mục Releases, bản `latest-debug`, tải `app-debug.apk` trực tiếp trên điện thoại.
+2. Hoặc vào mục Releases, bản `latest-debug`, tải `glass-agent.apk` trực tiếp trên điện thoại.
 3. Cho phép cài ứng dụng từ nguồn này, cài đặt, mở ứng dụng.
 4. Vào Cài đặt, tab Model AI để dán API Key; tab Quyền để cấp Trợ năng và Hiển thị trên ứng dụng khác.
 
