@@ -38,7 +38,7 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.ui.theme.backdropBlur
 import com.glassagent.android.ui.theme.LocalGlass
 
-private val TABS = listOf("Model AI", "Kĩ Năng", "Kết nối PC", "Giao diện", "Nhật ký", "Quyền")
+private val TABS = listOf("Model AI", "Kĩ Năng", "Kết nối PC", "Giao diện", "Nhật ký", "Quyền", "Cập nhật")
 
 @Composable
 fun SettingsSheet() {
@@ -85,11 +85,15 @@ private fun SheetBody() {
             Modifier.fillMaxWidth().background(p.cardFill, cs).border(1.dp, p.cardBorder, cs).padding(4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            for (r in 0 until 2) {
+            for (r in 0 until (TABS.size + 2) / 3) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     for (c in 0 until 3) {
                         val i = r * 3 + c
-                        TabBtn(TABS[i], AppState.settingsTab == i, Modifier.weight(1f)) { AppState.settingsTab = i }
+                        if (i < TABS.size) {
+                            TabBtn(TABS[i], AppState.settingsTab == i, Modifier.weight(1f)) { AppState.settingsTab = i }
+                        } else {
+                            Box(Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -104,6 +108,7 @@ private fun SheetBody() {
                 2 -> PcTab()
                 3 -> LookTab()
                 4 -> LogTab()
+                6 -> UpdateTab()
                 else -> PermTab()
             }
         }

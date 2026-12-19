@@ -13,11 +13,32 @@ android {
         applicationId = "com.glassagent.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        // CI đặt số bản = số lần chạy GitHub Actions để Android cho phép cài đè bản mới (tab Cập nhật).
+        val run = (System.getenv("GITHUB_RUN_NUMBER") ?: "").toIntOrNull() ?: 1
+        versionCode = run
+        versionName = "1.0.$run"
+        buildConfigField("String", "GIT_SHA", "\"${System.getenv("GITHUB_SHA") ?: ""}\"")
+        buildConfigField("int", "BUILD_RUN", run.toString())
+    }
+
+    // Ký mọi bản CI bằng 1 khóa cố định (secret ANDROID_KEYSTORE_B64) để bản mới cài đè được bản cũ.
+    // Không có khóa (build tại máy) thì dùng khóa debug mặc định như trước.
+    val ksFile = System.getenv("GLASS_KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (ksFile != null) {
+            create("glass") {
+                storeFile = ksFile
+                storePassword = System.getenv("GLASS_KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("GLASS_KEY_ALIAS") ?: "glassagent"
+                keyPassword = System.getenv("GLASS_KEY_PASSWORD") ?: System.getenv("GLASS_KEYSTORE_PASSWORD") ?: ""
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            if (ksFile != null) signingConfig = signingConfigs.getByName("glass")
+        }
         release {
             isMinifyEnabled = false
         }
@@ -32,6 +53,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources {
