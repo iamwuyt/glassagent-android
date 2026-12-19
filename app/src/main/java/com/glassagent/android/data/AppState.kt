@@ -166,10 +166,15 @@ object AppState {
 
         provider = StrPref(sp, "provider", "gemini")
         onlyFree = BoolPref(sp, "onlyFree", false)
-        roleChat = StrPref(sp, "roleChat", "gemini-2.5-flash")
-        roleCode = StrPref(sp, "roleCode", "gemini-2.5-flash")
-        roleAgent = StrPref(sp, "roleAgent", "gemini-2.5-flash")
+        roleChat = StrPref(sp, "roleChat", "gemini-4-hydrogen")
+        roleCode = StrPref(sp, "roleCode", "gemini-4-hydrogen")
+        roleAgent = StrPref(sp, "roleAgent", "gemini-4-hydrogen")
         roleImage = StrPref(sp, "roleImage", "pollinations-flux")
+        // Model cũ đã bị hãng khai tử (gemini-2.5, deepseek-chat, claude-sonnet-4, llama-3.3...) → đổi sang model còn dùng.
+        listOf(roleChat, roleCode, roleAgent, roleImage).forEach { pref ->
+            val m = com.glassagent.android.ai.ProviderRouter.migrate(pref.value)
+            if (m != pref.value) pref.set(m)
+        }
 
         runMode = StrPref(sp, "runMode", "hybrid")
         humanize = BoolPref(sp, "humanize", true)

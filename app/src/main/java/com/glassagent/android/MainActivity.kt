@@ -170,6 +170,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         AppState.permTick++
+        com.glassagent.android.overlay.AppForeground.inApp.value = true
+    }
+
+    override fun onPause() {
+        com.glassagent.android.overlay.AppForeground.inApp.value = false
+        super.onPause()
     }
 
     override fun onDestroy() {

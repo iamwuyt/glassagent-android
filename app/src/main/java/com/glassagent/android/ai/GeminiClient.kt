@@ -10,8 +10,9 @@ object GeminiClient {
 
     fun chat(key: String, model: String, turns: List<ChatTurn>, system: String?, web: Boolean): Reply {
         val contents = JSONArray()
-        turns.forEach {
-            val parts = JSONArray().put(textPart(it.text))
+        Turns.normalize(turns).forEach {
+            val parts = JSONArray()
+            if (it.text.isNotBlank()) parts.put(textPart(it.text))
             it.images.forEach { b64 ->
                 parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", b64)))
             }
@@ -30,7 +31,10 @@ object GeminiClient {
         val cand = res.optJSONArray("candidates")?.optJSONObject(0)
         val parts = cand?.optJSONObject("content")?.optJSONArray("parts")
         val sb = StringBuilder()
-        if (parts != null) for (i in 0 until parts.length()) sb.append(parts.getJSONObject(i).optString("text", ""))
+        if (parts != null) for (i in 0 until parts.length()) {
+            val pt = parts.getJSONObject(i)
+            if (!pt.optBoolean("thought", false)) sb.append(pt.optString("text", ""))
+        }
         val sources = ArrayList<String>()
         val chunks = cand?.optJSONObject("groundingMetadata")?.optJSONArray("groundingChunks")
         if (chunks != null) for (i in 0 until chunks.length()) {
@@ -38,10 +42,28 @@ object GeminiClient {
             if (t.isNotBlank() && !sources.contains(t)) sources.add(t)
         }
         val text = sb.toString().trim()
-        return Reply(if (text.isEmpty()) "(Mô hình không trả về nội dung)" else text, null, sources.take(5))
+        val blocked = res.optJSONObject("promptFeedback")?.optString("blockReason", "") ?: ""
+        val empty = when {
+            blocked.isNotEmpty() -> "(Gemini từ chối câu hỏi: $blocked)"
+            cand?.optString("finishReason") == "SAFETY" -> "(Gemini dừng vì bộ lọc an toàn)"
+            else -> "(Mô hình không trả về nội dung)"
+        }
+        return Reply(text.ifEmpty { empty }, null, sources.take(5))
     }
 
+    /** Đọc ảnh màn hình; nếu model đã bị khai tử thì tự đổi sang model Gemini còn dùng được. */
     fun vision(key: String, model: String, prompt: String, jpegBase64: String): String {
+        val m = ProviderRouter.migrate(model)
+        return try {
+            visionOnce(key, m, prompt, jpegBase64)
+        } catch (e: ApiException) {
+            if (!e.isModelMissing()) throw e
+            val alt = LiveModels.replacement("gemini", key, m) ?: throw e
+            visionOnce(key, alt, prompt, jpegBase64)
+        }
+    }
+
+    private fun visionOnce(key: String, model: String, prompt: String, jpegBase64: String): String {
         val parts = JSONArray()
             .put(textPart(prompt))
             .put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", jpegBase64)))
@@ -49,12 +71,16 @@ object GeminiClient {
         val res = Http.postJson(BASE + model + ":generateContent", mapOf("x-goog-api-key" to key), body)
         val ps = res.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
         val sb = StringBuilder()
-        if (ps != null) for (i in 0 until ps.length()) sb.append(ps.getJSONObject(i).optString("text", ""))
+        if (ps != null) for (i in 0 until ps.length()) {
+            val pt = ps.getJSONObject(i)
+            if (!pt.optBoolean("thought", false)) sb.append(pt.optString("text", ""))
+        }
         return sb.toString()
     }
 
     /** Trả về byte ảnh hoặc null nếu mô hình không sinh ảnh. */
-    fun generateImage(key: String, model: String, prompt: String, refBase64: String?, ratio: String): ByteArray? {
+    fun generateImage(key: String, modelIn: String, prompt: String, refBase64: String?, ratio: String): ByteArray? {
+        val model = ProviderRouter.migrate(modelIn)
         if (model.startsWith("imagen")) {
             val body = JSONObject()
                 .put("instances", JSONArray().put(JSONObject().put("prompt", prompt)))

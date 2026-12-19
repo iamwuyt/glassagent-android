@@ -303,7 +303,7 @@ object AgentRuntime {
                     val b64 = VisionFallbackEngine.screenshotBase64()
                     if (key != null && b64 != null) {
                         answer = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                            GeminiClient.vision(key, "gemini-2.5-flash", "Tóm tắt ngắn gọn ảnh chụp màn hình này bằng tiếng Việt và đề xuất 1 hành động tiếp theo.", b64)
+                            GeminiClient.vision(key, com.glassagent.android.ai.ProviderRouter.GEMINI_VISION, "Tóm tắt ngắn gọn ảnh chụp màn hình này bằng tiếng Việt và đề xuất 1 hành động tiếp theo.", b64)
                         }
                     }
                 }
@@ -523,7 +523,7 @@ object AgentRuntime {
             val raw: String = run {
                 val gKey = AppState.keys.activeKey("gemini")
                 if (b64 != null && gKey != null) {
-                    kotlinx.coroutines.withContext(Dispatchers.IO) { GeminiClient.vision(gKey, "gemini-2.5-flash", SYSTEM_AGENT + "\n\n" + prompt, b64) }
+                    kotlinx.coroutines.withContext(Dispatchers.IO) { GeminiClient.vision(gKey, com.glassagent.android.ai.ProviderRouter.GEMINI_VISION, SYSTEM_AGENT + "\n\n" + prompt, b64) }
                 } else {
                     LlmGateway.complete(
                         AppState.roleAgent.value, listOf(ChatTurn("user", prompt)), SYSTEM_AGENT,

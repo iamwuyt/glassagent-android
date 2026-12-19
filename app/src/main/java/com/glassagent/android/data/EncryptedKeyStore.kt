@@ -21,11 +21,24 @@ class EncryptedKeyStore(ctx: Context) {
         ctx.getSharedPreferences("glass_keys_plain", Context.MODE_PRIVATE)
     }
 
+    companion object {
+        /**
+         * Làm sạch key dán từ trình duyệt/ghi chú: bỏ dấu cách, xuống dòng, ký tự vô hình (zero-width),
+         * dấu ngoặc kép, tiền tố "Bearer " hay "KEY=". Ký tự lạ trong header làm OkHttp báo lỗi ngay.
+         */
+        fun clean(raw: String): String {
+            var t = raw.trim()
+            t = t.replace(Regex("^(?i)(bearer\\s+|[A-Z_]*API_KEY\\s*=\\s*|x-api-key:\\s*)"), "")
+            t = t.trim().trim('"', '\'', '`', '“', '”')
+            return t.filter { it.code in 0x21..0x7E }
+        }
+    }
+
     fun keys(provider: String): List<String> {
         val raw = prefs.getString("keys_$provider", null) ?: return emptyList()
         return try {
             val a = JSONArray(raw)
-            (0 until a.length()).map { a.getString(it) }
+            (0 until a.length()).map { clean(a.getString(it)) }.filter { it.isNotEmpty() }
         } catch (e: Exception) {
             emptyList()
         }
@@ -50,7 +63,7 @@ class EncryptedKeyStore(ctx: Context) {
     }
 
     fun add(provider: String, key: String) {
-        val t = key.trim()
+        val t = clean(key)
         if (t.isEmpty()) return
         val list = keys(provider).toMutableList()
         if (!list.contains(t)) list.add(t)

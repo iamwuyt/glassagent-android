@@ -40,7 +40,8 @@ object ChatController {
 
     private fun errorText(e: Throwable): String = when (e) {
         is NoKeyException -> "Chưa có API Key. Mở Cài đặt, tab Model AI để thêm Key."
-        else -> "Lỗi: " + (e.message ?: "không rõ").take(200)
+        is com.glassagent.android.ai.AllProvidersFailedException -> "Không gọi được AI:\n" + (e.message ?: "").take(800)
+        else -> "Lỗi: " + com.glassagent.android.ai.Http.friendly(e)
     }
 
     fun extractHtml(text: String): String? {

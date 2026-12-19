@@ -142,10 +142,14 @@ fun ModelTab() {
         }
         GBtn("+ Lưu API Key mới", {
             if (newKey.isNotBlank()) {
+                val guess = com.glassagent.android.ai.KeyHints.guess(newKey)
                 AppState.keys.add(prov, newKey)
                 newKey = ""
                 AppState.keysTick++
-                status = "Đã lưu Key"
+                status = if (guess != null && guess != prov) {
+                    "Đã lưu, nhưng key này có vẻ là key " + ProviderRouter.providerLabel(guess) +
+                        ", không phải " + ProviderRouter.providerLabel(prov) + ". Hãy xóa và dán vào đúng tab."
+                } else "Đã lưu Key. Bấm Kiểm tra kết nối để thử."
             }
         }, Modifier.fillMaxWidth(), warm = true, size = 11f, v = 7.dp)
     }
@@ -157,7 +161,23 @@ fun ModelTab() {
         val cur = if (list.any { it.id == model }) model else list.firstOrNull()?.id ?: ""
         SelectBox(cur, opts, { model = it }, Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GBtn("Tải lại danh sách", { status = "Đã tải lại danh sách model"; model = "" }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
+            GBtn("Tải lại danh sách", {
+                model = ""
+                val k = AppState.keys.activeKey(prov)
+                if (k == null) status = "Chưa có Key để tải danh sách" else {
+                    status = "Đang lấy danh sách model của key..."
+                    scope.launch {
+                        status = try {
+                            val ids = withContext(Dispatchers.IO) { com.glassagent.android.ai.LiveModels.list(prov, k) }
+                                .filter { com.glassagent.android.ai.LiveModels.isChatModel(it) }
+                            val ok = ProviderRouter.models(prov).filter { ids.contains(it.id) }.map { it.id }
+                            "Key dùng được " + ids.size + " model chat. Có sẵn trong app: " + (ok.ifEmpty { listOf("không") }).joinToString(", ")
+                        } catch (e: Exception) {
+                            "Không lấy được danh sách: " + com.glassagent.android.ai.Http.friendly(e)
+                        }
+                    }
+                }
+            }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
             GBtn("Kiểm tra kết nối", {
                 val k = AppState.keys.activeKey(prov)
                 if (k == null) status = "Chưa có Key để kiểm tra" else {
@@ -171,10 +191,16 @@ fun ModelTab() {
                                     "deepseek" -> OpenAICompatClient.ping("https://api.deepseek.com/models", k)
                                     else -> OpenAICompatClient.ping("https://api.groq.com/openai/v1/models", k)
                                 }
+                                // Gọi thử 1 câu thật với model đang chọn: key đúng nhưng model hỏng vẫn bị phát hiện.
+                                com.glassagent.android.ai.LlmGateway.callProvider(
+                                    com.glassagent.android.ai.Resolved(prov, cur.ifBlank { ProviderRouter.models(prov).first().id }, k),
+                                    listOf(com.glassagent.android.ai.ChatTurn("user", "Trả lời đúng 1 từ: OK")),
+                                    null, false, false,
+                                )
                             }
-                            "Kết nối thành công"
+                            "Kết nối thành công, model trả lời được"
                         } catch (e: Exception) {
-                            "Không kết nối được: " + (e.message ?: "lỗi").take(80)
+                            "Không kết nối được: " + com.glassagent.android.ai.Http.friendly(e)
                         }
                     }
                 }
@@ -183,7 +209,7 @@ fun ModelTab() {
         if (status.isNotEmpty()) {
             val fs = RoundedCornerShape(12.dp)
             Box(Modifier.fillMaxWidth().background(p.unselFill, fs).border(1.dp, p.unselBorder, fs).padding(8.dp)) {
-                GText(status, size = 10.5f, maxLines = 3)
+                GText(status, size = 10.5f, maxLines = 5)
             }
         }
     }

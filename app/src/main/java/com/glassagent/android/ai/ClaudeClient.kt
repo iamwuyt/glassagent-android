@@ -6,24 +6,41 @@ import org.json.JSONObject
 object ClaudeClient {
     private val headersBase = mapOf("anthropic-version" to "2023-06-01")
 
-    /** Tên hiển thị trong ứng dụng khác tên gọi chính thức của API. */
-    fun apiId(model: String): String = when (model) {
-        "claude-sonnet-4" -> "claude-sonnet-4-0"
-        "claude-3.5-haiku" -> "claude-3-5-haiku-latest"
-        else -> model
-    }
+    /** Tên cũ lưu trên máy → tên API hiện hành. */
+    fun apiId(model: String): String = ProviderRouter.migrate(model)
 
-    fun chat(key: String, model: String, turns: List<ChatTurn>, system: String?): Reply {
+    fun chat(key: String, model: String, turns: List<ChatTurn>, system: String?, think: Boolean = false): Reply {
         val msgs = JSONArray()
-        turns.forEach { msgs.put(JSONObject().put("role", it.role).put("content", it.text)) }
-        val body = JSONObject().put("model", apiId(model)).put("max_tokens", 4096).put("messages", msgs)
+        Turns.normalize(turns).forEach { t ->
+            val content = JSONArray()
+            t.images.forEach { b64 ->
+                content.put(
+                    JSONObject().put("type", "image").put(
+                        "source",
+                        JSONObject().put("type", "base64").put("media_type", "image/jpeg").put("data", b64),
+                    )
+                )
+            }
+            content.put(JSONObject().put("type", "text").put("text", t.text.ifBlank { "(ảnh)" }))
+            msgs.put(JSONObject().put("role", t.role).put("content", content))
+        }
+        val body = JSONObject().put("model", apiId(model)).put("max_tokens", if (think) 16000 else 8192).put("messages", msgs)
         if (!system.isNullOrBlank()) body.put("system", system)
+        // Không gửi tham số "thinking": model Claude 5.x tự điều chỉnh suy luận (adaptive), gửi sai dạng sẽ bị lỗi 400.
         val res = Http.postJson("https://api.anthropic.com/v1/messages", headersBase + ("x-api-key" to key), body)
         val content = res.optJSONArray("content")
         val sb = StringBuilder()
-        if (content != null) for (i in 0 until content.length()) sb.append(content.getJSONObject(i).optString("text", ""))
+        val th = StringBuilder()
+        if (content != null) for (i in 0 until content.length()) {
+            val b = content.getJSONObject(i)
+            when (b.optString("type")) {
+                "text" -> sb.append(b.optString("text", ""))
+                "thinking" -> th.append(b.optString("thinking", ""))
+            }
+        }
         val t = sb.toString().trim()
-        return Reply(if (t.isEmpty()) "(Mô hình không trả về nội dung)" else t)
+        val thinking = th.toString().trim()
+        return Reply(if (t.isEmpty()) "(Mô hình không trả về nội dung)" else t, thinking.ifEmpty { null })
     }
 
     fun ping(key: String) {

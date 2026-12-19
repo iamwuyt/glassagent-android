@@ -30,7 +30,7 @@ object VisionFallbackEngine {
         val b64 = screenshotBase64() ?: return null
         val prompt = "Đây là ảnh chụp màn hình điện thoại. Tìm phần tử giao diện có nhãn hoặc ý nghĩa \"$target\". " +
             "Chỉ trả về JSON dạng {\"x\":0.5,\"y\":0.5} là tọa độ tâm theo tỷ lệ 0 đến 1. Nếu không thấy trả {\"x\":-1,\"y\":-1}."
-        val out = withContext(Dispatchers.IO) { GeminiClient.vision(key, "gemini-2.5-flash", prompt, b64) }
+        val out = withContext(Dispatchers.IO) { GeminiClient.vision(key, com.glassagent.android.ai.ProviderRouter.GEMINI_VISION, prompt, b64) }
         return parseXY(out)
     }
 

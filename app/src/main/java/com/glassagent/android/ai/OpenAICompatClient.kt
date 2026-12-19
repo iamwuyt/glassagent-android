@@ -5,15 +5,34 @@ import org.json.JSONObject
 
 /** Dùng chung cho DeepSeek và Groq (giao thức tương thích OpenAI). */
 object OpenAICompatClient {
-    fun chat(url: String, key: String, model: String, turns: List<ChatTurn>, system: String?): Reply {
+    /**
+     * @param deepseekThinking chỉ dùng cho DeepSeek: model mới bật suy luận mặc định, nên phải tắt rõ ràng
+     *   khi người dùng không bật "Suy nghĩ" để trả lời nhanh và rẻ. null = không gửi tham số (Groq).
+     */
+    fun chat(
+        url: String,
+        key: String,
+        model: String,
+        turns: List<ChatTurn>,
+        system: String?,
+        deepseekThinking: Boolean? = null,
+    ): Reply {
         val msgs = JSONArray()
         if (!system.isNullOrBlank()) msgs.put(JSONObject().put("role", "system").put("content", system))
-        turns.forEach { msgs.put(JSONObject().put("role", it.role).put("content", it.text)) }
+        Turns.normalize(turns).forEach { t ->
+            val text = t.text.ifBlank { "(ảnh)" }
+            msgs.put(JSONObject().put("role", t.role).put("content", text))
+        }
         val body = JSONObject().put("model", model).put("messages", msgs)
+        if (deepseekThinking != null) {
+            body.put("thinking", JSONObject().put("type", if (deepseekThinking) "enabled" else "disabled"))
+        }
         val res = Http.postJson(url, mapOf("Authorization" to "Bearer $key"), body)
         val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
-        val text = msg?.optString("content", "")?.trim() ?: ""
-        val reasoning = msg?.optString("reasoning_content", "")?.trim()
+        val text = msg?.optString("content", "")?.takeIf { it != "null" }?.trim() ?: ""
+        // DeepSeek trả "reasoning_content", Groq (gpt-oss, qwen) trả "reasoning".
+        val reasoning = (msg?.optString("reasoning_content", "")?.takeIf { it.isNotBlank() && it != "null" }
+            ?: msg?.optString("reasoning", "")?.takeIf { it != "null" })?.trim()
         return Reply(
             if (text.isEmpty()) "(Mô hình không trả về nội dung)" else text,
             if (reasoning.isNullOrEmpty()) null else reasoning,

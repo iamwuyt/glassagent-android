@@ -72,6 +72,12 @@ class MiniBarService : Service() {
     private var sampledLight: Boolean? = null
 
     private var bubble = false
+    /** Lựa chọn của người dùng (bấm vòng tròn). Khi rời app, Mini-Bar trở về đúng lựa chọn này. */
+    private var userBubble = false
+    /** Đang tự thu gọn và nép vào mép vì GlassAgent đang mở. */
+    private var docked = false
+    private var savedX = 0
+    private var savedY = 0
     private var light = false
     private var approvalShown = false
     private var lastPulse = -1
@@ -98,6 +104,7 @@ class MiniBarService : Service() {
             buildViews()
             scope.launch { AgentRuntime.ui.collect { render(it) } }
             scope.launch { sampleBackground() }
+            scope.launch { AppForeground.inApp.collect { onAppForeground(it) } }
         }
         return START_NOT_STICKY
     }
@@ -314,7 +321,7 @@ class MiniBarService : Service() {
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (!moved) onRingClick()
+                        if (!moved) onRingClick() else if (bubble) snapToEdge()
                         return true
                     }
                 }
@@ -520,11 +527,62 @@ class MiniBarService : Service() {
         root?.let { morph(it) }
     }
 
-    private fun toggleBubble() = setBubble(!bubble)
+    private fun toggleBubble() {
+        userBubble = !bubble
+        docked = false
+        setBubble(!bubble)
+    }
+
+    private fun screenH(): Int = resources.displayMetrics.heightPixels
+
+    private fun navBarHeight(): Int {
+        val id = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+        return if (id > 0) resources.getDimensionPixelSize(id) else 0
+    }
+
+    /** Bong bóng thả ra thì hít vào mép gần nhất, không nằm giữa nội dung. */
+    private fun snapToEdge() {
+        val w = root?.width?.takeIf { it > 0 } ?: dp(78)
+        val h = root?.height?.takeIf { it > 0 } ?: dp(78)
+        val sw = resources.displayMetrics.widthPixels
+        lp.x = if (lp.x + w / 2 < sw / 2) 0 else sw - w
+        lp.y = lp.y.coerceIn(statusBarHeight(), (screenH() - navBarHeight() - h).coerceAtLeast(statusBarHeight()))
+        updateLayout()
+    }
+
+    /**
+     * Khi GlassAgent đang mở: thu Mini-Bar thành bong bóng, nép mép phải ở khoảng 1/3 màn hình,
+     * tránh thanh tiêu đề và ô nhập chat. Rời app thì trả về vị trí và kích thước cũ.
+     * Thẻ Xin duyệt vẫn bung ra vì cần người dùng bấm.
+     */
+    private fun onAppForeground(inApp: Boolean) {
+        if (root == null || recorder != null) return
+        if (inApp) {
+            if (docked || approvalShown) return
+            savedX = lp.x
+            savedY = lp.y
+            docked = true
+            setBubble(true)
+            lp.x = resources.displayMetrics.widthPixels - dp(82)
+            lp.y = (screenH() * 0.34f).toInt()
+            root?.alpha = 0.9f
+            updateLayout()
+            // Sau khi đo lại kích thước bong bóng, hít đúng vào mép phải.
+            root?.post { if (docked) snapToEdge() }
+        } else if (docked) {
+            docked = false
+            root?.alpha = 1f
+            lp.x = savedX
+            lp.y = savedY
+            setBubble(userBubble)
+            updateLayout()
+        }
+    }
 
     private fun onRingClick() {
         if (AgentRuntime.ui.value.recording) {
             finishRecording(save = true)
+            userBubble = false
             setBubble(false)
         } else {
             toggleBubble()
@@ -602,6 +660,12 @@ class MiniBarService : Service() {
         if (showApproval && !approvalShown) {
             approvalShown = true
             approvalTv.text = "Xin duyệt: " + s.approvalText
+            if (docked) {
+                docked = false
+                root?.alpha = 1f
+                lp.x = savedX
+                lp.y = savedY
+            }
             if (bubble) setBubble(false)
             approvalSlot.visibility = View.VISIBLE
             approvalSlot.pivotY = 0f
@@ -611,6 +675,10 @@ class MiniBarService : Service() {
         } else if (!showApproval && approvalShown) {
             approvalShown = false
             approvalSlot.visibility = View.GONE
+            if (AppForeground.inApp.value) {
+                docked = false
+                onAppForeground(true)
+            }
         }
     }
 
