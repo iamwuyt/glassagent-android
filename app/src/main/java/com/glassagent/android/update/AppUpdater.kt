@@ -55,7 +55,7 @@ object UpdateLogic {
             run = o.optInt("run"),
             builtAt = o.optString("builtAt"),
             message = o.optString("message").lineSequence().firstOrNull().orEmpty(),
-            asset = o.optString("asset").ifBlank { "app-debug.apk" },
+            asset = o.optString("asset").ifBlank { "glass-agent.apk" },
             sha256 = o.optString("sha256").lowercase(),
             size = o.optLong("size"),
         )
