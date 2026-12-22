@@ -30,7 +30,7 @@ enum class FileState { WAITING, RUNNING, DONE, ERROR, CANCELED }
 
 data class FileItem(
     val id: String,
-    /** true = điện thoại gửi lên PC, false = nhận từ PC. */
+    /** true = điện thoại này gửi đi, false = nhận về. */
     val outgoing: Boolean,
     val name: String,
     val mime: String,
@@ -40,6 +40,11 @@ data class FileItem(
     val error: String = "",
     /** Tệp nguồn khi gửi, tệp đã lưu trong Thư viện khi nhận. */
     val uri: Uri? = null,
+    /** Máy ở đầu kia: nhận tệp khi gửi, gửi tệp khi nhận. [peerId] theo peer_list, có thể là "all". */
+    val peerId: String = Peer.PC,
+    val peerName: String = "PC",
+    /** Gửi cho điện thoại khác: kết quả của từng máy nhận do PC báo về (tên máy -> trạng thái). */
+    val relay: Map<String, String> = emptyMap(),
 ) {
     val active: Boolean get() = state == FileState.WAITING || state == FileState.RUNNING
 }
@@ -92,7 +97,8 @@ object PcFiles {
     )
 
     // ---------------- Điện thoại -> PC ----------------
-    fun send(ctx: Context, picked: List<Uri>) {
+    /** Gửi ảnh, video cho [to]: PC, một điện thoại khác (PC chuyển tiếp) hoặc "all". */
+    fun send(ctx: Context, picked: List<Uri>, to: String = Peer.PC, toName: String = "PC") {
         val app = ctx.applicationContext
         val uris = picked.take(MAX_SEND)
         AppState.onMain {
@@ -104,7 +110,7 @@ object PcFiles {
         val batch = cancelCount.get()
         scope.launch {
             for ((i, uri) in uris.withIndex()) {
-                val item = describe(app, uri)
+                val item = describe(app, uri).copy(peerId = to, peerName = toName)
                 // Bấm "Hủy tất cả" khi còn đang đọc danh sách: bỏ luôn các tệp chưa kịp vào hàng.
                 if (cancelCount.get() != batch) {
                     pending.addAndGet(i - uris.size)
@@ -119,7 +125,7 @@ object PcFiles {
     fun resend(ctx: Context, item: FileItem) {
         val uri = item.uri ?: return
         AppState.onMain { items.removeAll { it.id == item.id } }
-        send(ctx, listOf(uri))
+        send(ctx, listOf(uri), item.peerId, item.peerName)
     }
 
     private fun describe(ctx: Context, uri: Uri): FileItem {
@@ -143,19 +149,20 @@ object PcFiles {
             val saved = http.upload(
                 ep, item.id, item.name, item.mime, item.size,
                 open = { ctx.contentResolver.openInputStream(uri) ?: throw FileNotFoundException(item.name) },
+                to = item.peerId,
                 onCall = { track(item.id, it) },
                 onProgress = progress(item.id),
             )
             finish(item.id, FileState.DONE)
-            AppState.log("PC", "Đã gửi $saved lên PC")
+            AppState.log("PC", if (item.peerId == Peer.PC) "Đã gửi $saved lên PC" else "Đã chuyển $saved qua PC tới ${item.peerName}")
         } catch (e: Exception) {
             fail(ep, item.id, e)
         }
     }
 
     // ---------------- PC -> điện thoại ----------------
-    /** Gói file_push: PC mời nhận một ảnh/video. */
-    fun onPush(ctx: Context, p: JSONObject) {
+    /** Gói file_push: PC mời nhận một ảnh/video, của PC hoặc của điện thoại [fromName]. */
+    fun onPush(ctx: Context, p: JSONObject, fromName: String) {
         val ep = PcBridge.endpoint ?: return
         val id = p.optString("id", "")
         val mime = p.optString("mime", "")
@@ -166,11 +173,11 @@ object PcFiles {
         }
         if (!seen.add(id)) return
         if (!AppState.syncFiles.value) {
-            AppState.log("PC", "PC muốn gửi ảnh, video nhưng đang tắt Chuyển video và tệp qua Wi-Fi")
+            AppState.log("PC", "$fromName muốn gửi ảnh, video nhưng đang tắt Chuyển video và tệp qua Wi-Fi")
             scope.launch { report(ep, id, "error", "Điện thoại đang tắt \"Chuyển video và tệp qua Wi-Fi\" (tab Kết nối PC).") }
             return
         }
-        val item = FileItem(id, false, FileTransferHttp.cleanName(p.optString("name", ""), mime), mime, size)
+        val item = FileItem(id, false, FileTransferHttp.cleanName(p.optString("name", ""), mime), mime, size, peerName = fromName)
         pending.incrementAndGet()
         FileTransferService.start(ctx.applicationContext)
         add(item)
@@ -195,7 +202,7 @@ object PcFiles {
             val uri = sink.commit()
             finish(item.id, FileState.DONE, uri = uri)
             received.incrementAndGet()
-            AppState.log("PC", "Đã nhận ${item.name} từ PC")
+            AppState.log("PC", "Đã nhận ${item.name} từ ${item.peerName}")
             report(ep, item.id, "done")
         } catch (e: Exception) {
             sink?.abort()
@@ -203,8 +210,25 @@ object PcFiles {
         }
     }
 
-    /** Gói file_cancel: PC bấm hủy. */
-    fun onCancel(p: JSONObject) = stop(p.optString("id", ""), "PC đã hủy")
+    /** Gói file_cancel: bên gửi bấm hủy. */
+    fun onCancel(p: JSONObject) = stop(p.optString("id", ""), "Bên gửi đã hủy")
+
+    /** Gói file_status: một điện thoại khác đã nhận xong (hoặc lỗi) tệp máy này gửi. */
+    fun onRelayStatus(p: JSONObject) {
+        val id = p.optString("id", "")
+        val text = when (p.optString("state", "")) {
+            "done" -> "đã nhận"
+            "canceled" -> "đã hủy"
+            "error" -> "lỗi" + p.optString("message", "").let { if (it.isBlank()) "" else ": $it" }
+            else -> return
+        }
+        val name = p.optString("toName", "").ifBlank { "Điện thoại" }
+        AppState.onMain {
+            val i = items.indexOfFirst { it.id == id && it.outgoing }
+            if (i >= 0) items[i] = items[i].copy(relay = items[i].relay + (name to text))
+        }
+        AppState.log("PC", "$name $text tệp")
+    }
 
     // ---------------- Chung ----------------
     fun cancel(item: FileItem) {

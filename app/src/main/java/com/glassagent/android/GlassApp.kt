@@ -8,6 +8,7 @@ class GlassApp : Application() {
         super.onCreate()
         AppState.init(this)
         com.glassagent.android.assist.Assistant.init()
+        com.glassagent.android.bridge.PcBridge.autoStart(this)
         com.glassagent.android.update.AppUpdater.onAppStart(this)
     }
 }

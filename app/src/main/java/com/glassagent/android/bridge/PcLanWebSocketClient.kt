@@ -1,7 +1,10 @@
 package com.glassagent.android.bridge
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
+import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -9,10 +12,11 @@ import androidx.compose.runtime.setValue
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.Rounds
 import com.glassagent.android.ai.Http
+import com.glassagent.android.ai.ProviderRouter
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.PcPlaybook
 import com.glassagent.android.data.SkillRepository
-import kotlinx.coroutines.CompletableDeferred
+import com.glassagent.android.overlay.AppForeground
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,289 +24,230 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.WebSocket
-import okhttp3.WebSocketListener
+import org.json.JSONArray
 import org.json.JSONObject
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
-import java.net.NetworkInterface
-import java.net.SocketTimeoutException
+import java.security.MessageDigest
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
-/** Cầu nối WebSocket LAN với GlassAgent Desktop (ws://IP:3777/mobile-bridge). */
+/**
+ * Cầu nối LAN với GlassAgent trên PC, và qua PC tới các điện thoại khác (docs/giao-thuc-mobile-bridge.md).
+ * [LanLink] lo việc kết nối, mã hóa và tự nối lại; ở đây xử lý nội dung các gói tin.
+ */
 object PcBridge {
     var connected by mutableStateOf(false)
+        private set
     var connecting by mutableStateOf(false)
+        private set
+
+    /** Đang nối hoặc đang chờ nối lại: nút Ngắt phải bấm được. */
+    var wanted by mutableStateOf(false)
+        private set
+
+    /** Lý do chưa kết nối được, để hiện cho người dùng. */
+    var statusMsg by mutableStateOf("")
+        private set
+    var secure by mutableStateOf(false)
+        private set
     var pcName by mutableStateOf("")
+        private set
     var address by mutableStateOf("")
+        private set
     var latencyMs by mutableIntStateOf(-1)
-    /** Kết quả lần bấm "Lấy key từ PC" gần nhất. */
+        private set
+
+    /** Các máy đang nối chéo, gồm PC; rỗng khi PC là bản cũ. */
+    var peers by mutableStateOf<List<Peer>>(emptyList())
+        private set
+
+    /** Lệnh đã gửi cho máy khác, mới nhất trước. */
+    var commands by mutableStateOf<List<RemoteCommand>>(emptyList())
+        private set
+
+    /** Kĩ Năng của từng điện thoại khác, theo id máy. */
+    var remoteSkills by mutableStateOf<Map<String, List<RemoteSkill>>>(emptyMap())
+        private set
+
+    /** Kết quả lần bấm lấy key gần nhất. */
     var keySyncMsg by mutableStateOf("")
+        private set
     var keySyncBusy by mutableStateOf(false)
+        private set
 
     /** PC đang (hoặc vừa) ghép nối, để [PcFiles] gọi HTTP chuyển tệp. */
     @Volatile
     var endpoint: PcEndpoint? = null
         private set
 
-    private const val OPEN_TIMEOUT_MS = 4000L
-    private const val AUTH_GRACE_MS = 3000L
-    private const val DISCOVERY_WAIT_MS = 1500
+    private const val PING_MS = 4000L
     private const val KEY_SYNC_TIMEOUT_MS = 15000L
+    private const val MAX_COMMANDS = 8
 
-    private var socket: WebSocket? = null
-    private var pingJob: Job? = null
-    private var connectJob: Job? = null
-    private var keyWaitJob: Job? = null
-    private val keyRequestPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile
+    private var online = false
     private var appCtx: Context? = null
-    private val generation = AtomicInteger(0)
+    private var pingJob: Job? = null
+    private var keyWaitJob: Job? = null
+
+    /** Máy vừa được hỏi key; chỉ nhận gói key_sync của đúng máy này. */
+    private val keyAsked = AtomicReference<String?>(null)
+    private val outbox = StatusOutbox()
+    private val onResult = ConcurrentHashMap<String, (RemoteCommand) -> Unit>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val client = Http.client.newBuilder()
-        .pingInterval(20, TimeUnit.SECONDS)
-        .connectTimeout(OPEN_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .build()
 
-    /** Đọc JSON trong mã QR: {"host","port","token","pcName","hosts"}. */
-    fun parsePairing(json: String): Pairing? = PairingCodec.parse(json)
+    private val listener = object : LanLink.Listener {
+        override fun onConnected(ep: PcEndpoint, pcName: String) {
+            endpoint = ep
+            online = true
+            AppState.onMain {
+                PcBridge.pcName = pcName
+                address = "${ep.host}:${ep.port}"
+                secure = ep.secure
+                peers = emptyList()
+            }
+            AppState.log("PC", "Đã kết nối $pcName (${ep.host}${if (ep.secure) ", mã hóa" else ""})")
+            startPing()
+            appCtx?.let { ctx -> AppState.onMain { ClipboardSyncManager.start(ctx) } }
+            outbox.waiting().forEach { sendStatus(it) }
+        }
 
-    fun frame(type: String, payload: JSONObject): String =
-        JSONObject().put("type", type).put("payload", payload).toString()
+        override fun onState(state: LinkState, message: String) {
+            val up = state == LinkState.CONNECTED
+            if (!up) down()
+            AppState.onMain {
+                val changed = message.isNotEmpty() && message != statusMsg
+                connected = up
+                connecting = state == LinkState.CONNECTING
+                wanted = state != LinkState.OFF
+                if (state != LinkState.CONNECTING) statusMsg = message
+                if (changed) AppState.log("PC", message)
+            }
+        }
 
-    /**
-     * Giống Xender: thử lần lượt mọi IP của PC trong mã QR; nếu không IP nào mở được
-     * (PC đổi mạng, chuyển sang hotspot...) thì phát UDP broadcast tìm PC rồi thử IP mới,
-     * vẫn dùng mã ghép nối cũ.
-     */
+        override fun onStopped(message: String) {
+            AppState.onMain { AppState.pcAuto.set(false) }
+            onState(LinkState.OFF, message)
+        }
+
+        override fun onPairing(json: String) = AppState.onMain { AppState.lastPairing.set(json) }
+
+        override fun onFrame(text: String) = handle(text)
+    }
+
+    private val link = LanLink(
+        Http.client.newBuilder()
+            .pingInterval(20, TimeUnit.SECONDS)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(0, TimeUnit.MILLISECONDS)
+            .build(),
+        scope, ::hello, listener,
+    )
+
+    /** Dữ liệu mẫu cho màn hình xem trước (ui/preview), không kết nối thật. */
+    internal fun preview(devices: List<Peer>, sent: List<RemoteCommand>) {
+        connected = devices.isNotEmpty()
+        wanted = connected
+        secure = connected
+        pcName = devices.firstOrNull()?.name.orEmpty()
+        address = if (connected) "192.168.1.42:3779" else ""
+        peers = devices
+        commands = sent
+    }
+
+    // ---------------- Kết nối ----------------
+    /** Gọi một lần khi app khởi động: nối lại PC đã ghép, trừ khi người dùng đã bấm Ngắt. */
+    fun autoStart(ctx: Context) {
+        appCtx = ctx.applicationContext
+        try {
+            ctx.getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = link.wake()
+            })
+        } catch (e: Exception) {
+            AppState.log("PC", "Không theo dõi được mạng: ${e.javaClass.simpleName}")
+        }
+        scope.launch { AppForeground.inApp.collect { if (it) link.wake() } }
+        if (AppState.pcAuto.value) PairingCodec.parse(AppState.lastPairing.value)?.let { begin(it) }
+    }
+
+    /** Người dùng quét QR hoặc bấm Kết nối. */
     fun connect(ctx: Context, qrJson: String) {
-        val p = parsePairing(qrJson)
+        appCtx = ctx.applicationContext
+        val p = PairingCodec.parse(qrJson)
         if (p == null) {
+            AppState.onMain { statusMsg = "Mã QR không hợp lệ" }
             AppState.log("PC", "Mã QR không hợp lệ")
             return
         }
-        appCtx = ctx.applicationContext
-        disconnect()
-        val gen = generation.incrementAndGet()
-        AppState.onMain {
-            connecting = true
-            pcName = p.pcName
-            address = "${p.host}:${p.port}"
-        }
         AppState.lastPairing.set(qrJson.trim())
+        AppState.pcAuto.set(true)
+        begin(p)
+    }
+
+    private fun begin(p: Pairing) {
         AppState.log("PC", "Đang kết nối ${p.pcName} (${p.hosts.joinToString()})")
-        connectJob = scope.launch {
-            val tried = HashSet<String>()
-            for (h in p.hosts) {
-                if (generation.get() != gen) return@launch
-                tried.add("$h:${p.port}")
-                when (tryOpen(ctx, p, h, p.port, gen)) {
-                    OpenResult.OK -> return@launch
-                    OpenResult.AUTH_FAILED -> return@launch
-                    OpenResult.FAILED -> {}
-                }
-            }
-            if (generation.get() != gen) return@launch
-            AppState.log("PC", "Không kết nối được IP trong mã QR, đang tìm PC trong mạng...")
-            val found = discover(p)
-            for ((port, hosts) in found) {
-                for (h in hosts) {
-                    if (generation.get() != gen || !tried.add("$h:$port")) continue
-                    when (tryOpen(ctx, p, h, port, gen)) {
-                        OpenResult.OK -> {
-                            AppState.lastPairing.set(PairingCodec.withHost(p.copy(port = port), h, hosts))
-                            return@launch
-                        }
-                        OpenResult.AUTH_FAILED -> return@launch
-                        OpenResult.FAILED -> {}
-                    }
-                }
-            }
-            if (generation.get() == gen) markDown("Không tìm thấy ${p.pcName}. Kiểm tra PC và điện thoại cùng mạng Wi-Fi, hoặc quét lại mã QR.")
-        }
+        link.start(p)
+        AppState.onMain { pcName = p.pcName }
     }
 
-    private enum class OpenResult { OK, FAILED, AUTH_FAILED }
-
-    /** Mở WebSocket tới một IP; chờ tới khi mở được hoặc lỗi. */
-    private suspend fun tryOpen(ctx: Context, p: Pairing, host: String, port: Int, gen: Int): OpenResult {
-        val opened = CompletableDeferred<OpenResult>()
-        val req = Request.Builder().url("ws://$host:$port/mobile-bridge").build()
-        AppState.onMain { address = "$host:$port" }
-        val ws = client.newWebSocket(req, object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (generation.get() != gen) {
-                    webSocket.close(1000, "stale")
-                    opened.complete(OpenResult.FAILED)
-                    return
-                }
-                socket = webSocket
-                endpoint = PcEndpoint(host, port, p.token)
-                val m = ctx.resources.displayMetrics
-                val hello = JSONObject()
-                    .put("token", p.token)
-                    .put("deviceName", Build.MODEL)
-                    .put("androidVersion", Build.VERSION.RELEASE)
-                    .put("screenRatio", m.widthPixels.toDouble() / m.heightPixels.toDouble())
-                webSocket.send(frame("auth_hello", hello))
-                // PC bản mới trả auth_ok; nếu PC cũ không trả thì sau một lúc vẫn coi là đã kết nối.
-                scope.launch {
-                    delay(AUTH_GRACE_MS)
-                    if (socket === webSocket && !connected && generation.get() == gen) onAuthenticated(ctx, p, null)
-                }
-                opened.complete(OpenResult.OK)
-            }
-
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                if (socket !== webSocket) return
-                when (peekType(text)) {
-                    "auth_ok" -> {
-                        val hello = payloadOf(text)
-                        endpoint = PcEndpoint(host, port, p.token, hello?.optString("deviceId", "").orEmpty())
-                        if (!connected) onAuthenticated(ctx, p, hello)
-                    }
-                    "auth_error" -> {
-                        val msg = payloadOf(text)?.optString("message", "").orEmpty()
-                        socket = null
-                        webSocket.close(1000, "auth")
-                        markDown(msg.ifBlank { "Sai mã ghép nối. Hãy quét lại mã QR trên PC." })
-                    }
-                    else -> handle(text)
-                }
-            }
-
-            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (socket !== webSocket) return
-                socket = null
-                markDown(if (code == 4401) "Sai mã ghép nối. Hãy quét lại mã QR trên PC." else "Đã ngắt kết nối")
-            }
-
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (!opened.isCompleted) {
-                    opened.complete(OpenResult.FAILED)
-                    return
-                }
-                if (socket !== webSocket) return
-                socket = null
-                markDown("Mất kết nối: ${t.message?.take(80)}")
-            }
-        })
-        val r = withTimeoutOrNull(OPEN_TIMEOUT_MS + 500) { opened.await() } ?: OpenResult.FAILED
-        if (r != OpenResult.OK) ws.cancel()
-        return r
-    }
-
-    private fun onAuthenticated(ctx: Context, p: Pairing, payload: JSONObject?) {
-        val name = payload?.optString("pcName", "").orEmpty().ifBlank { p.pcName }
-        AppState.onMain {
-            connected = true
-            connecting = false
-            pcName = name
-        }
-        AppState.log("PC", "Đã kết nối $name ($address)")
-        startPing()
-        ClipboardSyncManager.start(ctx.applicationContext)
-    }
-
-    /** Phát gói tìm PC tới mọi địa chỉ broadcast của điện thoại (Wi-Fi, hotspot) và các /24 trong QR. */
-    private fun discover(p: Pairing): List<Pair<Int, List<String>>> {
-        val targets = LinkedHashSet<String>()
-        targets.add("255.255.255.255")
-        try {
-            for (ni in NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()) {
-                if (!ni.isUp || ni.isLoopback) continue
-                for (ia in ni.interfaceAddresses) ia.broadcast?.hostAddress?.let { targets.add(it) }
-            }
-        } catch (_: Exception) {
-        }
-        targets.addAll(PairingCodec.guessBroadcasts(p.hosts))
-        val results = ArrayList<Pair<Int, List<String>>>()
-        var sock: DatagramSocket? = null
-        try {
-            sock = DatagramSocket()
-            sock.broadcast = true
-            sock.soTimeout = 300
-            val msg = PairingCodec.DISCOVERY_MAGIC.toByteArray()
-            for (t in targets) {
-                try {
-                    sock.send(DatagramPacket(msg, msg.size, InetAddress.getByName(t), p.port + 1))
-                } catch (_: Exception) {
-                }
-            }
-            val buf = ByteArray(4096)
-            val deadline = System.currentTimeMillis() + DISCOVERY_WAIT_MS
-            while (System.currentTimeMillis() < deadline) {
-                val pkt = DatagramPacket(buf, buf.size)
-                try {
-                    sock.receive(pkt)
-                } catch (_: SocketTimeoutException) {
-                    continue
-                }
-                val text = String(pkt.data, 0, pkt.length, Charsets.UTF_8)
-                PairingCodec.parseDiscoverReply(text, pkt.address?.hostAddress)?.let { if (it !in results) results.add(it) }
-            }
-        } catch (e: Exception) {
-            AppState.log("PC", "Không tìm được PC qua mạng: ${e.message?.take(60)}")
-        } finally {
-            sock?.close()
-        }
-        return results
-    }
-
-    private fun peekType(text: String): String = try {
-        JSONObject(text).optString("type", "")
-    } catch (_: Exception) {
-        ""
-    }
-
-    private fun payloadOf(text: String): JSONObject? = try {
-        JSONObject(text).optJSONObject("payload")
-    } catch (_: Exception) {
-        null
-    }
-
+    /** Người dùng bấm Ngắt: không tự nối lại cho tới khi bấm Kết nối. */
     fun disconnect() {
-        generation.incrementAndGet()
-        connectJob?.cancel()
-        connectJob = null
-        try {
-            socket?.close(1000, "bye")
-        } catch (_: Exception) {
+        AppState.pcAuto.set(false)
+        link.stop()
+    }
+
+    private fun hello(): JSONObject {
+        val o = JSONObject()
+            .put("proto", 2)
+            .put("platform", "android")
+            .put("deviceName", Build.MODEL)
+            .put("osVersion", Build.VERSION.RELEASE)
+            .put("androidVersion", Build.VERSION.RELEASE)
+            .put("caps", JSONArray(listOf("agent", "skills", "files", "keys", "clipboard")))
+        appCtx?.let { ctx ->
+            o.put("deviceKey", deviceKey(ctx))
+            val m = ctx.resources.displayMetrics
+            o.put("screenRatio", m.widthPixels.toDouble() / m.heightPixels.toDouble())
         }
-        socket = null
+        return o
+    }
+
+    /** Mã cố định của máy này đối với app; băm lại để không gửi ANDROID_ID ra ngoài. */
+    private fun deviceKey(ctx: Context): String {
+        val id = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+        return MessageDigest.getInstance("SHA-256").digest("glassagent:$id".toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+
+    private fun down() {
+        online = false
         pingJob?.cancel()
-        ClipboardSyncManager.stop()
         AppState.onMain {
-            connected = false
-            connecting = false
+            ClipboardSyncManager.stop()
             latencyMs = -1
+            peers = emptyList()
+        }
+        finishKeySync("Mất kết nối PC giữa chừng")
+    }
+
+    private fun startPing() {
+        pingJob?.cancel()
+        pingJob = scope.launch {
+            while (isActive) {
+                send("ping", JSONObject().put("ts", System.currentTimeMillis()))
+                delay(PING_MS)
+            }
         }
     }
 
-    private fun markDown(msg: String) {
-        pingJob?.cancel()
-        if (keyRequestPending.getAndSet(false)) {
-            keyWaitJob?.cancel()
-            AppState.onMain { keySyncBusy = false; keySyncMsg = "Mất kết nối PC giữa chừng" }
-        }
-        ClipboardSyncManager.stop()
-        AppState.onMain {
-            connected = false
-            connecting = false
-            latencyMs = -1
-        }
-        AppState.log("PC", msg)
-    }
-
-    fun send(type: String, payload: JSONObject): Boolean {
-        val s = socket ?: return false
-        if (!connected) return false
-        return s.send(frame(type, payload))
+    // ---------------- Gửi ----------------
+    /** Gửi cho PC, hoặc cho máy [to] (id trong [peers], "all") nhờ PC chuyển. */
+    fun send(type: String, payload: JSONObject, to: String = Peer.PC): Boolean {
+        if (!online) return false
+        val o = JSONObject().put("type", type).put("payload", payload)
+        if (to != Peer.PC) o.put("to", to)
+        return link.send(o.toString())
     }
 
     /** Gửi một Kĩ Năng lên PC; PC lưu thành playbook (xem backend/skill_sync.py). */
@@ -313,106 +258,195 @@ object PcBridge {
     }
 
     /** Ra lệnh PC chạy thẳng một playbook của PC (Agent PC dùng computer use/Chrome). */
-    fun runPlaybookOnPc(pb: PcPlaybook): Boolean {
-        val ok = send("remote_voice_cmd", JSONObject().put("transcript", SkillRepository.playbookRunCommand(pb.title)).put("target", "agent"))
-        AppState.log("PC", if (ok) "Đã nhờ PC chạy: ${pb.title}" else "Chưa kết nối PC")
+    fun runPlaybookOnPc(pb: PcPlaybook): Boolean = command(Peer.PC, SkillRepository.playbookRunCommand(pb.title), label = pb.title)
+
+    /**
+     * Ra lệnh cho máy khác: bằng lời ([prompt]) hoặc chạy Kĩ Năng [skillId] của máy đó.
+     * [done] nhận kết quả cuối cùng trên luồng chính.
+     */
+    fun command(to: String, prompt: String, skillId: String = "", label: String = prompt, done: ((RemoteCommand) -> Unit)? = null): Boolean {
+        val cmdId = UUID.randomUUID().toString()
+        val targets = when (to) {
+            Peer.ALL -> peers.filter { it.can("agent") }.map { it.id to it.name }
+            Peer.PC -> listOf(Peer.PC to pcName.ifBlank { "PC" })
+            else -> listOf(to to (peers.firstOrNull { it.id == to }?.name ?: "điện thoại"))
+        }
+        // Ghi vào danh sách trước khi gửi để kết quả về nhanh không bị rơi.
+        val before = commands
+        AppState.onMain { commands = (targets.map { (id, name) -> RemoteCommand(cmdId, id, name, label) } + commands).take(MAX_COMMANDS) }
+        if (done != null) onResult[cmdId] = done
+        val payload = JSONObject().put("cmdId", cmdId)
+        // PC bản cũ chỉ hiểu remote_voice_cmd; bản mới hiểu cả hai và đều trả cmd_status.
+        val ok = if (to == Peer.PC) send("remote_voice_cmd", payload.put("transcript", prompt).put("target", "agent"))
+        else send("agent_dispatch", payload.put("prompt", prompt).apply { if (skillId.isNotEmpty()) put("skillId", skillId) }, to)
+        if (!ok) {
+            onResult.remove(cmdId)
+            AppState.onMain { commands = before }
+        }
+        val names = targets.joinToString { it.second }
+        AppState.log("PC", if (ok) "Đã nhờ $names: ${label.take(80)}" else "Chưa kết nối PC")
         return ok
     }
 
+    fun clearCommands() = AppState.onMain { commands = commands.filter { !it.final && it.state != RemoteCommand.SENT } }
+
+    private fun updateCommand(cmdId: String, peerId: String, state: String, message: String) = AppState.onMain {
+        val next = RemoteCommand.update(commands, cmdId, peerId, state, message)
+        if (next == commands) return@onMain
+        commands = next
+        val c = next.firstOrNull { it.cmdId == cmdId && it.peerId == peerId } ?: return@onMain
+        AppState.log("PC", "${c.peerName}: ${c.label.take(160)}")
+        if (c.final) onResult.remove(cmdId)?.invoke(c)
+    }
+
+    fun askSkills(peerId: String) {
+        send("skill_list_request", JSONObject(), peerId)
+    }
+
+    // ---------------- API key ----------------
     /**
-     * Điện thoại bấm đồng bộ: lấy API key của PC, chỉ thêm key chưa có,
+     * Điện thoại bấm đồng bộ: lấy API key của máy [from], chỉ thêm key chưa có,
      * key trùng bỏ qua, key đã có (và key đang dùng) giữ nguyên.
      */
-    fun requestKeysFromPc(): Boolean {
-        if (!connected) {
-            AppState.onMain { keySyncMsg = "Chưa kết nối PC" }
+    fun requestKeys(from: String = Peer.PC): Boolean {
+        val problem = when {
+            !online -> "Chưa kết nối PC"
+            endpoint?.secure != true -> "Kết nối với PC chưa mã hóa nên không gửi API key. Hãy cập nhật GlassAgent trên PC rồi kết nối lại."
+            else -> null
+        }
+        if (problem != null) {
+            AppState.onMain { keySyncMsg = problem }
             return false
         }
-        keyRequestPending.set(true)
-        val ok = send("key_sync_request", JSONObject().put("from", "android"))
-        if (!ok) {
-            keyRequestPending.set(false)
-            AppState.onMain { keySyncMsg = "Không gửi được yêu cầu tới PC" }
-            return false
-        }
+        val name = peers.firstOrNull { it.id == from }?.name ?: "PC"
         AppState.onMain {
             keySyncBusy = true
-            keySyncMsg = "Đang lấy API key từ PC..."
+            keySyncMsg = "Đang lấy API key từ $name..."
+        }
+        keyAsked.set(from)
+        if (!send("key_sync_request", JSONObject().put("from", "android"), from)) {
+            finishKeySync("Không gửi được yêu cầu tới $name")
+            return false
         }
         keyWaitJob?.cancel()
         keyWaitJob = scope.launch {
             delay(KEY_SYNC_TIMEOUT_MS)
-            if (keyRequestPending.getAndSet(false)) {
-                AppState.onMain {
-                    keySyncBusy = false
-                    keySyncMsg = "PC không trả lời. Hãy cập nhật GlassAgent trên PC lên bản mới nhất."
-                }
-            }
+            finishKeySync("$name không trả lời. Hãy cập nhật GlassAgent trên máy đó lên bản mới nhất.", self = true)
         }
         return true
     }
 
-    private fun onKeysFromPc(p: JSONObject) {
-        // Chỉ nhận khi chính điện thoại vừa hỏi; gói tự gửi đến bị bỏ qua.
-        if (!keyRequestPending.getAndSet(false)) return
-        keyWaitJob?.cancel()
+    /** Kết thúc lần hỏi key đang chờ (nếu còn) và hiện [msg]. [self]: gọi từ chính bộ hẹn giờ. */
+    private fun finishKeySync(msg: String, self: Boolean = false): Boolean {
+        keyAsked.getAndSet(null) ?: return false
+        if (!self) keyWaitJob?.cancel()
+        AppState.onMain {
+            keySyncBusy = false
+            keySyncMsg = msg
+            AppState.keysTick++
+        }
+        return true
+    }
+
+    private fun onKeys(p: JSONObject, from: String, name: String) {
+        // Chỉ nhận khi chính điện thoại vừa hỏi đúng máy này; gói tự gửi đến bị bỏ qua.
+        if (keyAsked.get() != from || endpoint?.secure != true) return
         val text = if (p.optBoolean("refused", false)) {
-            p.optString("message", "").ifBlank { "PC từ chối đồng bộ key" }
+            p.optString("message", "").ifBlank { "$name từ chối đồng bộ key" }
         } else {
-            val providers = com.glassagent.android.ai.ProviderRouter.providers
-            val plan = KeySync.plan(p.optJSONArray("keys"), providers) { AppState.keys.keys(it) }
+            val plan = KeySync.plan(p.optJSONArray("keys"), ProviderRouter.providers) { AppState.keys.keys(it) }
             var added = 0
             for ((prov, key) in plan.toAdd) if (AppState.keys.addIfMissing(prov, key)) added++
             KeySync.summary(added, plan.skipped + (plan.toAdd.size - added), plan.unsupported)
         }
-        AppState.log("PC", "Lấy key từ PC: $text")
-        AppState.onMain {
-            keySyncBusy = false
-            keySyncMsg = text
-            AppState.keysTick++
-        }
+        if (finishKeySync(text)) AppState.log("PC", "Lấy key từ $name: $text")
     }
 
-    /** PC bấm đồng bộ: gửi key của điện thoại lên, PC tự thêm key chưa có. */
-    private fun answerKeyRequest() {
-        if (!AppState.syncKeys.value) {
-            send("key_sync", JSONObject().put("source", "android").put("refused", true)
-                .put("message", "Điện thoại đang tắt đồng bộ \"API Key và Model\" (tab Kết nối PC > Tùy chọn đồng bộ LAN)."))
-            AppState.log("PC", "PC muốn lấy key nhưng đang tắt đồng bộ API Key")
+    /** Máy khác bấm đồng bộ: gửi key của điện thoại này, máy đó tự thêm key chưa có. */
+    private fun answerKeyRequest(from: String, name: String) {
+        val out = JSONObject().put("source", "android")
+        val refuse = when {
+            endpoint?.secure != true -> "Kết nối chưa mã hóa nên điện thoại không gửi API key. Hãy cập nhật GlassAgent trên PC rồi kết nối lại."
+            !AppState.syncKeys.value -> "Điện thoại đang tắt đồng bộ \"API Key và Model\" (tab Kết nối PC > Tùy chọn đồng bộ LAN)."
+            else -> null
+        }
+        if (refuse != null) {
+            send("key_sync", out.put("refused", true).put("message", refuse), from)
+            AppState.log("PC", "$name muốn lấy key nhưng bị từ chối: $refuse")
             return
         }
-        val keys = KeySync.exportKeys(com.glassagent.android.ai.ProviderRouter.providers) { AppState.keys.keys(it) }
-        send("key_sync", JSONObject().put("source", "android").put("keys", keys))
-        AppState.log("PC", "PC đã lấy ${keys.length()} API key từ điện thoại")
+        val keys = KeySync.exportKeys(ProviderRouter.providers) { AppState.keys.keys(it) }
+        send("key_sync", out.put("keys", keys), from)
+        AppState.log("PC", "$name đã lấy ${keys.length()} API key từ điện thoại")
     }
 
-    private fun startPing() {
-        pingJob?.cancel()
-        pingJob = scope.launch {
-            while (isActive) {
-                send("ping", JSONObject().put("ts", System.currentTimeMillis()))
-                delay(4000)
-            }
+    // ---------------- Nhận lệnh ----------------
+    private fun sendStatus(e: StatusOutbox.Entry) {
+        val now = System.currentTimeMillis()
+        if (send("cmd_status", e.payload, e.to)) outbox.sent(e, now)
+    }
+
+    private fun onDispatch(p: JSONObject, from: String, name: String) {
+        val cmdId = p.optString("cmdId", "")
+        val ended = AtomicBoolean(false)
+        val report: ((String, String) -> Unit)? = if (cmdId.isEmpty()) null else { state, message ->
+            // Bấm Dừng đúng lúc đang chờ duyệt: trạng thái đến muộn không được đè lên kết quả cuối.
+            val last = state in RemoteCommand.FINAL
+            if (if (last) ended.compareAndSet(false, true) else !ended.get()) sendStatus(outbox.put(from, cmdId, state, message))
         }
+        if (!AppState.lanControl.value || !AppState.acceptAgent.value) {
+            AppState.log("PC", "Bỏ qua lệnh Agent từ $name vì đang tắt Nhận lệnh Agent")
+            report?.invoke("rejected", "Điện thoại đang tắt Nhận lệnh Agent (tab Kết nối PC).")
+            return
+        }
+        val loop = p.optJSONObject("loopConfig")
+        if (loop != null) {
+            AppState.loopInfinite.set(loop.optBoolean("infinite", AppState.loopInfinite.value))
+            val d = loop.optInt("durationSec", AppState.durationSec.value)
+            if (d > 0) AppState.durationSec.set(d)
+        }
+        val stop = p.optJSONObject("smartStop")
+        if (stop != null) {
+            AppState.lowBattery.set(stop.optBoolean("lowBattery", AppState.lowBattery.value))
+            AppState.wifiLost.set(stop.optBoolean("wifiLost", AppState.wifiLost.value))
+            AppState.captcha.set(stop.optBoolean("captchaDetect", AppState.captcha.value))
+            val lim = stop.optInt("targetLimit", 0)
+            if (lim > 0) AppState.targetLimit.set(lim)
+        }
+        val ctx = appCtx ?: return
+        AppState.log("PC", "Nhận lệnh Agent từ $name")
+        // Bên gửi kèm cấu hình lặp hoặc số lượt thì theo bên gửi; không thì theo số lượt của Kĩ Năng.
+        val limit = stop?.optInt("targetLimit", 0) ?: 0
+        val rounds = if (loop != null) Rounds.LOOP else if (limit > 0) limit else null
+        AgentRuntime.startFromPc(ctx, p.optString("prompt", ""), p.optString("skillId", "").ifEmpty { null }, rounds, report)
     }
 
     private fun handle(text: String) {
         try {
             val o = JSONObject(text)
-            val type = o.optString("type", "")
             val p = o.optJSONObject("payload") ?: JSONObject()
-            when (type) {
+            // PC tự điền from/fromName; không có nghĩa là gói của chính PC.
+            val from = o.optString("from", "").ifEmpty { Peer.PC }
+            val name = o.optString("fromName", "").ifBlank { "PC" }
+            when (o.optString("type", "")) {
                 "pong" -> {
                     val ts = p.optLong("ts", 0L)
+                    outbox.onPong(ts)
                     if (ts > 0) AppState.onMain { latencyMs = (System.currentTimeMillis() - ts).toInt().coerceAtLeast(1) }
                 }
                 "ping" -> send("pong", JSONObject().put("ts", p.optLong("ts", System.currentTimeMillis())))
+                "peer_list" -> {
+                    val list = Peer.parse(p)
+                    AppState.onMain { if (online) peers = list }
+                }
+                "cmd_status" -> updateCommand(p.optString("cmdId", ""), from, p.optString("state", ""), p.optString("message", ""))
+                "route_error" -> onRouteError(p)
                 "clipboard_sync" -> {
                     if (AppState.syncClipboard.value && p.optString("source", "pc") == "pc") {
                         val t = p.optString("text", "")
                         ClipboardSyncManager.lastFromPc = t
                         AppState.onMain { AppState.pcClipboard = t }
-                        AppState.log("PC", "Nhận clipboard từ PC (${t.length} ký tự)")
+                        AppState.log("PC", "Nhận clipboard từ $name (${t.length} ký tự)")
                     }
                 }
                 "skill_sync" -> {
@@ -426,6 +460,17 @@ object PcBridge {
                         AppState.log("Kĩ Năng", "Nhận Kĩ Năng từ PC: ${s.name}")
                     }
                 }
+                "skill_list_request" -> {
+                    val a = JSONArray()
+                    AppState.skills.toList().filter { it.enabled }.forEach { s ->
+                        a.put(JSONObject().put("id", s.id).put("name", s.name).put("trigger", s.trigger))
+                    }
+                    send("skill_list", JSONObject().put("skills", a), from)
+                }
+                "skill_list" -> {
+                    val list = RemoteSkill.parse(p)
+                    AppState.onMain { remoteSkills = remoteSkills + (from to list) }
+                }
                 "playbook_list" -> {
                     val list = SkillRepository.parsePlaybookList(p)
                     AppState.onMain {
@@ -434,40 +479,27 @@ object PcBridge {
                     }
                     AppState.log("PC", "Nhận ${list.size} quy trình PC")
                 }
-                "agent_dispatch" -> {
-                    if (!AppState.lanControl.value || !AppState.acceptAgent.value) {
-                        AppState.log("PC", "Bỏ qua lệnh Agent từ PC vì đang tắt Nhận lệnh Agent")
-                        return
-                    }
-                    val loop = p.optJSONObject("loopConfig")
-                    if (loop != null) {
-                        AppState.loopInfinite.set(loop.optBoolean("infinite", AppState.loopInfinite.value))
-                        val d = loop.optInt("durationSec", AppState.durationSec.value)
-                        if (d > 0) AppState.durationSec.set(d)
-                    }
-                    val stop = p.optJSONObject("smartStop")
-                    if (stop != null) {
-                        AppState.lowBattery.set(stop.optBoolean("lowBattery", AppState.lowBattery.value))
-                        AppState.wifiLost.set(stop.optBoolean("wifiLost", AppState.wifiLost.value))
-                        AppState.captcha.set(stop.optBoolean("captchaDetect", AppState.captcha.value))
-                        val lim = stop.optInt("targetLimit", 0)
-                        if (lim > 0) AppState.targetLimit.set(lim)
-                    }
-                    val ctx = appCtx ?: return
-                    AppState.log("PC", "Nhận lệnh Agent từ PC")
-                    // PC gửi kèm cấu hình lặp hoặc số lượt thì theo PC; không thì theo số lượt của Kĩ Năng.
-                    val limit = stop?.optInt("targetLimit", 0) ?: 0
-                    val rounds = if (loop != null) Rounds.LOOP else if (limit > 0) limit else null
-                    AgentRuntime.startFromPc(ctx, p.optString("prompt", ""), p.optString("skillId", "").ifEmpty { null }, rounds)
-                }
-                "key_sync_request" -> answerKeyRequest()
-                "key_sync" -> onKeysFromPc(p)
-                "file_push" -> appCtx?.let { PcFiles.onPush(it, p) }
+                "agent_dispatch" -> onDispatch(p, from, name)
+                "key_sync_request" -> answerKeyRequest(from, name)
+                "key_sync" -> onKeys(p, from, name)
+                "file_push" -> appCtx?.let { PcFiles.onPush(it, p, name) }
                 "file_cancel" -> PcFiles.onCancel(p)
+                "file_status" -> PcFiles.onRelayStatus(p)
                 else -> {}
             }
         } catch (e: Exception) {
             AppState.log("PC", "Gói tin lỗi: ${e.message?.take(60)}")
+        }
+    }
+
+    /** PC không chuyển được gói vừa gửi. */
+    private fun onRouteError(p: JSONObject) {
+        val to = p.optString("to", "")
+        val msg = p.optString("message", "").ifBlank { "Không gửi được tới máy nhận." }
+        when (p.optString("type", "")) {
+            "agent_dispatch" -> updateCommand(p.optString("cmdId", ""), to, "error", msg)
+            "key_sync_request" -> if (keyAsked.get() == to) finishKeySync(msg)
+            else -> AppState.log("PC", msg)
         }
     }
 }

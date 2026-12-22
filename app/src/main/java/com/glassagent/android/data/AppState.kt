@@ -140,6 +140,7 @@ object AppState {
     lateinit var syncClipboard: BoolPref
     lateinit var micCam: BoolPref
     lateinit var lastPairing: StrPref
+    lateinit var pcAuto: BoolPref // tự nối lại PC; tắt khi người dùng bấm Ngắt
 
     // ----- Quyền -----
     lateinit var naturalTap: BoolPref
@@ -255,6 +256,7 @@ object AppState {
         syncClipboard = BoolPref(sp, "syncClipboard", true)
         micCam = BoolPref(sp, "micCam", false)
         lastPairing = StrPref(sp, "lastPairing", "")
+        pcAuto = BoolPref(sp, "pcAuto", true)
 
         naturalTap = BoolPref(sp, "naturalTap", true)
         askBeforePost = BoolPref(sp, "askBeforePost", true)
