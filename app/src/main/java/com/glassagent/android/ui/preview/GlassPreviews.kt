@@ -76,6 +76,7 @@ object PreviewData {
             PcFiles.items.addAll(
                 listOf(
                     FileItem("preview-1", true, "Kỳ nghỉ Đà Lạt.mp4", "video/mp4", 84_000_000, 51_000_000, FileState.RUNNING),
+                    FileItem("preview-4", true, "Bãi biển.jpg", "image/jpeg", 3_100_000),
                     FileItem("preview-2", false, "Bữa tiệc.jpg", "image/jpeg", 4_200_000, 4_200_000, FileState.DONE),
                     FileItem("preview-3", true, "IMG_2041.heic", "image/heic", 2_900_000, 0, FileState.ERROR, "Mất kết nối với PC"),
                 ),
