@@ -23,6 +23,7 @@ import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.assist.AssistActivity
 import com.glassagent.android.assist.Assistant
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.DailySkills
 import com.glassagent.android.ui.Pickers
 
 /** Máy đang đặt GlassAgent làm trợ lý mặc định (giữ phím nguồn hoặc vuốt góc màn hình). */
@@ -65,6 +66,10 @@ fun AssistTab() {
             GBtn("Thử ngay", { AppState.settingsOpen = false; Assistant.open(ctx) }, Modifier.weight(1f), warm = true, size = 10.5f, v = 7.dp)
             GBtn("Thêm biểu tượng", { pinShortcut(ctx) }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
         }
+    }
+    SCard("Nói được gì") {
+        GText("Có sẵn ${DailySkills.all.size} quy trình hằng ngày, ví dụ \"Đặt báo thức 6 giờ sáng\", \"Bật đèn pin\", \"Chỉ đường đến chợ Bến Thành\". Nói thiếu thông tin thì trợ lý sẽ hỏi lại.", size = 10.5f, alpha = 0.8f)
+        GBtn("Xem cả ${DailySkills.all.size} quy trình", { AppState.settingsTab = 1; AppState.skillsSub = DAILY_SUB }, Modifier.fillMaxWidth(), size = 10.5f, v = 7.dp)
     }
     SCard("Phím tắt gọi trợ lý") {
         ToggleRow("Giữ phím tăng âm lượng khoảng 1 giây", AppState.assistVolume.value) { AppState.assistVolume.set(it) }

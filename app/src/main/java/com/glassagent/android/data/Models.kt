@@ -114,6 +114,14 @@ data class Skill(
     val appPackage: String = "",
     /** Số lượt mỗi lần chạy; 0 = lặp theo mục "Thời lượng chạy" (xem agent/Rounds). */
     val rounds: Int = 1,
+    /** Các bước viết bằng lời cho Agent. Khác rỗng thì luôn chạy bằng AI, không dùng [steps]. Xem agent/SkillGuide. */
+    val guide: List<String> = emptyList(),
+    /** Màn hình mở sẵn, thử lần lượt, cách nhau dấu "|": app:Tên, act:hành động hệ thống, https://...{q}, quick, notif. */
+    val open: String = "",
+    /** Câu hỏi khi thiếu thông tin bắt buộc; rỗng = không cần hỏi. */
+    val ask: String = "",
+    /** Ví dụ về thông tin cần nói. */
+    val example: String = "",
 )
 
 data class ScheduleItem(

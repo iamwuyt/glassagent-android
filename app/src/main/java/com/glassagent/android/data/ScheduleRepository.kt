@@ -112,7 +112,7 @@ class ScheduleReceiver : BroadcastReceiver() {
         if (!item.enabled) return
         AppState.log("Lịch", "Đến giờ chạy: ${item.sourceName}")
         val skill = if (item.sourceId == "current") AppState.currentScript
-        else AppState.skills.firstOrNull { it.id == item.sourceId }
+        else AppState.findSkill(item.sourceId)
         if (skill == null) {
             AppState.log("Lịch", "Không tìm thấy kịch bản để chạy")
         } else {

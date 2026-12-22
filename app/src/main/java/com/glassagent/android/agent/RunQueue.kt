@@ -42,11 +42,11 @@ class RunQueue<T>(private val maxSize: Int = 20, private val sameJob: (T, T) -> 
 /** Đọc lệnh JSON của Agent; câu trả lời hỏng thì hỏi lại thay vì bỏ cả việc. */
 object ActionReader {
     const val MAX_ASKS = 3
-    private val KNOWN = setOf("tap", "swipe", "input", "back", "home", "open_app", "wait", "done", "ask")
+    private val KNOWN = setOf("tap", "swipe", "input", "back", "home", "open_app", "notifications", "quick_settings", "wait", "done", "ask")
 
     private const val REMINDER =
         "\n\n[LƯU Ý] Câu trả lời trước của bạn bị cắt giữa chừng hoặc sai định dạng nên không dùng được. " +
-            "Hãy trả về đúng MỘT đối tượng JSON hoàn chỉnh, action chỉ được là: tap, swipe, input, back, home, open_app, wait, done, ask."
+            "Hãy trả về đúng MỘT đối tượng JSON hoàn chỉnh, action chỉ được là: tap, swipe, input, back, home, open_app, notifications, quick_settings, wait, done, ask."
 
     /** [ask] nhận phần nhắc thêm (rỗng ở lần đầu) và trả về câu trả lời thô của AI. Null nếu hỏi 3 lần vẫn sai. */
     suspend fun read(ask: suspend (reminder: String) -> String): AgentAction? {

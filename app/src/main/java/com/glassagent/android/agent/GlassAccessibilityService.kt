@@ -253,6 +253,10 @@ class GlassAccessibilityService : AccessibilityService() {
 
     fun home(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)
 
+    fun openNotifications(): Boolean = performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+
+    fun openQuickSettings(): Boolean = performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+
     suspend fun screenshot(): Bitmap? {
         if (Build.VERSION.SDK_INT < 30) return null
         return suspendCancellableCoroutine { cont ->

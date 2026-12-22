@@ -36,6 +36,7 @@ import com.glassagent.android.agent.SkillAi
 import com.glassagent.android.bridge.ClipboardSyncManager
 import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.DailySkills
 import com.glassagent.android.data.ScheduleItem
 import com.glassagent.android.data.ScheduleRepository
 import com.glassagent.android.data.Skill
@@ -56,7 +57,7 @@ fun SkillsTab() {
         Modifier.fillMaxWidth().background(p.cardFill, cs).border(1.dp, p.cardBorder, cs).padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        listOf("Điều khiển", "Thư viện", "Lịch và An toàn").forEachIndexed { i, t ->
+        listOf("Điều khiển", "Thư viện", "Lịch, An toàn", "Có sẵn").forEachIndexed { i, t ->
             val sel = AppState.skillsSub == i
             if (sel) GBtn(t, { AppState.skillsSub = i }, Modifier.weight(1f), warm = true, size = 10.5f, h = 6.dp, v = 6.dp)
             else Box(Modifier.weight(1f).tap { AppState.skillsSub = i }.padding(horizontal = 6.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
@@ -67,6 +68,7 @@ fun SkillsTab() {
     when (AppState.skillsSub) {
         0 -> ControlSub()
         1 -> LibrarySub()
+        DAILY_SUB -> DailySkillsSub()
         else -> ScheduleSub()
     }
 }
@@ -335,7 +337,9 @@ private fun ScheduleSub() {
         }
         if (AppState.schedules.isEmpty()) GText("Chưa có lịch nào", size = 10.5f, alpha = 0.6f)
         Divider()
-        val skillOpts = listOf("current" to "Kịch bản vừa ghi") + AppState.skills.toList().map { it.id to it.name }
+        val skillOpts = listOf("current" to "Kịch bản vừa ghi") + AppState.skills.toList().map { it.id to it.name } +
+            // Quy trình cần hỏi thêm thông tin thì không hẹn giờ được.
+            DailySkills.all.filter { it.ask.isEmpty() }.map { it.id to "Có sẵn: ${it.name}" }
         SelectBox(src, skillOpts, { src = it }, Modifier.fillMaxWidth())
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlassField(time, { time = it }, "HH:MM", Modifier.weight(0.8f), mono = true)
@@ -347,7 +351,7 @@ private fun ScheduleSub() {
             val t = parseTime(time)
             if (t == null) err = "Giờ chưa đúng, nhập dạng 09:30" else {
                 err = ""
-                val name = if (src == "current") "Kịch bản vừa ghi" else AppState.skills.firstOrNull { it.id == src }?.name ?: "Kĩ Năng"
+                val name = if (src == "current") "Kịch bản vừa ghi" else AppState.findSkill(src)?.name ?: "Kĩ Năng"
                 val item = ScheduleItem("sc" + System.currentTimeMillis(), src, name, t.first, t.second, freq, true, rounds)
                 AppState.schedules.add(item)
                 AppState.saveSchedules()

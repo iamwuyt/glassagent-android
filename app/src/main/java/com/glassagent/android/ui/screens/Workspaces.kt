@@ -473,7 +473,7 @@ fun AgentWorkspace() {
                 GBtn("Kịch bản mẫu", {
                     AppState.plusMenuOpen = false
                     AppState.settingsTab = 1
-                    AppState.skillsSub = 1
+                    AppState.skillsSub = com.glassagent.android.ui.components.DAILY_SUB
                     AppState.settingsOpen = true
                 }, Modifier.weight(1f), size = 11f, v = 8.dp)
             }
