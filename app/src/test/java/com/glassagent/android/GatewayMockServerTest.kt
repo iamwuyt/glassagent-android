@@ -9,6 +9,16 @@ import com.glassagent.android.ai.KeyRouter
 import com.glassagent.android.ai.LiveModels
 import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.MemoryKeySource
+import com.glassagent.android.ai.RateWait
+import com.glassagent.android.ai.RateWaitHook
+import com.glassagent.android.ai.SubAgentSlot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -63,6 +73,7 @@ class GatewayMockServerTest {
         LlmGateway.clock = { clockNow }
         LlmGateway.sleeper = { sleeps.add(it); clockNow += it }
         LiveModels.clearCache()
+        LlmGateway.limiter.clear()
     }
 
     @After fun tearDown() {
@@ -72,6 +83,7 @@ class GatewayMockServerTest {
         LlmGateway.clock = { System.currentTimeMillis() }
         LlmGateway.sleeper = { Thread.sleep(it) }
         LiveModels.clearCache()
+        LlmGateway.limiter.clear()
     }
 
     private fun ask(model: String, src: MemoryKeySource) =
@@ -208,5 +220,60 @@ class GatewayMockServerTest {
         val src = MemoryKeySource(mapOf("groq" to listOf("gsk_1")))
         assertEquals("sau khi thử lại", ask("openai/gpt-oss-120b", src).text)
         assertEquals(2, n)
+    }
+
+    private fun limited(rpm: Int, subRpm: Int, autoRotate: Boolean = true) = MemoryKeySource(
+        mapOf("groq" to listOf("gsk_COORD", "gsk_SUB")), roleMode = true, coordinatorRef = KeyRef("groq", "gsk_COORD").ref,
+        autoRotate = autoRotate, coordinatorRpm = rpm, subAgents = listOf(SubAgentSlot(rpm = subRpm)),
+    )
+
+    @Test fun fullKeyHandsOverThenWaitsInsteadOfFailing() {
+        route = { _, _ -> ok("ok") }
+        val src = limited(rpm = 2, subRpm = 1)
+        repeat(3) { ask("openai/gpt-oss-120b", src) }
+        assertEquals(listOf("gsk_COORD", "gsk_COORD", "gsk_SUB"), seen.map { it.first })
+        assertTrue(sleeps.isEmpty())
+        // Cả hai key đã đủ số lần: chờ đúng 1 phút rồi gọi lại key Điều phối, không báo lỗi.
+        val t0 = clockNow
+        ask("openai/gpt-oss-120b", src)
+        assertEquals("gsk_COORD", seen.last().first)
+        assertTrue(clockNow - t0 in 60_000L..62_000L)
+    }
+
+    @Test fun waitsOnSameKeyWhenRotationIsOff() {
+        route = { _, _ -> ok("ok") }
+        val src = limited(rpm = 1, subRpm = 0, autoRotate = false)
+        repeat(2) { ask("openai/gpt-oss-120b", src) }
+        assertEquals(listOf("gsk_COORD", "gsk_COORD"), seen.map { it.first })
+        assertTrue(sleeps.sum() >= 60_000L)
+    }
+
+    @Test fun resendAfterServerErrorCountsAsARequest() {
+        var n = 0
+        route = { _, _ -> n++; if (n == 1) MockResponse().setResponseCode(503).setBody("{}") else ok("ok") }
+        val src = limited(rpm = 2, subRpm = 0, autoRotate = false)
+        ask("openai/gpt-oss-120b", src)
+        assertTrue(sleeps.isEmpty())
+        ask("openai/gpt-oss-120b", src)
+        assertTrue(sleeps.sum() >= 60_000L)
+    }
+
+    @Test fun waitingIsReportedAndStopsWhenCancelled() {
+        route = { _, _ -> ok("ok") }
+        val src = limited(rpm = 1, subRpm = 0, autoRotate = false)
+        ask("openai/gpt-oss-120b", src)
+        val events = ArrayList<RateWait?>()
+        val scope = CoroutineScope(Dispatchers.Default + RateWaitHook { events.add(it) })
+        lateinit var job: Job
+        LlmGateway.sleeper = { clockNow += it; job.cancel() }
+        job = scope.launch(start = CoroutineStart.LAZY) {
+            LlmGateway.complete("openai/gpt-oss-120b", listOf(ChatTurn("user", "x")), null, source = src)
+        }
+        runBlocking { withTimeout(10_000) { job.join() } }
+        assertTrue(job.isCancelled)
+        assertEquals(1, seen.size)
+        assertEquals(2, events.size)
+        assertEquals(1, events[0]!!.rpm)
+        assertEquals(null, events[1])
     }
 }

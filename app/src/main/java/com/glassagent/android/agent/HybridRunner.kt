@@ -5,6 +5,7 @@ import android.content.Intent
 import android.provider.Settings
 import com.glassagent.android.ai.ChatTurn
 import com.glassagent.android.ai.LlmGateway
+import com.glassagent.android.ai.RateWaitHook
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.MemoryItem
 import com.glassagent.android.data.Msg
@@ -82,6 +83,10 @@ object AgentRuntime {
 
     @Volatile
     private var deadline: Long = Long.MAX_VALUE
+
+    /** Đang chờ giới hạn số lần gọi mỗi phút: đồng hồ thời lượng chạy ngừng đếm. */
+    @Volatile
+    private var rateWaiting = false
 
     @Volatile
     private var roundsDone: Int = 0
@@ -217,6 +222,7 @@ object AgentRuntime {
         lostA11y = false
         recoveries = 0
         noEffect = 0
+        rateWaiting = false
         RunLog.start(req.label)
         acquireWake(ctx, req)
         deadline = if (req.infinite) Long.MAX_VALUE else System.currentTimeMillis() + req.durationSec * 1000L
@@ -230,7 +236,7 @@ object AgentRuntime {
                 delay(1000)
                 val s = ui.value
                 if (!s.running) continue
-                if (s.paused) {
+                if (s.paused || rateWaiting) {
                     if (deadline != Long.MAX_VALUE) deadline += 1000
                 } else if (!s.infinite) {
                     val rem = ((deadline - System.currentTimeMillis()) / 1000).toInt().coerceAtLeast(0)
@@ -238,7 +244,16 @@ object AgentRuntime {
                 }
             }
         }
-        job = scope.launch {
+        val rateHook = RateWaitHook { w ->
+            if (myId == runCounter) {
+                rateWaiting = w != null
+                if (w != null) {
+                    renewWake(req)
+                    setStep("Chờ giới hạn gọi API", "Đủ ${w.rpm} lần/phút, chạy tiếp sau khoảng ${(w.waitMs + 999) / 1000} giây")
+                }
+            }
+        }
+        job = scope.launch(rateHook) {
             try {
                 execute(ctx, req, sessionId)
                 if (myId == runCounter) finish(sessionId, "Hoàn tất ${roundsDone} lượt", true, req.skill)

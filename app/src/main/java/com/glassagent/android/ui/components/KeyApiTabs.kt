@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,11 +27,14 @@ import com.glassagent.android.ai.KeyHealthPolicy
 import com.glassagent.android.ai.KeyHints
 import com.glassagent.android.ai.KeyRef
 import com.glassagent.android.ai.KeyRouter
+import com.glassagent.android.ai.KeySlots
 import com.glassagent.android.ai.KeyTestResult
 import com.glassagent.android.ai.KeyTester
 import com.glassagent.android.ai.LiveModels
+import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.ModelCatalog
 import com.glassagent.android.ai.ProviderRouter
+import com.glassagent.android.ai.SubAgentSlot
 import com.glassagent.android.data.AppKeySource
 import com.glassagent.android.data.AppState
 import com.glassagent.android.ui.theme.LocalGlass
@@ -55,6 +59,7 @@ private fun healthColor(h: KeyHealth): Color {
 
 /** Kiểm tra 1 key và ghi trạng thái, model chạy được (giống PC). */
 private fun runTest(k: KeyRef, model: String?): KeyTestResult {
+    LlmGateway.limiter.record(k.id) // lượt kiểm tra cũng tính vào giới hạn mỗi phút
     val r = KeyTester.test(k.provider, k.key, model)
     val src = AppKeySource.instance
     if (src != null) {
@@ -266,6 +271,20 @@ private fun ModelSub() {
     }
 }
 
+/** Dòng nhập số lần gọi mỗi phút; để trống = không giới hạn. */
+@Composable
+private fun RpmRow(label: String, value: Int, onSave: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        GText(label, modifier = Modifier.weight(1f), size = 11f, weight = FontWeight.Medium, maxLines = 1)
+        GlassField(
+            if (value > 0) value.toString() else "",
+            { t -> onSave((t.filter { it.isDigit() }.take(5).toIntOrNull() ?: 0).coerceAtMost(KeySlots.MAX_RPM)) },
+            "Không", Modifier.width(72.dp), number = true,
+        )
+        GText("lần/phút", size = 10f, alpha = 0.7f, maxLines = 1)
+    }
+}
+
 @Composable
 private fun KeyModeSub() {
     AppState.keysTick
@@ -315,20 +334,51 @@ private fun KeyModeSub() {
                 }
             }
         }
+        if (coord != null) RpmRow("Số lần gọi mỗi phút", AppState.coordinatorRpm.value) { AppState.coordinatorRpm.set(it) }
+        GText(
+            "Để trống là không giới hạn. Khi 1 key đủ số lần, app chuyển sang key còn lượt nếu bật Tự xoay key; hết key rảnh thì chờ rồi chạy tiếp. " +
+                "Gemini tính hạn mức theo dự án, Groq theo tổ chức: các key chung dự án hoặc tổ chức phải chia nhau 1 hạn mức.",
+            size = 10f, alpha = 0.7f,
+        )
     }
 
-    val subs = all.filter { it.ref != coordRef }
-    SCard("Key Sub-Agent (" + subs.size + ")") {
-        if (subs.isEmpty()) GText("Chưa có key Sub-Agent. Thêm key thứ 2 để có key dự phòng.", size = 10.5f, alpha = 0.6f)
-        subs.forEachIndexed { i, k ->
-            val h = healthOf(k)
-            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                GText((i + 1).toString() + ". " + ProviderRouter.providerLabel(k.provider) + " · " + k.masked,
-                    modifier = Modifier.weight(1f), size = 10.5f, mono = true, maxLines = 1)
-                Badge(KeyHealthPolicy.label(h), healthColor(h))
+    val src = AppKeySource.instance ?: return
+    val slots = KeySlots.decode(AppState.subAgents.value)
+    val assigned = KeySlots.assign(src)
+    fun save(i: Int, s: SubAgentSlot) = AppState.subAgents.set(KeySlots.encode(slots.mapIndexed { j, o -> if (j == i) s else o }))
+
+    SCard("Sub-Agent (" + assigned.filled.size + "/" + KeySlots.COUNT + ")") {
+        GText(
+            "Mỗi ô chọn key, model và số lần gọi mỗi phút riêng. Ô Tự động lấy key còn trống theo thứ tự.",
+            size = 10f, alpha = 0.7f,
+        )
+        slots.forEachIndexed { i, s ->
+            val f = assigned.filled.firstOrNull { it.index == i }
+            val own = f != null && f.key.ref == s.key
+            if (i > 0) Divider()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GText("Sub-Agent " + (i + 1) + (if (f == null) ": chưa có key" else ""), modifier = Modifier.weight(1f), size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
+                if (f != null) healthOf(f.key).let { h -> Badge(KeyHealthPolicy.label(h), healthColor(h)) }
             }
+            if (f != null && !own) {
+                GText("Đang lấy: " + ProviderRouter.providerLabel(f.key.provider) + " · " + f.key.masked, size = 10f, mono = true, alpha = 0.75f, maxLines = 1)
+            }
+            // Không cho chọn key Điều phối hoặc key đã nằm ở ô khác.
+            val taken = assigned.filled.filter { it.index != i && it.key.ref == slots[it.index].key }.map { it.key.ref }.toSet()
+            val keyOpts = listOf("" to "Tự động (key còn trống)") +
+                all.filter { it.ref != coordRef && it.ref !in taken }.map { it.ref to (ProviderRouter.providerLabel(it.provider) + " · " + it.masked) }
+            SelectBox(if (own) s.key else "", keyOpts, { save(i, s.copy(key = it, model = "")) }, Modifier.fillMaxWidth())
+            if (own) {
+                val models = (listOf(s.model) + ModelCatalog.available(f!!.key.provider).map { it.id }).filter { it.isNotBlank() }.distinct()
+                SelectBox(s.model, listOf("" to "Model tự động") + models.map { it to it }, { save(i, s.copy(model = it)) }, Modifier.fillMaxWidth())
+            }
+            RpmRow("Số lần gọi mỗi phút", s.rpm) { save(i, s.copy(rpm = it)) }
         }
-        val order = KeyRouter.plan(AppState.roleChat.value, AppKeySource.instance ?: return@SCard)
+        if (assigned.reserves.isNotEmpty()) {
+            Divider()
+            RpmRow("Key dự phòng (" + assigned.reserves.size + "), mỗi key", AppState.reserveRpm.value) { AppState.reserveRpm.set(it) }
+        }
+        val order = KeyRouter.plan(AppState.roleChat.value, src)
         if (order.isNotEmpty()) {
             Divider()
             GText("Thứ tự gọi hiện tại (Chat):", size = 10f, weight = FontWeight.SemiBold, maxLines = 1)

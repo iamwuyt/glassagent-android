@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -230,6 +232,7 @@ fun GlassField(
     password: Boolean = false,
     singleLine: Boolean = true,
     mono: Boolean = false,
+    number: Boolean = false,
 ) {
     val p = LocalGlass.current
     val shape = RoundedCornerShape(11.dp)
@@ -242,6 +245,7 @@ fun GlassField(
             value = value,
             onValueChange = onChange,
             singleLine = singleLine,
+            keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
             textStyle = TextStyle(
                 color = p.text, fontSize = 11.sp,
                 fontFamily = if (mono) FontFamily.Monospace else BeVietnam,

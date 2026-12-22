@@ -3,7 +3,9 @@ package com.glassagent.android.preview
 import androidx.compose.runtime.Composable
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import com.glassagent.android.ui.preview.PreviewAgent
@@ -12,6 +14,7 @@ import com.glassagent.android.ui.preview.PreviewCode
 import com.glassagent.android.ui.preview.PreviewDrawer
 import com.glassagent.android.ui.preview.PreviewImage
 import com.glassagent.android.ui.preview.PreviewModeMenu
+import com.glassagent.android.ui.preview.PreviewSettingsKeyMode
 import com.glassagent.android.ui.preview.PreviewSettingsLog
 import com.glassagent.android.ui.preview.PreviewSettingsLook
 import com.glassagent.android.ui.preview.PreviewSettingsModel
@@ -47,6 +50,8 @@ class ScreenshotTest(private val name: String) {
         compose.mainClock.autoAdvance = false
         compose.setContent { Screen(name) }
         compose.mainClock.advanceTimeBy(1_500)
+        // Cuộn tới danh sách Sub-Agent (nằm dưới màn hình đầu).
+        if (name.startsWith("13")) compose.onNodeWithText("Sub-Agent 3").performScrollTo()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
@@ -56,7 +61,7 @@ class ScreenshotTest(private val name: String) {
         fun screens(): List<Array<Any>> = listOf(
             "01-chat", "02-tao-anh", "03-agent", "04-code-web", "05-menu-che-do", "06-lich-su",
             "07-cai-dat-model", "08-cai-dat-ki-nang", "09-cai-dat-ket-noi-pc", "10-cai-dat-giao-dien",
-            "11-cai-dat-nhat-ky", "12-cai-dat-quyen",
+            "11-cai-dat-nhat-ky", "12-cai-dat-quyen", "13-che-do-key-api",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -75,6 +80,7 @@ private fun Screen(name: String) {
         "09-cai-dat-ket-noi-pc" -> PreviewSettingsPc()
         "10-cai-dat-giao-dien" -> PreviewSettingsLook()
         "11-cai-dat-nhat-ky" -> PreviewSettingsLog()
+        "13-che-do-key-api" -> PreviewSettingsKeyMode()
         else -> PreviewSettingsPerm()
     }
 }

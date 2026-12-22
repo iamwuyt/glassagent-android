@@ -12,6 +12,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.glassagent.android.bridge.FileItem
 import com.glassagent.android.bridge.FileState
 import com.glassagent.android.bridge.PcFiles
+import com.glassagent.android.ai.KeyRef
+import com.glassagent.android.ai.KeySlots
+import com.glassagent.android.ai.SubAgentSlot
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
 import com.glassagent.android.data.Msg
@@ -44,14 +47,26 @@ object PreviewData {
         if (!ready) AppState.init(ctx.applicationContext ?: ctx)
     }
 
+    /** Key giả để xem 5 ô Sub-Agent (chỉ chạy trong ảnh xem trước). */
+    private fun demoKeyMode() {
+        val demo = listOf("gsk_demo_dieu_phoi_0001") + (1..6).map { "gsk_demo_sub_agent_000$it" }
+        demo.filter { it !in AppState.keys.keys("groq") }.forEach { AppState.keys.add("groq", it) }
+        AppState.keyRolesEnabled.set(true)
+        AppState.coordinatorKey.set(KeyRef("groq", demo[0]).ref)
+        AppState.coordinatorRpm.set(30)
+        AppState.subAgents.set(KeySlots.encode(listOf(SubAgentSlot(KeyRef("groq", demo[3]).ref, "openai/gpt-oss-20b", 10))))
+    }
+
     /** Đặt trạng thái giao diện + một phiên chat mẫu cho mỗi chế độ. */
-    fun apply(mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false) {
+    fun apply(mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false, keyMode: Boolean = false) {
         AppState.mode = mode
         AppState.settingsOpen = settingsTab != null
         AppState.settingsTab = settingsTab ?: 0
         AppState.drawerOpen = drawer
         AppState.modeMenuOpen = modeMenu
         AppState.plusMenuOpen = false
+        AppState.modelSub = if (keyMode) 1 else 0
+        if (keyMode) demoKeyMode()
         val now = System.currentTimeMillis()
         val demo = listOf(
             Session(
@@ -88,11 +103,11 @@ object PreviewData {
 
 /** Màn hình đầy đủ như trong app (thanh trên, vùng làm việc, menu chế độ, ngăn Lịch sử, tờ Cài đặt). */
 @Composable
-fun GlassPreviewScreen(mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false) {
+fun GlassPreviewScreen(mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false, keyMode: Boolean = false) {
     val ctx = LocalContext.current
-    remember(mode, settingsTab, drawer, modeMenu) {
+    remember(mode, settingsTab, drawer, modeMenu, keyMode) {
         PreviewData.ensureInit(ctx)
-        PreviewData.apply(mode, settingsTab, drawer, modeMenu)
+        PreviewData.apply(mode, settingsTab, drawer, modeMenu, keyMode)
         true
     }
     GlassTheme {
@@ -165,3 +180,7 @@ fun PreviewSettingsLog() = GlassPreviewScreen(Mode.CHAT, settingsTab = 4)
 @Preview(name = "12 Cài đặt · Quyền", device = PHONE)
 @Composable
 fun PreviewSettingsPerm() = GlassPreviewScreen(Mode.CHAT, settingsTab = 5)
+
+@Preview(name = "13 Cài đặt · Chế độ Key API", widthDp = 393, heightDp = 1500)
+@Composable
+fun PreviewSettingsKeyMode() = GlassPreviewScreen(Mode.CHAT, settingsTab = 0, keyMode = true)

@@ -62,6 +62,9 @@ object Http {
     @Volatile
     var sleeper: (Long) -> Unit = { Thread.sleep(it) }
 
+    /** Xin thêm 1 lượt gọi trên key đang dùng trước khi gửi lại yêu cầu (đặt bởi [LlmGateway], theo từng luồng). */
+    val beforeResend = ThreadLocal<(() -> Unit)?>()
+
     /** Đọc thời gian chờ từ header Retry-After hoặc nội dung lỗi của hãng. */
     fun parseRetryAfter(header: String?, body: String): Double? {
         header?.trim()?.toDoubleOrNull()?.let { return it }
@@ -132,6 +135,7 @@ object Http {
             // thử lại 1 lần
         }
         sleeper(1500)
+        beforeResend.get()?.invoke()
         return postJsonOnce(url, headers, body)
     }
 

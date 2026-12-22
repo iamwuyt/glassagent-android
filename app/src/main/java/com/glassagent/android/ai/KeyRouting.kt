@@ -57,6 +57,13 @@ interface KeySource {
     /** Model đã kiểm tra chạy được gần nhất của hãng (giống "set_tested_model" bên PC). */
     fun testedModel(provider: String): String?
 
+    /** Số lần gọi mỗi phút của key Điều phối và của mỗi key dự phòng; 0 = không giới hạn. */
+    val coordinatorRpm: Int get() = 0
+    val reserveRpm: Int get() = 0
+
+    /** 5 ô Sub-Agent (key, model, số lần gọi mỗi phút). */
+    val subAgents: List<SubAgentSlot> get() = emptyList()
+
     fun allKeys(): List<KeyRef> = ProviderRouter.providers.flatMap { p -> keys(p).map { KeyRef(p, it) } }
 }
 
@@ -66,6 +73,7 @@ data class Attempt(val provider: String, val model: String, val key: KeyRef, val
 object KeyRouter {
     const val ROLE_COORDINATOR = "Điều phối"
     const val ROLE_SUBAGENT = "Sub-Agent"
+    const val ROLE_RESERVE = "Dự phòng"
     const val ROLE_KEY = "Key"
 
     fun modelFor(provider: String, preferredModel: String, src: KeySource): String {
@@ -85,7 +93,7 @@ object KeyRouter {
      * Thứ tự key cần thử cho 1 yêu cầu.
      *
      * Chế độ Key API bật: key Điều phối làm mọi việc; key Sub-Agent chỉ được gọi khi Điều phối lỗi
-     * hoặc hết hạn mức và "Tự xoay key" bật (giống PC).
+     * hoặc hết hạn mức và "Tự xoay key" bật (giống PC). Thứ tự: 5 ô Sub-Agent rồi tới key dự phòng.
      *
      * Chế độ tắt: hãng của model đã chọn trước (key đang dùng trước, rồi các key khác cùng hãng),
      * sau đó các hãng khác. Key đang chờ hồi hạn mức và key hỏng luôn bị đẩy xuống cuối.
@@ -96,8 +104,12 @@ object KeyRouter {
             if (coord != null) {
                 val head = Attempt(coord.provider, modelFor(coord.provider, preferredModel, src), coord, ROLE_COORDINATOR)
                 if (!src.autoRotate) return listOf(head)
-                val subs = src.allKeys().filter { it.ref != coord.ref }.map {
-                    Attempt(it.provider, modelFor(it.provider, preferredModel, src), it, ROLE_SUBAGENT)
+                val slots = KeySlots.assign(src)
+                val subs = slots.filled.map {
+                    val model = it.slot.model.ifBlank { modelFor(it.key.provider, preferredModel, src) }
+                    Attempt(it.key.provider, model, it.key, ROLE_SUBAGENT)
+                } + slots.reserves.map {
+                    Attempt(it.provider, modelFor(it.provider, preferredModel, src), it, ROLE_RESERVE)
                 }
                 return sortByHealth(listOf(head) + subs, src, now)
             }
@@ -115,6 +127,15 @@ object KeyRouter {
         }
         if (!src.autoRotate) return out.take(1)
         return sortByHealth(out, src, now)
+    }
+
+    /** Key Gemini để tạo ảnh, theo đúng phân vai; ưu tiên key khỏe còn lượt gọi trong phút này. */
+    fun imageKey(src: KeySource, limiter: RateLimiter, now: Long = System.currentTimeMillis()): KeyRef? {
+        val keys = plan(ProviderRouter.GEMINI_VISION, src, now).map { it.key }.filter { it.provider == "gemini" }
+            .ifEmpty { src.keys("gemini").map { KeyRef("gemini", it) } }
+        return keys.firstOrNull {
+            src.health(it.id).rank(now) == 0 && limiter.waitMs(it.id, KeySlots.rpmFor(src, it)) <= 0L
+        } ?: keys.firstOrNull()
     }
 
     private fun sortByHealth(list: List<Attempt>, src: KeySource, now: Long): List<Attempt> =
@@ -163,6 +184,9 @@ class MemoryKeySource(
     override val coordinatorRef: String? = null,
     override val autoRotate: Boolean = true,
     private val tested: Map<String, String> = emptyMap(),
+    override var coordinatorRpm: Int = 0,
+    override var reserveRpm: Int = 0,
+    override var subAgents: List<SubAgentSlot> = emptyList(),
 ) : KeySource {
     private val healthMap = HashMap<String, KeyHealth>()
     override fun keys(provider: String): List<String> = map[provider] ?: emptyList()
