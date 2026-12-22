@@ -22,8 +22,10 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -42,6 +44,9 @@ import com.glassagent.android.ui.components.ModeMenu
 import com.glassagent.android.ui.components.Perms
 import com.glassagent.android.ui.components.SettingsSheet
 import com.glassagent.android.ui.components.TopBar
+import com.glassagent.android.ui.lumi.IntroScreen
+import com.glassagent.android.ui.lumi.Tour
+import com.glassagent.android.ui.lumi.Welcome
 import com.glassagent.android.ui.screens.AgentWorkspace
 import com.glassagent.android.ui.screens.ChatWorkspace
 import com.glassagent.android.ui.screens.CodeWorkspace
@@ -180,7 +185,7 @@ class MainActivity : ComponentActivity() {
             snapshotFlow { AppState.camToPc }.collect { on -> if (on) streamer?.startCamera() else streamer?.stopCamera() }
         }
 
-        if (savedInstanceState == null) com.glassagent.android.sound.Sounds.sfx("boot")
+        if (savedInstanceState == null) Welcome.onLaunch(this)
         setContent {
             GlassTheme { Root() }
         }
@@ -226,7 +231,7 @@ class MainActivity : ComponentActivity() {
         )
         // Giờ, pin trên thanh trạng thái đổi màu theo hình nền; khi mở Lịch sử hoặc Cài đặt thì theo màu của tấm đó.
         val wallpaper = AppState.effectiveTheme()
-        val darkIcons = if (panelOpen) AppState.isLightGlass() else wallpaper.light
+        val darkIcons = if (Welcome.intro != null) true else if (panelOpen) AppState.isLightGlass() else wallpaper.light
         SideEffect {
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = darkIcons
@@ -256,6 +261,10 @@ class MainActivity : ComponentActivity() {
                 HistoryDrawer()
                 SettingsSheet()
             }
+            LaunchedEffect(AppState.busy) { if (AppState.busy) Welcome.stepAside() }
+            val steps = remember { Welcome.steps(this@MainActivity) }
+            if (Welcome.touring) Tour(steps, AppState.isLightGlass(), onDone = Welcome::closeTour)
+            Welcome.intro?.let { IntroScreen(it, Welcome::closeIntro) }
         }
     }
 }

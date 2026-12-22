@@ -88,6 +88,7 @@ import com.glassagent.android.ui.components.tap
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.LumiMood
 import com.glassagent.android.ui.lumi.rememberLumiMood
+import com.glassagent.android.ui.lumi.tourSpot
 import com.glassagent.android.ui.theme.backdropBlur
 import com.glassagent.android.ui.theme.LocalGlass
 import kotlinx.coroutines.delay
@@ -120,7 +121,7 @@ private fun LumiHome(suggestions: List<Pair<String, String>>) {
         }
         Lumi(
             108.dp, p.wpLight,
-            Modifier.graphicsLayer { translationY = dy.dp.toPx() }.semantics { contentDescription = "Chạm vào Lumi" }
+            Modifier.tourSpot("lumi").graphicsLayer { translationY = dy.dp.toPx() }.semantics { contentDescription = "Chạm vào Lumi" }
                 .tap { Sounds.sfx(Cues.poke(pokes)); pokes++ },
             mood = rememberLumiMood() ?: if (wink) LumiMood.WINK else null,
         )

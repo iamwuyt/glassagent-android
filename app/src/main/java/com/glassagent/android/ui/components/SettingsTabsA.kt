@@ -1,5 +1,7 @@
 package com.glassagent.android.ui.components
 
+import com.glassagent.android.ui.lumi.Welcome
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -140,6 +142,10 @@ fun LookTab() {
         ToggleRow("Đổi nền theo chế độ", AppState.autoTheme.value) { AppState.autoTheme.set(it) }
     }
     SoundCard()
+    SCard("Lumi chào khi mở app") {
+        ToggleRow("Phát một đoạn mở đầu ngắn", AppState.introOnOpen.value) { AppState.introOnOpen.set(it) }
+        GBtn("Xem lại hướng dẫn 8 bước", Welcome::replayTour, Modifier.fillMaxWidth(), size = 10.5f, v = 7.dp)
+    }
 }
 
 private fun pickLook(g: GlassMode) {

@@ -30,8 +30,23 @@ struct RootView: View {
             case .sound: NavigationStack { SoundPage() }
             }
         }
+        .overlayPreferenceValue(TourSpots.self) { spots in
+            if app.touring {
+                GeometryReader { g in
+                    TourView(steps: Welcome.steps, spots: spots.mapValues { g[$0] }, size: g.size, start: Welcome.firstStep) { app.closeTour() }
+                }
+                .ignoresSafeArea()
+            }
+        }
+        .overlay { if let intro = app.intro { IntroView(intro: intro) { app.closeIntro() } } }
         .fullScreenCover(isPresented: $app.showAssistant) { AssistantView() }
-        .onChange(of: app.showAssistant) { _, on in if on { sheet = nil } }
+        .onChange(of: app.showAssistant) { _, on in
+            guard on else { return }
+            sheet = nil
+            app.skipWelcome()
+        }
+        .onChange(of: app.touring) { _, on in if on { sheet = nil } }
+        .onChange(of: app.busy) { _, on in if on { app.skipWelcome() } }
         .onChange(of: link.online) { _, on in if on { sounds.sfx("lan_sync") } }
         #if DEBUG
         .onAppear { if let s = Demo.sheet { sheet = s } }
@@ -72,13 +87,13 @@ private struct TopBar: View {
         HStack(spacing: 2) {
             button("line.3.horizontal", "Lịch sử", openHistory)
             if !app.current.messages.isEmpty { LumiView(size: 28, light: lightBar, mood: app.lumiMood).padding(.trailing, 4) }
-            modeMenu
+            modeMenu.tourSpot("mode")
             Spacer(minLength: 0)
             button("plus", "Cuộc trò chuyện mới") {
                 sounds.sfx("wake_tap")
                 app.start(app.current.mode)
             }
-            button("gearshape", "Cài đặt", openSettings)
+            button("gearshape", "Cài đặt", openSettings).tourSpot("settings")
         }
         .padding(.horizontal, 8).frame(height: 52)
         .foregroundStyle(look == .liquid ? app.settings.theme.ink : Color.primary)
@@ -166,6 +181,7 @@ private struct EmptyState: View {
                 VStack(spacing: 18) {
                     LumiView(size: device ? 88 : 120, light: app.settings.theme.light, mood: app.lumiMood ?? (winking ? .wink : nil), activity: app.draft)
                         .offset(y: up ? -6 : 0)
+                        .tourSpot("lumi")
                         .onTapGesture { poke() }
                         .accessibilityAddTraits(.isButton).accessibilityLabel("Chạm vào Lumi")
                         .task(id: pokes) {
@@ -427,7 +443,7 @@ private struct Composer: View {
             if device && link.targets.count > 1 { targetPicker }
             if !app.pendingImages.isEmpty { attachments }
             HStack(alignment: .bottom, spacing: 8) {
-                field(device ? "Ra lệnh cho \(link.name(of: app.settings.target))…" : app.current.mode == .agent ? "Giao việc cho Lumi…" : "Hỏi Lumi…")
+                field(device ? "Ra lệnh cho \(link.name(of: app.settings.target))…" : app.current.mode == .agent ? "Giao việc cho Lumi…" : "Hỏi Lumi…").tourSpot("input")
                 if app.busy {
                     circle("stop.fill", "Dừng") {
                         app.stop()
@@ -435,7 +451,7 @@ private struct Composer: View {
                         sounds.sfx("reject_cancel")
                     }
                 } else {
-                    circle("arrow.up", "Gửi") { focused = nothing; app.send() }
+                    circle("arrow.up", "Gửi") { focused = nothing; app.send() }.tourSpot("send")
                 }
             }
         }

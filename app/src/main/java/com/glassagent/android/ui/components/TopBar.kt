@@ -28,6 +28,7 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.rememberLumiMood
+import com.glassagent.android.ui.lumi.tourSpot
 import com.glassagent.android.ui.theme.LocalGlass
 import kotlin.math.PI
 import kotlin.math.cos
@@ -93,7 +94,7 @@ fun TopBar() {
             Lumi(24.dp, p.wpLight, Modifier.padding(start = 2.dp), mood = rememberLumiMood())
         }
         Row(
-            Modifier.clip(RoundedCornerShape(10.dp)).tap {
+            Modifier.tourSpot("mode").clip(RoundedCornerShape(10.dp)).tap {
                 AppState.plusMenuOpen = false
                 AppState.modeMenuOpen = !AppState.modeMenuOpen
             }.padding(horizontal = 8.dp, vertical = 8.dp),
@@ -104,6 +105,6 @@ fun TopBar() {
         }
         Spacer(Modifier.weight(1f))
         WhisperButton("Cuộc trò chuyện mới", { closeMenus(); AppState.newSession() }) { Canvas(Modifier.size(14.dp)) { plus(p.onWp) } }
-        WhisperButton("Cài đặt", { closeMenus(); AppState.settingsOpen = true; Sounds.sfx("glass_slide") }) { Canvas(Modifier.size(15.dp)) { gear(p.onWp) } }
+        Box(Modifier.tourSpot("settings")) { WhisperButton("Cài đặt", { closeMenus(); AppState.settingsOpen = true; Sounds.sfx("glass_slide") }) { Canvas(Modifier.size(15.dp)) { gear(p.onWp) } } }
     }
 }

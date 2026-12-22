@@ -3,9 +3,9 @@ name: Build GlassAgent iPhone
 on:
   push:
     branches: [main]
-    paths: ["ios/**", "sounds/**", ".github/workflows/build-ios.yml"]
+    paths: ["ios/**", "sounds/**", "lumi/**", ".github/workflows/build-ios.yml"]
   pull_request:
-    paths: ["ios/**", "sounds/**", ".github/workflows/build-ios.yml"]
+    paths: ["ios/**", "sounds/**", "lumi/**", ".github/workflows/build-ios.yml"]
   workflow_dispatch:
     inputs:
       pc_ref:

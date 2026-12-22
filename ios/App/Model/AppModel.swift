@@ -69,6 +69,9 @@ struct Settings: Codable, Equatable {
     /// Âm lượng hiệu ứng và nhạc theo tác vụ, 0...100.
     var soundVolume = 75.0
     var musicVolume = 62.0
+    var introOnOpen = true
+    var tourDone = false
+    var lastIntro = ""
     var acceptCommands = true
     var shareKeys = true
     var receiveFiles = true
@@ -95,6 +98,9 @@ final class AppModel {
     /// Lumi cười 3 giây sau khi làm xong việc.
     private(set) var justDone = false
     var showAssistant = false
+    /// Đoạn mở đầu đang chiếu; nil khi không chiếu.
+    private(set) var intro: LumiScript.Intro?
+    private(set) var touring = false
 
     @ObservationIgnored let gateway = LlmGateway()
     @ObservationIgnored private(set) lazy var link = LinkModel(app: self)
@@ -122,6 +128,49 @@ final class AppModel {
         Task { [gateway] in
             await gateway.observeHealth { h in Task { @MainActor in AppModel.shared.health = h } }
         }
+    }
+
+    // MARK: Mở đầu và hướng dẫn
+
+    /// Gọi đúng một lần khi app được mở mới hoàn toàn.
+    func welcome() {
+        #if DEBUG
+        if let demo = Demo.name {
+            if demo == "intro" { intro = Welcome.intros.first { $0.id == "cinematic" } }
+            touring = demo.hasPrefix("tour")
+            return
+        }
+        #endif
+        if settings.introOnOpen, !UIAccessibility.isReduceMotionEnabled, let next = LumiScript.pick(Welcome.intros, last: settings.lastIntro) {
+            settings.lastIntro = next.id
+            intro = next
+        } else {
+            sounds.sfx("boot")
+            touring = !settings.tourDone && !Welcome.steps.isEmpty
+        }
+    }
+
+    func closeIntro() {
+        intro = nil
+        touring = !settings.tourDone && !Welcome.steps.isEmpty
+    }
+
+    func closeTour() {
+        touring = false
+        settings.tourDone = true
+    }
+
+    func replayTour() {
+        start(current.mode == .device ? .chat : current.mode)
+        touring = !Welcome.steps.isEmpty
+    }
+
+    /// Có việc chạy hoặc mở trợ lý thì nhường chỗ ngay.
+    func skipWelcome() {
+        guard intro != nil || touring else { return }
+        sounds.stopMusic()
+        intro = nil
+        touring = false
     }
 
     // MARK: Key API

@@ -28,8 +28,8 @@ struct GlassAgentApp: App {
             switch now {
             case .active:
                 app.link.wake()
-                // Mở thẳng vào trợ lý thì nhường tiếng bắt đầu nghe.
-                if !greeted && !app.showAssistant { sounds.sfx("boot") }
+                // Mở thẳng vào trợ lý thì không chiếu mở đầu.
+                if !greeted && !app.showAssistant { app.welcome() }
                 greeted = true
             case .background:
                 app.saveNow()

@@ -18,6 +18,7 @@ import com.glassagent.android.ui.preview.PreviewHome
 import com.glassagent.android.ui.preview.PreviewHomeDark
 import com.glassagent.android.ui.preview.PreviewHomeLiquid
 import com.glassagent.android.ui.preview.PreviewImage
+import com.glassagent.android.ui.preview.PreviewIntro
 import com.glassagent.android.ui.preview.PreviewModeMenu
 import com.glassagent.android.ui.preview.PreviewSettingsAssist
 import com.glassagent.android.ui.preview.PreviewSettingsKeyMode
@@ -27,6 +28,7 @@ import com.glassagent.android.ui.preview.PreviewSettingsModel
 import com.glassagent.android.ui.preview.PreviewSettingsPc
 import com.glassagent.android.ui.preview.PreviewSettingsPerm
 import com.glassagent.android.ui.preview.PreviewSettingsSkills
+import com.glassagent.android.ui.preview.PreviewTour
 import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
@@ -65,7 +67,7 @@ class ScreenshotTest(private val name: String) {
         ShadowEnvironment.addExternalDir("sdcard")
         compose.mainClock.autoAdvance = false
         compose.setContent { Screen(name) }
-        compose.mainClock.advanceTimeBy(1_500)
+        compose.mainClock.advanceTimeBy(if ("mo-dau" in name) 4_900 else 1_500)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
@@ -78,6 +80,8 @@ class ScreenshotTest(private val name: String) {
             "11-cai-dat-nhat-ky", "12-cai-dat-quyen", "13-che-do-key-api",
             "14-cai-dat-tro-ly", "15-tro-ly-dang-nghe", "16-tro-ly-thieu-quyen",
             "17-man-hinh-chinh", "18-chinh-kinh-long", "19-chinh-toi", "20-chat-toi", "21-chat-kinh-long",
+            "22-mo-dau-minimal", "23-mo-dau-dynamic", "24-mo-dau-cute", "25-mo-dau-cinematic", "26-mo-dau-interactive",
+            "27-huong-dan-1", "28-huong-dan-3", "29-huong-dan-5", "30-huong-dan-8-toi",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -105,6 +109,12 @@ private fun Screen(name: String) {
         "19-chinh-toi" -> PreviewHomeDark()
         "20-chat-toi" -> PreviewChatDark()
         "21-chat-kinh-long" -> PreviewChatLiquid()
+        "22-mo-dau-minimal", "23-mo-dau-dynamic", "24-mo-dau-cute", "25-mo-dau-cinematic", "26-mo-dau-interactive" ->
+            PreviewIntro(name.substringAfterLast('-'))
+        "27-huong-dan-1" -> PreviewTour(0)
+        "28-huong-dan-3" -> PreviewTour(2)
+        "29-huong-dan-5" -> PreviewTour(4)
+        "30-huong-dan-8-toi" -> PreviewTour(7, "dark" to "black")
         else -> PreviewSettingsPerm()
     }
 }

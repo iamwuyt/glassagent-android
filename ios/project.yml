@@ -22,6 +22,10 @@ targets:
       - path: ../sounds
         type: folder
         buildPhase: resources
+      # Lời thoại mở đầu và hướng dẫn.
+      - path: ../lumi
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: GlassCore
     settings:

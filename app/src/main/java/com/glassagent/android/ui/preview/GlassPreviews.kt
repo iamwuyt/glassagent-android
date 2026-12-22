@@ -28,6 +28,9 @@ import com.glassagent.android.ui.components.HistoryDrawer
 import com.glassagent.android.ui.components.ModeMenu
 import com.glassagent.android.ui.components.SettingsSheet
 import com.glassagent.android.ui.components.TopBar
+import com.glassagent.android.ui.lumi.IntroScreen
+import com.glassagent.android.ui.lumi.Tour
+import com.glassagent.android.ui.lumi.Welcome
 import com.glassagent.android.ui.screens.AgentWorkspace
 import com.glassagent.android.ui.screens.ChatWorkspace
 import com.glassagent.android.ui.screens.CodeWorkspace
@@ -269,3 +272,24 @@ fun PreviewAssistProblem() = AssistPreview(
     Assistant.Phase.PROBLEM, "Nhắn mẹ là con về muộn",
     "Cần bật Dịch vụ Trợ năng để trợ lý tự bấm trên màn hình.", Assistant.Fix.ACCESSIBILITY,
 )
+
+/** Đoạn mở đầu [id]; ảnh chụp cho đồng hồ chạy tới giây cần xem. */
+@Composable
+fun PreviewIntro(id: String) {
+    val ctx = LocalContext.current
+    val intro = remember(id) {
+        PreviewData.ensureInit(ctx)
+        Welcome.intros(ctx).first { it.id == id }
+    }
+    GlassTheme { IntroScreen(intro) {} }
+}
+
+/** Hướng dẫn ở bước [step], tính từ 0. */
+@Composable
+fun PreviewTour(step: Int, look: Pair<String, String> = "light" to "white") {
+    val ctx = LocalContext.current
+    Box(Modifier.fillMaxSize()) {
+        GlassPreviewScreen(Mode.CHAT, home = true, look = look)
+        GlassTheme { Tour(remember { Welcome.steps(ctx) }, look.first != "dark", start = step) {} }
+    }
+}

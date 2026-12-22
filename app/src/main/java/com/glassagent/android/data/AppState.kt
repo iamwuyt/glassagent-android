@@ -75,6 +75,9 @@ object AppState {
     lateinit var soundTimbre: StrPref
     lateinit var soundVolume: IntPref // hiệu ứng, 0..100
     lateinit var musicVolume: IntPref // nhạc theo tác vụ, 0..100
+    lateinit var introOnOpen: BoolPref
+    lateinit var tourDone: BoolPref
+    lateinit var lastIntro: StrPref
     lateinit var greetSlot: StrPref
     lateinit var greetSeed: IntPref
 
@@ -201,6 +204,9 @@ object AppState {
         soundTimbre = StrPref(sp, "soundTimbre", "glass")
         soundVolume = IntPref(sp, "soundVolume", 75)
         musicVolume = IntPref(sp, "musicVolume", 62)
+        introOnOpen = BoolPref(sp, "introOnOpen", true)
+        tourDone = BoolPref(sp, "tourDone", false)
+        lastIntro = StrPref(sp, "lastIntro", "")
         greetSlot = StrPref(sp, "greetSlot", "auto")
         greetSeed = IntPref(sp, "greetSeed", (System.currentTimeMillis() % 1000).toInt())
 

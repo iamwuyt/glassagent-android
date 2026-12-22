@@ -60,6 +60,7 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.rememberLumiMood
+import com.glassagent.android.ui.lumi.tourSpot
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
 import com.glassagent.android.ui.theme.OrangeDark
@@ -168,7 +169,7 @@ fun CapsuleComposer(
             Row(Modifier.padding(bottom = 6.dp, start = 4.dp)) { chips() }
         }
         Row(
-            Modifier.fillMaxWidth().height(48.dp).then(lift).glassPanel(pill).then(ring).clip(pill).padding(start = 8.dp, end = 6.dp),
+            Modifier.tourSpot("input").fillMaxWidth().height(48.dp).then(lift).glassPanel(pill).then(ring).clip(pill).padding(start = 8.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (AppState.currentMessages().isNotEmpty()) {
@@ -220,7 +221,7 @@ private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
         initialValue = 0.5f, targetValue = 0f,
         animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "ringAlpha",
     )
-    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.tourSpot("send").size(32.dp), contentAlignment = Alignment.Center) {
         if (voice.holding) {
             Box(
                 Modifier.size(32.dp).graphicsLayer {

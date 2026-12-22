@@ -24,6 +24,8 @@ struct SettingsView: View {
                     Picker("Màu giao diện", selection: $app.settings.look) { ForEach(Look.allCases) { Text($0.label).tag($0) } }
                     NavigationLink { WallpaperPage() } label: { row("Hình nền", "photo", app.settings.theme.label) }
                     NavigationLink { SoundPage() } label: { row("Âm thanh", "speaker.wave.2", app.settings.soundOn ? "Bật" : "Tắt") }
+                    Toggle("Lumi chào khi mở app", isOn: $app.settings.introOnOpen)
+                    Button("Xem lại hướng dẫn 8 bước") { app.replayTour() }
                 }
                 Section {
                     LabeledContent("Phiên bản", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion").map { "1.0 (\($0))" } ?? "")
