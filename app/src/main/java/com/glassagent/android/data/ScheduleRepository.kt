@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.glassagent.android.agent.AgentRuntime
+import com.glassagent.android.agent.Rounds
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -30,6 +31,7 @@ object ScheduleRepository {
                     minute = o.optInt("minute", 0),
                     freq = o.optString("freq", "daily"),
                     enabled = o.optBoolean("enabled", true),
+                    rounds = Rounds.clamp(o.optInt("rounds", Rounds.DEFAULT)),
                 )
             }
         } catch (e: Exception) {
@@ -44,6 +46,7 @@ object ScheduleRepository {
                 a.put(
                     JSONObject().put("id", it.id).put("sourceId", it.sourceId).put("sourceName", it.sourceName)
                         .put("hour", it.hour).put("minute", it.minute).put("freq", it.freq).put("enabled", it.enabled)
+                        .put("rounds", it.rounds)
                 )
             }
             file(ctx).writeText(a.toString())
@@ -113,7 +116,7 @@ class ScheduleReceiver : BroadcastReceiver() {
         if (skill == null) {
             AppState.log("Lịch", "Không tìm thấy kịch bản để chạy")
         } else {
-            AgentRuntime.startSkill(context.applicationContext, skill, fromSchedule = true)
+            AgentRuntime.startSkill(context.applicationContext, skill, rounds = item.rounds)
         }
         if (item.freq == "once") {
             val i = AppState.schedules.indexOfFirst { it.id == id }

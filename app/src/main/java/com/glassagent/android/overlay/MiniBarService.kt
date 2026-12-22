@@ -689,6 +689,7 @@ class MiniBarService : Service() {
         ring.active = s.running && !s.paused
         ring.centerText = when {
             s.recording -> "${s.dotCount}.${s.swipeCount}"
+            s.running && s.totalRounds > 0 -> "${(s.rounds + 1).coerceAtMost(s.totalRounds)}/${s.totalRounds}"
             s.running && s.infinite -> "∞"
             s.running -> fmt(s.remainingSec)
             else -> ""
@@ -713,7 +714,8 @@ class MiniBarService : Service() {
             waiting -> "Cần xác nhận"
             s.recording -> "Đang ghi thao tác"
             s.paused -> "Tạm dừng"
-            s.running && s.infinite -> "Đang xử lý · Vòng #${s.rounds + 1}"
+            s.running && s.totalRounds > 1 -> "Đang xử lý · Lượt ${(s.rounds + 1).coerceAtMost(s.totalRounds)}/${s.totalRounds}"
+            s.running && s.totalRounds == 0 && s.infinite -> "Đang xử lý · Vòng #${s.rounds + 1}"
             else -> "Đang xử lý"
         }
         val dotColor = when {

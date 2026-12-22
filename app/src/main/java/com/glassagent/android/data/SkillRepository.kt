@@ -1,6 +1,7 @@
 package com.glassagent.android.data
 
 import android.content.Context
+import com.glassagent.android.agent.Rounds
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -81,6 +82,7 @@ object SkillRepository {
         s.memories.forEach { mems.put(JSONObject().put("tag", it.tag).put("text", it.text)) }
         o.put("memories", mems)
         if (s.appPackage.isNotEmpty()) o.put("appPackage", s.appPackage)
+        o.put("rounds", s.rounds)
         return o
     }
 
@@ -103,6 +105,7 @@ object SkillRepository {
             steps = steps,
             memories = mems,
             appPackage = o.optString("appPackage", ""),
+            rounds = Rounds.clamp(o.optInt("rounds", Rounds.DEFAULT)),
         )
     }
 

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.glassagent.android.agent.AgentRuntime
+import com.glassagent.android.agent.Rounds
 import com.glassagent.android.ai.Http
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.PcPlaybook
@@ -418,9 +419,9 @@ object PcBridge {
                     val skillObj = p.optJSONObject("skill") ?: p
                     if (p.optString("source", "pc") == "pc" && skillObj.has("steps")) {
                         val incoming = SkillRepository.skillFromJson(skillObj)
-                        // Giữ bật/tắt và thống kê chạy nếu đã có Kĩ Năng cùng id.
+                        // Giữ bật/tắt, số lượt và thống kê chạy nếu đã có Kĩ Năng cùng id.
                         val old = AppState.skills.firstOrNull { it.id == incoming.id }
-                        val s = if (old == null) incoming else incoming.copy(enabled = old.enabled, successRate = old.successRate, runs = old.runs)
+                        val s = if (old == null) incoming else incoming.copy(enabled = old.enabled, successRate = old.successRate, runs = old.runs, rounds = old.rounds)
                         AppState.upsertSkill(s)
                         AppState.log("Kĩ Năng", "Nhận Kĩ Năng từ PC: ${s.name}")
                     }
@@ -454,7 +455,10 @@ object PcBridge {
                     }
                     val ctx = appCtx ?: return
                     AppState.log("PC", "Nhận lệnh Agent từ PC")
-                    AgentRuntime.startFromPc(ctx, p.optString("prompt", ""), p.optString("skillId", "").ifEmpty { null })
+                    // PC gửi kèm cấu hình lặp hoặc số lượt thì theo PC; không thì theo số lượt của Kĩ Năng.
+                    val limit = stop?.optInt("targetLimit", 0) ?: 0
+                    val rounds = if (loop != null) Rounds.LOOP else if (limit > 0) limit else null
+                    AgentRuntime.startFromPc(ctx, p.optString("prompt", ""), p.optString("skillId", "").ifEmpty { null }, rounds)
                 }
                 "key_sync_request" -> answerKeyRequest()
                 "key_sync" -> onKeysFromPc(p)

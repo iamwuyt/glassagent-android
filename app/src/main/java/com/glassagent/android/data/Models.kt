@@ -112,6 +112,8 @@ data class Skill(
     val runs: Int = 0,
     /** Gói ứng dụng đích lúc ghi, để mở lại khi phục hồi. */
     val appPackage: String = "",
+    /** Số lượt mỗi lần chạy; 0 = lặp theo mục "Thời lượng chạy" (xem agent/Rounds). */
+    val rounds: Int = 1,
 )
 
 data class ScheduleItem(
@@ -122,6 +124,8 @@ data class ScheduleItem(
     val minute: Int,
     val freq: String, // daily, weekdays, once
     val enabled: Boolean = true,
+    /** Số lượt mỗi lần đến giờ; 0 = lặp theo mục "Thời lượng chạy". */
+    val rounds: Int = 1,
 )
 
 data class LogEntry(val time: String, val tag: String, val msg: String)
