@@ -66,7 +66,10 @@ class MainActivity : ComponentActivity() {
     private val imageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         imageCb?.invoke(uri); imageCb = null
     }
-    private val mediaLauncher = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
+    private val mediaLauncher = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        mediaCb?.invoke(uris); mediaCb = null
+    }
+    private val manyMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         mediaCb?.invoke(uris); mediaCb = null
     }
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -111,6 +114,10 @@ class MainActivity : ComponentActivity() {
         Pickers.pickMedia = { cb ->
             mediaCb = cb
             mediaLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        }
+        Pickers.pickManyMedia = { cb ->
+            mediaCb = cb
+            manyMediaLauncher.launch(arrayOf("image/*", "video/*"))
         }
         Pickers.importText = { cb -> importCb = cb; importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
         Pickers.exportText = { name, content, _ ->

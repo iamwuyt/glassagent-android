@@ -5,7 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.OpenableColumns
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.glassagent.android.ai.Http
 import com.glassagent.android.data.AppState
 import kotlinx.coroutines.CoroutineScope
@@ -41,6 +44,14 @@ data class FileItem(
     val active: Boolean get() = state == FileState.WAITING || state == FileState.RUNNING
 }
 
+/** Thứ tự hiển thị: đang chạy, lỗi, đang chờ (tệp sắp tới lượt trước), rồi tới tệp đã xong mới nhất. */
+fun displayOrder(items: List<FileItem>): List<FileItem> {
+    val by = items.groupBy { it.state }
+    fun of(s: FileState) = by[s].orEmpty()
+    return of(FileState.RUNNING) + of(FileState.ERROR) + of(FileState.WAITING).asReversed() +
+        items.filter { it.state == FileState.DONE || it.state == FileState.CANCELED }
+}
+
 /** Hàng đợi chuyển ảnh/video hai chiều với PC và trạng thái để giao diện hiển thị. */
 object PcFiles {
     val items = mutableStateListOf<FileItem>()
@@ -51,7 +62,15 @@ object PcFiles {
     /** Số tệp đã nhận kể từ lần báo gần nhất, để [FileTransferService] gộp thành một thông báo. */
     val received = AtomicInteger(0)
 
+    /** Số tệp tối đa mỗi lần chọn (Quýt, 22/12). */
+    const val MAX_SEND = 500
+
     private const val MAX_ITEMS = 60
+    /** Lời nhắc cho lần chọn gần nhất, ví dụ chọn quá số tệp cho phép. */
+    var notice by mutableStateOf("")
+        private set
+
+    private val cancelCount = AtomicInteger(0)
     private const val PROGRESS_EVERY_MS = 300L
     private val ID = Regex("^[A-Za-z0-9_-]{6,40}$")
 
@@ -73,14 +92,24 @@ object PcFiles {
     )
 
     // ---------------- Điện thoại -> PC ----------------
-    fun send(ctx: Context, uris: List<Uri>) {
+    fun send(ctx: Context, picked: List<Uri>) {
         val app = ctx.applicationContext
+        val uris = picked.take(MAX_SEND)
+        AppState.onMain {
+            notice = if (picked.size > MAX_SEND) "Đã chọn ${picked.size} tệp, chỉ gửi $MAX_SEND tệp đầu. Gửi phần còn lại ở lần sau." else ""
+        }
         if (uris.isEmpty()) return
         pending.addAndGet(uris.size)
         FileTransferService.start(app)
+        val batch = cancelCount.get()
         scope.launch {
-            for (uri in uris) {
+            for ((i, uri) in uris.withIndex()) {
                 val item = describe(app, uri)
+                // Bấm "Hủy tất cả" khi còn đang đọc danh sách: bỏ luôn các tệp chưa kịp vào hàng.
+                if (cancelCount.get() != batch) {
+                    pending.addAndGet(i - uris.size)
+                    break
+                }
                 add(item)
                 launch { counted { sendLock.withLock { upload(app, item) } } }
             }
@@ -180,8 +209,14 @@ object PcFiles {
     // ---------------- Chung ----------------
     fun cancel(item: FileItem) {
         stop(item.id, "")
+        if (item.outgoing && item.state == FileState.WAITING) return // PC chưa biết tệp này
         val ep = PcBridge.endpoint ?: return
         scope.launch { report(ep, item.id, "canceled") }
+    }
+
+    fun cancelAll() {
+        cancelCount.incrementAndGet()
+        items.filter { it.active }.forEach { cancel(it) }
     }
 
     private fun stop(id: String, why: String) {

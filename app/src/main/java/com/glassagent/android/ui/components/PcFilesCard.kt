@@ -21,11 +21,14 @@ import com.glassagent.android.bridge.FileState
 import com.glassagent.android.bridge.MediaSaver
 import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bridge.PcFiles
+import com.glassagent.android.bridge.displayOrder
 import com.glassagent.android.data.AppState
 import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
 import java.util.Locale
+
+private const val SHOWN = 12
 
 private fun fmtSize(n: Long): String = when {
     n < 0 -> "?"
@@ -53,16 +56,32 @@ fun PcFilesCard() {
         }
     }) {
         GText("Gửi qua Wi-Fi, giữ nguyên chất lượng gốc. Ảnh, video PC gửi xuống tự lưu vào Thư viện, thư mục GlassAgent.", size = 10f, alpha = 0.7f)
-        GBtn(
-            "Gửi ảnh, video lên PC",
-            { Pickers.pickMedia { uris -> PcFiles.send(ctx, uris) } },
-            Modifier.fillMaxWidth(), enabled = PcBridge.connected, warm = true, size = 10.5f, v = 7.dp,
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GBtn(
+                "Gửi ảnh, video lên PC",
+                { Pickers.pickMedia { uris -> PcFiles.send(ctx, uris) } },
+                Modifier.weight(1.25f), enabled = PcBridge.connected, warm = true, size = 10.5f, v = 7.dp,
+            )
+            GBtn(
+                "Chọn tới ${PcFiles.MAX_SEND} tệp",
+                { Pickers.pickManyMedia { uris -> PcFiles.send(ctx, uris) } },
+                Modifier.weight(1f), enabled = PcBridge.connected, size = 10.5f, v = 7.dp,
+            )
+        }
+        GText("Lưới ảnh của Android chỉ cho chọn khoảng 100 tệp. Muốn gửi nhiều hơn thì dùng nút bên phải, mở album rồi bấm Chọn tất cả.", size = 9.5f, alpha = 0.6f)
+        if (PcFiles.notice.isNotEmpty()) GText(PcFiles.notice, size = 10.5f, sub = true)
         if (MediaSaver.needsPermission(ctx)) {
             GBtn("Cấp quyền lưu ảnh", { Perms.ask?.invoke(Manifest.permission.WRITE_EXTERNAL_STORAGE) {} }, Modifier.fillMaxWidth(), size = 10.5f, v = 7.dp)
         }
-        PcFiles.items.take(12).forEach { FileRow(it) }
-        if (PcFiles.items.size > 12) GText("và ${PcFiles.items.size - 12} tệp khác", size = 9.5f, alpha = 0.6f)
+        val left = PcFiles.items.count { it.active }
+        if (left > 1) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                GText("Còn $left tệp đang chuyển", modifier = Modifier.weight(1f), size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
+                GBtn("Hủy tất cả", { PcFiles.cancelAll() }, size = 10f, h = 10.dp, v = 4.dp)
+            }
+        }
+        displayOrder(PcFiles.items).take(SHOWN).forEach { FileRow(it) }
+        if (PcFiles.items.size > SHOWN) GText("và ${PcFiles.items.size - SHOWN} tệp khác", size = 9.5f, alpha = 0.6f)
     }
 }
 

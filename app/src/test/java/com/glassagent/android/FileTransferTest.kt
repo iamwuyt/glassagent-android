@@ -1,10 +1,13 @@
 package com.glassagent.android
 
+import com.glassagent.android.bridge.FileItem
+import com.glassagent.android.bridge.FileState
 import com.glassagent.android.bridge.FileTransferHttp
 import com.glassagent.android.bridge.MediaSaver
 import com.glassagent.android.bridge.PcEndpoint
 import com.glassagent.android.bridge.PcRefusedException
 import com.glassagent.android.bridge.SaveFailedException
+import com.glassagent.android.bridge.displayOrder
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -115,6 +118,16 @@ class FileTransferTest {
         }
         assertThrows(SaveFailedException::class.java) { http.download(ep, "id-0001", data.size.toLong(), full) }
         assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun runningFileStaysOnTopOfLongQueue() {
+        // Danh sách thêm tệp mới lên đầu, còn hàng đợi chạy tệp cũ nhất trước.
+        fun f(id: Int, s: FileState) = FileItem("$id", true, "$id.jpg", "image/jpeg", 1, state = s)
+        val items = (500 downTo 4).map { f(it, FileState.WAITING) } + f(3, FileState.RUNNING) + f(2, FileState.ERROR) + f(1, FileState.DONE)
+        assertEquals(listOf("3", "2", "4", "5"), displayOrder(items).take(4).map { it.id })
+        assertEquals("1", displayOrder(items).last().id)
+        assertEquals(items.size, displayOrder(items).size)
     }
 
     @Test

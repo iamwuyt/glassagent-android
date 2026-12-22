@@ -10,8 +10,11 @@ import java.io.ByteArrayOutputStream
 /** Cầu nối giữa Compose và các launcher do MainActivity đăng ký. */
 object Pickers {
     var pickImage: ((Uri?) -> Unit) -> Unit = { it(null) }
-    /** Chọn nhiều ảnh và video cùng lúc. */
+    /** Lưới ảnh của Android: dễ chọn nhưng hệ thống chỉ cho khoảng 100 tệp mỗi lần. */
     var pickMedia: ((List<Uri>) -> Unit) -> Unit = { it(emptyList()) }
+
+    /** Trình chọn tệp: không giới hạn số lượng, có "Chọn tất cả" trong từng album. */
+    var pickManyMedia: ((List<Uri>) -> Unit) -> Unit = { it(emptyList()) }
     var importText: ((String?) -> Unit) -> Unit = { it(null) }
     var exportText: (String, String, String) -> Unit = { _, _, _ -> }
     var scanQr: ((String?) -> Unit) -> Unit = { it(null) }
