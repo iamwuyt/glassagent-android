@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private var streamer: RemoteMicCamStreamer? = null
 
     private var imageCb: ((Uri?) -> Unit)? = null
+    private var mediaCb: ((List<Uri>) -> Unit)? = null
     private var importCb: ((String?) -> Unit)? = null
     private var qrCb: ((String?) -> Unit)? = null
     private var permCb: (() -> Unit)? = null
@@ -63,6 +65,9 @@ class MainActivity : ComponentActivity() {
 
     private val imageLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         imageCb?.invoke(uri); imageCb = null
+    }
+    private val mediaLauncher = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(50)) { uris ->
+        mediaCb?.invoke(uris); mediaCb = null
     }
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val text = try {
@@ -103,6 +108,10 @@ class MainActivity : ComponentActivity() {
         streamer = RemoteMicCamStreamer(this)
 
         Pickers.pickImage = { cb -> imageCb = cb; imageLauncher.launch("image/*") }
+        Pickers.pickMedia = { cb ->
+            mediaCb = cb
+            mediaLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
+        }
         Pickers.importText = { cb -> importCb = cb; importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
         Pickers.exportText = { name, content, _ ->
             if (name.startsWith("image:")) {

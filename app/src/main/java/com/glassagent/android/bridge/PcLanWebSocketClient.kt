@@ -44,6 +44,11 @@ object PcBridge {
     var keySyncMsg by mutableStateOf("")
     var keySyncBusy by mutableStateOf(false)
 
+    /** PC đang (hoặc vừa) ghép nối, để [PcFiles] gọi HTTP chuyển tệp. */
+    @Volatile
+    var endpoint: PcEndpoint? = null
+        private set
+
     private const val OPEN_TIMEOUT_MS = 4000L
     private const val AUTH_GRACE_MS = 3000L
     private const val DISCOVERY_WAIT_MS = 1500
@@ -136,6 +141,7 @@ object PcBridge {
                     return
                 }
                 socket = webSocket
+                endpoint = PcEndpoint(host, port, p.token)
                 val m = ctx.resources.displayMetrics
                 val hello = JSONObject()
                     .put("token", p.token)
@@ -154,7 +160,11 @@ object PcBridge {
             override fun onMessage(webSocket: WebSocket, text: String) {
                 if (socket !== webSocket) return
                 when (peekType(text)) {
-                    "auth_ok" -> if (!connected) onAuthenticated(ctx, p, payloadOf(text))
+                    "auth_ok" -> {
+                        val hello = payloadOf(text)
+                        endpoint = PcEndpoint(host, port, p.token, hello?.optString("deviceId", "").orEmpty())
+                        if (!connected) onAuthenticated(ctx, p, hello)
+                    }
                     "auth_error" -> {
                         val msg = payloadOf(text)?.optString("message", "").orEmpty()
                         socket = null
@@ -448,7 +458,8 @@ object PcBridge {
                 }
                 "key_sync_request" -> answerKeyRequest()
                 "key_sync" -> onKeysFromPc(p)
-                "file_push" -> AppState.log("PC", "Nhận tệp ${p.optString("name", "")} từ PC")
+                "file_push" -> appCtx?.let { PcFiles.onPush(it, p) }
+                "file_cancel" -> PcFiles.onCancel(p)
                 else -> {}
             }
         } catch (e: Exception) {
