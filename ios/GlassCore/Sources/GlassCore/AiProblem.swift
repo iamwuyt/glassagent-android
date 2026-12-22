@@ -18,7 +18,7 @@ public struct AiProblem: Equatable, Sendable {
     /// Chờ bao nhiêu giây trước mỗi lần tự thử lại khi mất mạng.
     public static let networkRetry: [Double] = [5, 15, 30]
 
-    private static func kind(of e: Error) -> Kind {
+    private static func classify(_ e: Error) -> Kind {
         if let e = e as? ApiError { return e.isAuth ? .auth : e.isQuota ? .quota : e.isBusy ? .busy : .other }
         return e is URLError ? .network : .other
     }
@@ -40,7 +40,7 @@ public struct AiProblem: Equatable, Sendable {
         var causes = (error as? AllKeysFailedError)?.causes ?? []
         if causes.isEmpty { causes = [.init(provider: "", error: error)] }
         // Nhiều nguồn cùng lỗi thì nói về lỗi người dùng xử lý được dễ nhất.
-        let kinds = causes.map { kind(of: $0.error) }
+        let kinds = causes.map { classify($0.error) }
         let kind = Kind.allCases.first(where: kinds.contains) ?? .other
         let same = zip(causes, kinds).filter { $0.1 == kind }.map(\.0)
         var names: [String] = [], others = ""
