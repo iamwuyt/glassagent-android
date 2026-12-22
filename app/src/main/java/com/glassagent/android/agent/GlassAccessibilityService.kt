@@ -5,12 +5,17 @@ import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Path
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Display
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.glassagent.android.assist.Assistant
 import com.glassagent.android.data.AppState
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -28,7 +33,33 @@ class GlassAccessibilityService : AccessibilityService() {
         }
     }
 
-    private val volumeHold = LongPressDetector(2000L)
+    private val main = Handler(Looper.getMainLooper())
+
+    // Android chỉ gửi cho Trợ năng 1 sự kiện nhấn và 1 sự kiện nhả (không có sự kiện lặp), nên phải tự hẹn giờ khi giữ phím.
+    private val holdToStop = Runnable {
+        if (AppState.volumeStop.value && AgentRuntime.ui.value.running) {
+            AppState.log("Agent", "Dừng khẩn cấp bằng phím âm lượng")
+            AgentRuntime.stop()
+        }
+    }
+    private var volumeBefore = -1
+    private var assistFired = false
+    private val holdToAssist = Runnable {
+        if (Assistant.locked(this) || audio().mode != AudioManager.MODE_NORMAL) return@Runnable
+        assistFired = true
+        restoreVolume()
+        Assistant.open(this)
+    }
+
+    private fun audio() = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    /** Giữ phím làm âm lượng nhạc tăng dần: trả về mức trước khi giữ. */
+    private fun restoreVolume() {
+        try {
+            if (volumeBefore >= 0) audio().setStreamVolume(AudioManager.STREAM_MUSIC, volumeBefore, 0)
+        } catch (_: Exception) {
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -41,23 +72,35 @@ class GlassAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         instance = null
+        main.removeCallbacks(holdToStop)
+        main.removeCallbacks(holdToAssist)
         AppState.log("Agent", "Dịch vụ Trợ năng đã ngắt")
         AgentRuntime.onAccessibilityLost(applicationContext)
         return super.onUnbind(intent)
     }
 
-    /** Giữ phím giảm âm lượng 2 giây để dừng khẩn cấp mọi thao tác. Không chặn phím khi không có tác vụ. */
-    override fun onKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (event.keyCode != android.view.KeyEvent.KEYCODE_VOLUME_DOWN) return false
-        if (!AppState.volumeStop.value || !AgentRuntime.ui.value.running) {
-            volumeHold.onEvent(false, event.eventTime)
-            return false
-        }
-        val down = event.action == android.view.KeyEvent.ACTION_DOWN
-        if (volumeHold.onEvent(down, event.eventTime)) {
-            AppState.log("Agent", "Dừng khẩn cấp bằng phím âm lượng")
-            AgentRuntime.stop()
-            return true
+    /**
+     * Giữ phím giảm âm lượng 2 giây: dừng khẩn cấp. Giữ phím tăng âm lượng 0,8 giây: gọi trợ lý giọng nói.
+     * Không bao giờ chặn phím, nên bấm ngắn vẫn chỉnh âm lượng (và chụp ảnh) như bình thường.
+     */
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val down = event.action == KeyEvent.ACTION_DOWN
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                main.removeCallbacks(holdToStop)
+                if (down) main.postDelayed(holdToStop, 2000L)
+            }
+            KeyEvent.KEYCODE_VOLUME_UP -> {
+                main.removeCallbacks(holdToAssist)
+                if (down && AppState.assistVolume.value) {
+                    assistFired = false
+                    volumeBefore = audio().getStreamVolume(AudioManager.STREAM_MUSIC)
+                    main.postDelayed(holdToAssist, 800L)
+                } else if (!down && assistFired) {
+                    assistFired = false
+                    main.postDelayed({ restoreVolume() }, 80L)
+                }
+            }
         }
         return false
     }

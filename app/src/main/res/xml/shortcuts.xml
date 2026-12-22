@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="assist"
+        android:enabled="true"
+        android:icon="@drawable/ic_assist"
+        android:shortcutShortLabel="@string/assist_short"
+        android:shortcutLongLabel="@string/assist_long">
+        <intent
+            android:action="android.intent.action.ASSIST"
+            android:targetPackage="com.glassagent.android"
+            android:targetClass="com.glassagent.android.assist.AssistActivity" />
+    </shortcut>
+</shortcuts>

@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">GlassAgent</string>
     <string name="accessibility_desc">Cho phép GlassAgent đọc giao diện màn hình, chạm, vuốt và nhập liệu để thực hiện tác vụ do bạn giao.</string>
+    <string name="assist_short">Trợ lý</string>
+    <string name="assist_long">Ra lệnh bằng giọng nói</string>
 </resources>

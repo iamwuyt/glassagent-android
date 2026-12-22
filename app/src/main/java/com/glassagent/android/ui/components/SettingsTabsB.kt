@@ -474,7 +474,7 @@ fun PcTab() {
 }
 
 @Composable
-private fun PermRow(label: String, ok: Boolean, onFix: () -> Unit) {
+internal fun PermRow(label: String, ok: Boolean, onFix: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         GText(label, modifier = Modifier.weight(1f).padding(end = 10.dp), size = 11.5f, weight = FontWeight.Medium, maxLines = 2)
         GSwitch(ok) { if (!ok) onFix() else onFix() }

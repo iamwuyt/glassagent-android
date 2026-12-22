@@ -65,11 +65,21 @@ data class RunRequest(
     /** Số lượt phải chạy; [Rounds.LOOP] = lặp tới khi hết thời lượng hoặc đủ mục tiêu. */
     val rounds: Int = Rounds.LOOP,
     val sessionId: String? = null,
+    /** Yêu cầu từ trợ lý giọng nói: báo lại kết quả qua [AgentRuntime.onVoiceRun]. */
+    val voice: Boolean = false,
 ) {
     /** Đếm theo lượt thì không cắt ngang vì hết giờ. */
     val noDeadline: Boolean get() = infinite || (rounds > 0 && runMode != "ai")
 
     fun sameJob(o: RunRequest): Boolean = skill?.id == o.skill?.id && prompt == o.prompt && rounds == o.rounds
+}
+
+/** Điều trợ lý giọng nói cần đọc cho người dùng trong lúc Agent chạy. */
+sealed class VoiceRunEvent {
+    data class Approval(val label: String) : VoiceRunEvent()
+
+    /** [question] khác null khi Agent dừng để hỏi lại người dùng. */
+    data class Done(val summary: String, val success: Boolean, val question: String?) : VoiceRunEvent()
 }
 
 data class AgentAction(
@@ -82,7 +92,7 @@ data class AgentAction(
     val reason: String = "",
 )
 
-class RunStop(val summary: String, val success: Boolean) : Exception(summary)
+class RunStop(val summary: String, val success: Boolean, val question: String? = null) : Exception(summary)
 
 object AgentRuntime {
     val ui = MutableStateFlow(RunUi())
@@ -91,6 +101,12 @@ object AgentRuntime {
     private var tick: Job? = null
     private val queue = RunQueue<RunRequest> { a, b -> a.sameJob(b) }
     private var approval: CompletableDeferred<Boolean>? = null
+
+    /** Trợ lý giọng nói đăng ký nhận diễn biến của các lượt chạy do nó yêu cầu. */
+    var onVoiceRun: ((VoiceRunEvent) -> Unit)? = null
+
+    @Volatile
+    private var runVoice = false
 
     @Volatile
     private var deadline: Long = Long.MAX_VALUE
@@ -147,11 +163,12 @@ object AgentRuntime {
     fun overlayOk(ctx: Context): Boolean = Settings.canDrawOverlays(ctx)
 
     // ---------------- Điểm vào ----------------
-    fun startPrompt(ctx: Context, prompt: String, sessionId: String? = null) {
+    fun startPrompt(ctx: Context, prompt: String, sessionId: String? = null, voice: Boolean = false) {
         val req = RunRequest(
             label = prompt.take(60), prompt = prompt, skill = null, runMode = "ai",
             humanize = AppState.humanize.value, infinite = false,
-            durationSec = AppState.durationSec.value.coerceAtLeast(120), targetLimit = null, sessionId = sessionId,
+            durationSec = AppState.durationSec.value.coerceAtLeast(if (voice) 300 else 120), targetLimit = null,
+            sessionId = sessionId, voice = voice,
         )
         begin(ctx, req)
     }
@@ -163,14 +180,16 @@ object AgentRuntime {
         rounds: Int = skill.rounds,
         startStep: Int = 0,
         startRound: Int = 0,
+        voice: Boolean = false,
     ) {
         val loop = rounds <= Rounds.LOOP
         val req = RunRequest(
             label = skill.name, prompt = null, skill = skill, runMode = AppState.runMode.value,
             humanize = AppState.humanize.value, infinite = loop && AppState.loopInfinite.value,
-            durationSec = AppState.durationSec.value,
+            // Chạy theo số lượt thì thời lượng chỉ là mức chặn trên của mỗi lượt Thuần AI, không phải thời gian lặp.
+            durationSec = if (loop) AppState.durationSec.value else AppState.durationSec.value.coerceAtLeast(600),
             targetLimit = if (loop && AppState.targetLimitOn.value) AppState.targetLimit.value else null,
-            startStep = startStep, startRound = startRound, rounds = Rounds.clamp(rounds), sessionId = sessionId,
+            startStep = startStep, startRound = startRound, rounds = Rounds.clamp(rounds), sessionId = sessionId, voice = voice,
         )
         begin(ctx, req)
     }
@@ -179,7 +198,7 @@ object AgentRuntime {
     /** Hệ thống tắt Dịch vụ Trợ năng khi đang chạy: lưu bước, báo người dùng, dừng gọn. */
     fun onAccessibilityLost(ctx: Context) {
         if (!ui.value.running) return
-        val sk = runSkill
+        val sk = runSkill?.takeIf { !runVoice }
         if (sk != null) {
             Checkpoint.save(ctx, Checkpoint.Point(sk.id, curStep, roundsDone, System.currentTimeMillis(), runRounds))
             lostA11y = true
@@ -237,6 +256,15 @@ object AgentRuntime {
         return true
     }
 
+    /** Người dùng vừa ra lệnh bằng giọng nói: làm ngay, dừng việc đang chạy và nói rõ. Hàng chờ được giữ để chạy sau. */
+    private fun stopForVoice(req: RunRequest) {
+        approval?.complete(false)
+        runCounter++
+        runVoice = false
+        stopInternal()
+        finish(runSession, "Đã dừng để làm yêu cầu bằng giọng nói: ${req.label}", false, runSkill)
+    }
+
     /** Chạy việc kế tiếp trong hàng chờ (nghỉ một nhịp để người dùng kịp thấy kết quả việc vừa xong). */
     private fun startNextLater() {
         if (queue.size == 0) return
@@ -270,12 +298,13 @@ object AgentRuntime {
             startNextLater()
             return
         }
-        if (enqueueIfBusy(req)) return
+        if (req.voice && ui.value.running) stopForVoice(req) else if (enqueueIfBusy(req)) return
         stopInternal()
         val myId = ++runCounter
         runSession = sessionId
         runSkill = req.skill
         runRounds = req.rounds
+        runVoice = req.voice
         roundsDone = req.startRound
         curStep = req.startStep
         dryAll = false
@@ -316,10 +345,12 @@ object AgentRuntime {
         }
         job = scope.launch(rateHook) {
             try {
+                // Chờ khung trợ lý đóng hẳn để Agent đọc đúng ứng dụng phía sau.
+                if (req.voice) delay(900)
                 execute(ctx, req, sessionId)
                 if (myId == runCounter) finish(sessionId, "Hoàn tất ${roundsDone} lượt", true, req.skill)
             } catch (e: RunStop) {
-                if (myId == runCounter) finish(sessionId, e.summary, e.success, req.skill)
+                if (myId == runCounter) finish(sessionId, e.summary, e.success, req.skill, e.question)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -335,6 +366,7 @@ object AgentRuntime {
         approval?.complete(false)
         val had = ui.value.running
         runCounter++
+        runVoice = false // người dùng tự bấm dừng thì không cần đọc lại
         stopInternal()
         val dropped = dropQueue()
         if (had) {
@@ -404,7 +436,7 @@ object AgentRuntime {
         ui.update { it.copy(title = title, desc = desc, pulse = it.pulse + 1) }
     }
 
-    private fun finish(sessionId: String?, summary: String, success: Boolean, skill: Skill?) {
+    private fun finish(sessionId: String?, summary: String, success: Boolean, skill: Skill?, question: String? = null) {
         tick?.cancel()
         releaseWake()
         if (!lostA11y) Checkpoint.clear(AppState.app)
@@ -415,6 +447,10 @@ object AgentRuntime {
         ui.update { it.copy(running = false, paused = false, approvalText = null, title = summary, desc = "", rounds = roundsDone) }
         AppState.log("Agent", summary)
         say(sessionId, summary)
+        if (runVoice) {
+            runVoice = false
+            onVoiceRun?.invoke(VoiceRunEvent.Done(summary, success, question))
+        }
         if (skill != null) updateSkillStats(skill, success)
         if (AppState.autoLearn.value && skill != null && roundsDone > 0) {
             AppState.addMemory("Tự học", "Chạy ${skill.name}: $roundsDone lượt. $summary")
@@ -514,7 +550,8 @@ object AgentRuntime {
     private suspend fun execute(ctx: Context, req: RunRequest, sessionId: String?) {
         val svc = GlassAccessibilityService.instance ?: throw RunStop("Chưa bật Dịch vụ Trợ năng", false)
         val stopCfg = StopConfig(
-            AppState.lowBattery.value, AppState.wifiLost.value, AppState.captcha.value, req.targetLimit,
+            // Trợ lý giọng nói hay dùng lúc ra ngoài: chạy được bằng dữ liệu di động và khi pin yếu.
+            AppState.lowBattery.value && !req.voice, AppState.wifiLost.value && !req.voice, AppState.captcha.value, req.targetLimit,
         )
         say(sessionId, "Bắt đầu: ${req.label}")
         val skill = req.skill
@@ -616,6 +653,7 @@ object AgentRuntime {
         val d = CompletableDeferred<Boolean>()
         approval = d
         ui.update { it.copy(approvalText = text, approvalKind = kind) }
+        if (runVoice) onVoiceRun?.invoke(VoiceRunEvent.Approval(text))
         val r = withTimeoutOrNull(timeoutMs) { d.await() } ?: false
         ui.update { it.copy(approvalText = null, approvalKind = "risk") }
         approval = null
@@ -653,7 +691,8 @@ object AgentRuntime {
             if (System.currentTimeMillis() >= deadline) return
             val svc = GlassAccessibilityService.instance ?: throw RunStop("Trợ năng bị tắt ở bước ${i + 1}", false)
             curStep = i
-            Checkpoint.save(ctx, Checkpoint.Point(skill.id, i, roundsDone, System.currentTimeMillis(), req.rounds))
+            // Yêu cầu bằng giọng nói chỉ làm lúc đó, không tự chạy lại khi Trợ năng bật lại.
+            if (!req.voice) Checkpoint.save(ctx, Checkpoint.Point(skill.id, i, roundsDone, System.currentTimeMillis(), req.rounds))
             val title = "Bước ${i + 1}/$n"
             setStep(title, describe(step))
             val label = listOf(step.targetText, step.resourceId.substringAfterLast("/"), step.text).joinToString(" ")
@@ -904,7 +943,7 @@ object AgentRuntime {
 
             when (act.action) {
                 "done" -> return if (act.text.isNotBlank()) act.text.take(200) else "Đã hoàn thành mục tiêu"
-                "ask" -> throw RunStop("Cần bạn trả lời: " + act.text.take(160), false)
+                "ask" -> throw RunStop("Cần bạn trả lời: " + act.text.take(160), false, act.text.take(300).ifBlank { null })
                 "wait" -> delay(1500)
                 "back" -> svc.back()
                 "home" -> svc.home()
