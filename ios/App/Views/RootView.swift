@@ -398,7 +398,7 @@ private struct Composer: View {
                 if app.busy {
                     circle("stop.fill", "Dừng") { app.stop() }
                 } else {
-                    circle("arrow.up", "Gửi") { focused = false; app.send() }.disabled(nothing).opacity(nothing ? 0.45 : 1)
+                    circle("arrow.up", "Gửi") { focused = nothing; app.send() }
                 }
             }
         }
