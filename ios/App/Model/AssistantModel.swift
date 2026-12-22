@@ -142,7 +142,8 @@ final class AssistantModel {
     func commandChanged(_ id: String, _ state: CommandState, _ message: String) {
         guard waiting == id else { return }
         switch state {
-        case .approval: reply = "Máy kia đang chờ bạn duyệt: " + message
+        case .approval: reply = "Cần bạn duyệt: " + message
+        case .paused: reply = "Đang tạm dừng."
         case .queued: reply = "Máy kia đang bận, lệnh đã xếp hàng."
         case .sent, .running: reply = "Đang làm…"
         case .done, .error, .rejected:
@@ -203,7 +204,7 @@ final class AssistantModel {
         case .answer(let t): return Outcome(text: t)
         case .remote(let target, let command):
             guard allowRemote else { return Outcome(ok: false, text: "iPhone không chuyển tiếp lệnh nhận từ máy khác.") }
-            guard app.link.online else { return Outcome(ok: false, text: "Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối.") }
+            guard app.link.online else { return Outcome(ok: false, text: "Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối PC LAN.") }
             guard let id = target == .pc ? "pc" : android?.id else { return Outcome(ok: false, text: "Điện thoại Android chưa kết nối với máy tính.") }
             return Outcome(text: "Đã giao cho \(app.link.name(of: id)): \(command)", command: app.link.command(command, to: id))
         case .openApp(let link, let query):

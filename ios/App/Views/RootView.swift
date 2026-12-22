@@ -17,6 +17,7 @@ struct RootView: View {
             Backdrop(theme: app.settings.theme)
             VStack(spacing: 0) {
                 TopBar(openHistory: { open(.history) }, openSettings: { open(.settings) })
+                if let run = LiveRun.front(link.runs) { MiniBar(run: run).transition(.move(edge: .top).combined(with: .opacity)) }
                 if app.current.messages.isEmpty { EmptyState(openFiles: { sheet = .files }) } else { Transcript() }
                 Composer(openFiles: { sheet = .files })
             }
@@ -25,7 +26,7 @@ struct RootView: View {
         .sheet(item: $sheet) { s in
             switch s {
             case .history: HistoryView()
-            case .settings: SettingsView()
+            case .settings: settings
             case .files: FilesView()
             case .sound: NavigationStack { SoundPage() }
             }
@@ -39,6 +40,7 @@ struct RootView: View {
             }
         }
         .overlay { if let intro = app.intro { IntroView(intro: intro) { app.closeIntro() } } }
+        .overlay { opening }
         .fullScreenCover(isPresented: $app.showAssistant) { AssistantView() }
         .onChange(of: app.showAssistant) { _, on in
             guard on else { return }
@@ -50,7 +52,26 @@ struct RootView: View {
         .onChange(of: link.online) { _, on in if on { sounds.sfx("lan_sync") } }
         #if DEBUG
         .onAppear { if let s = Demo.sheet { sheet = s } }
+        .overlay { if Demo.name == "live" { LockScreenDemo() } }
         #endif
+    }
+
+    private var settings: SettingsView {
+        #if DEBUG
+        SettingsView(group: Demo.group ?? .model)
+        #else
+        SettingsView()
+        #endif
+    }
+
+    @ViewBuilder
+    private var opening: some View {
+        let light = app.settings.look.scheme(over: app.settings.theme) == .light
+        switch app.opening {
+        case .waiting: SplashFrame.ground(light).ignoresSafeArea()
+        case .splash: SplashView(name: app.settings.userName, light: light) { app.closeSplash() }
+        case .done: EmptyView()
+        }
     }
 
     private func open(_ s: Sheet) {
@@ -350,21 +371,9 @@ private struct CommandHeader: View {
                 ProgressView().controlSize(.small)
             }
             Text(message.device).fontWeight(.semibold)
-            Text(label(s)).foregroundStyle(.secondary)
+            Text(s.label).foregroundStyle(.secondary)
         }
         .font(.footnote)
-    }
-
-    private func label(_ s: CommandState) -> String {
-        switch s {
-        case .sent: return "đã gửi"
-        case .queued: return "đã xếp hàng"
-        case .running: return "đang làm"
-        case .approval: return "chờ duyệt trên máy đó"
-        case .done: return "xong"
-        case .error: return "lỗi"
-        case .rejected: return "không nhận lệnh"
-        }
     }
 }
 

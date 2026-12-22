@@ -30,6 +30,7 @@ public enum Cue: Equatable, Sendable {
         case .done: return .sfx("done")
         case .error: return .sfx("confused_tilt")
         case .rejected: return .sfx("reject_cancel")
+        case .paused: return .sfx("pause")
         case .sent, .queued, .running: return nil
         }
     }

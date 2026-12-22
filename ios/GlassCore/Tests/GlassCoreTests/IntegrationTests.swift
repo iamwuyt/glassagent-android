@@ -27,7 +27,7 @@ final class IntegrationTests: XCTestCase {
         func result(_ id: String) async throws -> String {
             var text = ""
             try await until("kết quả \(id)") {
-                for case .status(id, let s, let m) in messages where s.finished { text = "\(s.rawValue): \(m)" }
+                for case .status(id, let s, let m, _) in messages where s.finished { text = "\(s.rawValue): \(m)" }
                 return !text.isEmpty
             }
             return text
@@ -60,6 +60,25 @@ final class IntegrationTests: XCTestCase {
             _ = try await redeem(pin)
             XCTFail("Mỗi mã chỉ dùng một lần")
         } catch is PinError {}
+    }
+
+    /// Duyệt một thao tác của PC ngay trên iPhone.
+    func testApprovalWithRealPC() async throws {
+        guard env["GLASS_CONTROL"] != nil else { throw XCTSkip("PC này chưa cho điều khiển từ xa") }
+        let phone = Phone("iphone-duyet-1234")
+        await phone.link.connect(try pairing())
+        try await phone.until("nối") { phone.states.last?.isOnline == true }
+        var run = LiveRun(id: "duyet-1", prompt: "xin duyệt", device: "PC")
+        await phone.link.send("agent_dispatch", to: "pc", ["cmdId": run.id, "prompt": run.prompt])
+        try await phone.until("câu hỏi duyệt") {
+            for case .status("duyet-1", .approval, let m, let p) in phone.messages { run.apply(.approval, m, p) }
+            return !run.card().ask.isEmpty
+        }
+        XCTAssertEqual([run.card().line, run.card().stepText, run.card().leftText], ["Bấm Đăng", "Bước 2", "3:20"])
+        await phone.link.send("cmd_control", to: "pc", ["cmdId": run.id, "action": RunAction.allow.rawValue, "ask": run.ask])
+        let answer = try await phone.result(run.id)
+        XCTAssertEqual(answer, "done: PC nhận: s1 allow")
+        await phone.link.disconnect()
     }
 
     func testEverythingWithRealPC() async throws {

@@ -29,7 +29,7 @@ struct GlassAgentApp: App {
             case .active:
                 app.link.wake()
                 // Mở thẳng vào trợ lý thì không chiếu mở đầu.
-                if !greeted && !app.showAssistant { app.welcome() }
+                if !greeted { if app.showAssistant { app.skipWelcome() } else { app.welcome() } }
                 greeted = true
             case .background:
                 app.saveNow()

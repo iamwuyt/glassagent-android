@@ -17,6 +17,7 @@ ios/GlassAgent.xcodeproj/
 .build/
 DerivedData/
 ios/App/Info.plist
+ios/Widgets/Info.plist
 ios/build*/
 ios/out/
 ios/shots/

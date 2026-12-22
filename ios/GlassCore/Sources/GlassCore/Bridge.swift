@@ -73,7 +73,7 @@ public struct RemoteSkill: Identifiable, Equatable, Sendable {
 }
 
 public enum CommandState: String, Sendable, Codable {
-    case sent, queued, running, approval, done, error, rejected
+    case sent, queued, running, approval, paused, done, error, rejected
     public var finished: Bool { [.done, .error, .rejected].contains(self) }
 }
 
@@ -94,7 +94,7 @@ public enum BridgeMessage: Equatable, Sendable {
     case skills(from: String, [RemoteSkill])
     case skillRequest(from: String?)
     case command(id: String, prompt: String, from: String?, fromName: String)
-    case status(id: String, CommandState, message: String)
+    case status(id: String, CommandState, message: String, CommandProgress)
     case routeError(type: String, commandId: String, message: String)
     case clipboard(text: String, fromName: String)
     case keyRequest(from: String?)
@@ -129,7 +129,7 @@ public enum BridgeMessage: Equatable, Sendable {
         case "agent_dispatch": return .command(id: p.str("cmdId"), prompt: p.str("prompt").trimmed, from: from, fromName: name)
         case "cmd_status":
             guard let s = CommandState(rawValue: p.str("state")) else { return .ignored("cmd_status") }
-            return .status(id: p.str("cmdId"), s, message: p.str("message"))
+            return .status(id: p.str("cmdId"), s, message: p.str("message"), CommandProgress(json: p))
         case "route_error": return .routeError(type: p.str("type"), commandId: p.str("cmdId"), message: p.str("message", "Không gửi được tới máy nhận."))
         case "clipboard_sync" where p.str("source", "pc") == "pc" && !p.str("text").isEmpty: return .clipboard(text: p.str("text"), fromName: name)
         case "key_sync_request": return .keyRequest(from: from)

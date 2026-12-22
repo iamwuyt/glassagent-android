@@ -6,7 +6,8 @@ import SwiftUI
 @MainActor
 enum Demo {
     static let name = UserDefaults.standard.string(forKey: "demo")
-    static var sheet: RootView.Sheet? { name == "settings" ? .settings : name == "files" ? .files : name == "history" ? .history : name == "sound" ? .sound : nil }
+    static var group: SettingsGroup? { name.flatMap { $0.hasPrefix("settings-") ? SettingsGroup(rawValue: String($0.dropFirst(9))) : nil } }
+    static var sheet: RootView.Sheet? { group != nil ? .settings : name == "files" ? .files : name == "history" ? .history : name == "sound" ? .sound : nil }
 
     static func applyIfAsked() {
         guard let name else { return }
@@ -37,11 +38,18 @@ enum Demo {
                 Message(fromUser: false, text: "", commandId: "b", commandState: .running, device: "PC của Quýt"),
             ]
         case "device-empty": c.mode = .device
+        case "minibar", "minibar-ask", "minibar-pill", "minibar-orb": runs(app, name)
         case "assistant": app.showAssistant = true
         case "sound": Task { try? await Task.sleep(for: .seconds(1)); sounds.sfx("done"); sounds.track("sunset") }
         case "quota", "key", "offline":
             c.messages = [Message(fromUser: true, text: "Viết giúp mình 3 ý tưởng bài đăng cho fanpage")]
         case "history": c.messages = [Message(fromUser: true, text: "Ý tưởng bài đăng")]
+        case "settings-log":
+            c.mode = .device
+            for (i, (ask, state, text)) in [("Mở Chrome tìm giá vàng hôm nay", CommandState.done, "Đã mở trang giá vàng và ghi lại bảng giá."), ("Đăng bài lên fanpage", .error, "Đã dừng trên PC."), ("Dọn thư mục Tải về", .running, "")].enumerated() {
+                c.messages.append(Message(fromUser: true, text: ask))
+                c.messages.append(Message(fromUser: false, text: text, commandId: "\(i)", commandState: state, device: "PC của Quýt", at: Date().addingTimeInterval(Double(i) * 900 - 3600)))
+            }
         default: break
         }
         app.settings.look = name == "dark" ? .dark : name == "liquid" ? .liquid : .light
@@ -70,6 +78,56 @@ enum Demo {
             app.demo(busy: [agent.id], unseen: [mail.id], trash: old)
         default: break
         }
+    }
+
+    static var ask: LiveRun {
+        var r = LiveRun(id: "demo", prompt: "Đăng bài lên fanpage", device: "PC của Quýt")
+        r.apply(.running, "", CommandProgress(step: 4, action: "Nhập văn bản (212 ký tự)", remaining: 214, limit: 300, control: true))
+        r.apply(.approval, "Bấm nút Đăng để đăng bài lên fanpage", CommandProgress(step: 4, remaining: 210, limit: 300, ask: "q1", control: true))
+        return r
+    }
+
+    static var working: LiveRun {
+        var r = LiveRun(id: "demo", prompt: "Mở Chrome tìm giá vàng hôm nay", device: "PC của Quýt")
+        r.apply(.running, "", CommandProgress(step: 3, action: "Mở trang giavang.net", remaining: 214, limit: 300, control: true))
+        return r
+    }
+
+    private static func runs(_ app: AppModel, _ name: String) {
+        app.settings.miniBar = name == "minibar-pill" ? .pill : name == "minibar-orb" ? .orb : .full
+        app.link.demo([name == "minibar-ask" ? ask : working], online: true)
+    }
+}
+
+/// Thẻ màn hình khóa vẽ ngay trong app để chụp, vì iPhone ảo trên CI không khóa màn hình được.
+struct LockScreenDemo: View {
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                card(Demo.working)
+                card(Demo.ask)
+                card(after(.paused, "", CommandProgress(remaining: 200, limit: 300, control: true)))
+                card(after(.done, "Đã mở trang giá vàng và ghi lại bảng giá.", CommandProgress()))
+                card(Demo.working, asleep: true).environment(\.colorScheme, .dark)
+                HStack(spacing: 20) {
+                    StillLumi(mood: .happy).padding(4).frame(width: 150, height: 150).background(.white, in: RoundedRectangle(cornerRadius: 24))
+                    StillLumi(mood: .happy).padding(4).frame(width: 64, height: 64).background(.gray.opacity(0.4), in: Circle())
+                }
+            }
+            .padding(16)
+        }
+        .background(Color(hex: 0x7C8BA5).ignoresSafeArea())
+    }
+
+    private func after(_ state: CommandState, _ message: String, _ p: CommandProgress) -> LiveRun {
+        var r = Demo.working
+        r.apply(state, message, p)
+        return r
+    }
+
+    private func card(_ run: LiveRun, asleep: Bool = false) -> some View {
+        RunCard(run: run.id, device: run.device, state: .init(card: run.card(), asleep: asleep))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
     }
 }
 #endif

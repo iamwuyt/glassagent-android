@@ -1,35 +1,57 @@
+import ActivityKit
+import AVFoundation
+import EventKit
 import GlassCore
+import Photos
+import Speech
 import SwiftUI
+
+/// Sáu mục Cài đặt, cùng thứ tự với bản PC và Android.
+enum SettingsGroup: String, CaseIterable, Identifiable {
+    case model, skills, link, look, log, access
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .model: return "Model AI"
+        case .skills: return "Kĩ Năng"
+        case .link: return "Kết nối PC LAN"
+        case .look: return "Giao diện"
+        case .log: return "Nhật ký"
+        case .access: return "Quyền hệ thống"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .model: return "cpu"
+        case .skills: return "square.stack.3d.up"
+        case .link: return "desktopcomputer.and.arrow.down"
+        case .look: return "paintpalette"
+        case .log: return "list.bullet.rectangle"
+        case .access: return "checkmark.shield"
+        }
+    }
+}
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
-    @Environment(LinkModel.self) private var link
     @Environment(\.dismiss) private var dismiss
+    @State private var group: SettingsGroup
+
+    init(group: SettingsGroup = .model) { _group = State(initialValue: group) }
 
     var body: some View {
-        @Bindable var app = app
         NavigationStack {
             List {
-                Section {
-                    NavigationLink { KeysPage() } label: { row("API Key", "key", "\(app.config.allKeys.count) key") }
-                    NavigationLink { RolesPage() } label: { row("Chế độ Key API", "point.3.connected.trianglepath.dotted", app.settings.roleMode ? "Bật" : "Tắt") }
-                    NavigationLink { ModelsPage() } label: { row("Model", "cpu", app.settings.chatModel) }
-                }
-                Section {
-                    NavigationLink { LinkPage() } label: { row("Kết nối", "desktopcomputer.and.arrow.down", link.online ? "Đã nối" : "Chưa nối") }
-                    NavigationLink { AssistantPage() } label: { row("Trợ lý và Siri", "waveform", "") }
-                }
-                Section("Giao diện") {
-                    TextField("Tên của bạn", text: $app.settings.userName)
-                    Picker("Màu giao diện", selection: $app.settings.look) { ForEach(Look.allCases) { Text($0.label).tag($0) } }
-                    NavigationLink { WallpaperPage() } label: { row("Hình nền", "photo", app.settings.theme.label) }
-                    NavigationLink { SoundPage() } label: { row("Âm thanh", "speaker.wave.2", app.settings.soundOn ? "Bật" : "Tắt") }
-                    Toggle("Lumi chào khi mở app", isOn: $app.settings.introOnOpen)
-                    Button("Xem lại hướng dẫn 8 bước") { app.replayTour() }
-                }
-                Section {
-                    LabeledContent("Phiên bản", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion").map { "1.0 (\($0))" } ?? "")
-                    Link("Tải bản mới nhất", destination: URL(string: "https://github.com/iamwuyt/glassagent-android/releases/tag/latest-ios")!)
+                Section { tabs.listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
+                switch group {
+                case .model: ModelSections()
+                case .skills: SkillSections { dismiss() }
+                case .link: LinkSections()
+                case .look: LookSections()
+                case .log: LogSections()
+                case .access: AccessSections()
                 }
             }
             .navigationTitle("Cài đặt").navigationBarTitleDisplayMode(.inline)
@@ -41,8 +63,258 @@ struct SettingsView: View {
         }
     }
 
-    private func row(_ title: String, _ icon: String, _ value: String) -> some View {
-        LabeledContent { Text(value).lineLimit(1) } label: { Label(title, systemImage: icon) }
+    private var tabs: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+            ForEach(SettingsGroup.allCases) { tab($0) }
+        }
+    }
+
+    private func tab(_ g: SettingsGroup) -> some View {
+        let on = g == group
+        let shape = RoundedRectangle(cornerRadius: 16)
+        return Button {
+            guard !on else { return }
+            sounds.sfx("blink")
+            group = g
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: g.icon).font(.system(size: 18, weight: .medium)).frame(height: 22)
+                Text(g.label).font(.caption.weight(on ? .semibold : .medium)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(on ? Color.lumiAccent : Color.primary)
+            .padding(.horizontal, 4).frame(maxWidth: .infinity).frame(height: 66)
+            .background(on ? Color.lumiOrange.opacity(0.12) : Color(uiColor: .secondarySystemGroupedBackground), in: shape)
+            .overlay(shape.strokeBorder(on ? Color.lumiOrange.opacity(0.6) : Color.clear, lineWidth: 1))
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+private func row(_ title: String, _ icon: String, _ value: String) -> some View {
+    LabeledContent { Text(value).lineLimit(1) } label: { Label(title, systemImage: icon) }
+}
+
+private struct ModelSections: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Section {
+            NavigationLink { KeysPage() } label: { row("API Key", "key", "\(app.config.allKeys.count) key") }
+            NavigationLink { RolesPage() } label: { row("Chế độ Key API", "point.3.connected.trianglepath.dotted", app.settings.roleMode ? "Bật" : "Tắt") }
+            NavigationLink { ModelsPage() } label: { row("Model", "cpu", app.settings.chatModel) }
+        }
+    }
+}
+
+/// Quy trình trên PC và Kĩ Năng trên Android; bấm là máy đó chạy ngay.
+private struct SkillSections: View {
+    @Environment(LinkModel.self) private var link
+    let close: () -> Void
+
+    var body: some View {
+        let phones = link.peers.filter { !(link.skills[$0.id] ?? []).isEmpty }
+        if !link.playbooks.isEmpty {
+            Section("Quy trình trên máy tính") {
+                ForEach(link.playbooks) { p in item(p.title) { link.command("", to: "pc", playbook: p) } }
+            }
+        }
+        ForEach(phones) { p in
+            Section("Kĩ Năng trên \(p.name)") {
+                ForEach(link.skills[p.id] ?? []) { s in item(s.name) { link.command("", to: p.id, skill: s) } }
+            }
+        }
+        if link.playbooks.isEmpty && phones.isEmpty {
+            Section {
+                Text(link.online ? "Các máy đang nối chưa có Kĩ Năng nào." : "Nối với máy tính để thấy và chạy các Kĩ Năng đã lưu.").foregroundStyle(.secondary)
+            } footer: { Text("iPhone không tự bấm trong app khác, nên Kĩ Năng được tạo và chạy trên PC hoặc Android.") }
+        }
+    }
+
+    private func item(_ name: String, _ run: @escaping () -> Void) -> some View {
+        Button {
+            run()
+            close()
+        } label: {
+            HStack {
+                Text(name).foregroundStyle(Color.primary).multilineTextAlignment(.leading)
+                Spacer()
+                Image(systemName: "play.fill").font(.caption).foregroundStyle(Color.lumiAccent)
+            }
+        }
+        .accessibilityHint("Chạy trên máy đó")
+    }
+}
+
+private struct LookSections: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var app = app
+        Section {
+            TextField("Tên của bạn", text: $app.settings.userName)
+            Picker("Màu giao diện", selection: $app.settings.look) { ForEach(Look.allCases) { Text($0.label).tag($0) } }
+            NavigationLink { WallpaperPage() } label: { row("Hình nền", "photo", app.settings.theme.label) }
+            NavigationLink { SoundPage() } label: { row("Âm thanh", "speaker.wave.2", app.settings.soundOn ? "Bật" : "Tắt") }
+        }
+        Section {
+            Picker("Mini-Bar", selection: $app.settings.miniBar) { ForEach(MiniBarMode.allCases) { Text($0.label).tag($0) } }
+        } footer: { Text("Hiện khi PC hoặc Android đang làm việc cho iPhone. Chạm vào Lumi trên Mini-Bar cũng đổi được dáng.") }
+        Section {
+            Toggle("Lumi chào khi mở app", isOn: $app.settings.introOnOpen)
+            Button("Xem lại hướng dẫn 8 bước") { app.replayTour() }
+        }
+    }
+}
+
+/// Các lệnh iPhone đã gửi sang máy khác và kết quả.
+private struct LogSections: View {
+    private enum Filter: String, CaseIterable, Identifiable {
+        case all = "Tất cả", live = "Đang làm", done = "Xong", bad = "Lỗi"
+        var id: String { rawValue }
+
+        func keeps(_ s: CommandState) -> Bool {
+            switch self {
+            case .all: return true
+            case .live: return !s.finished
+            case .done: return s == .done
+            case .bad: return s == .error || s == .rejected
+            }
+        }
+    }
+
+    private struct Entry: Identifiable {
+        let id: String
+        let prompt: String
+        let answer: Message
+        let state: CommandState
+        let at: Date
+    }
+
+    @Environment(AppModel.self) private var app
+    @State private var filter = Filter.all
+
+    private var entries: [Entry] {
+        let all = app.conversations.filter { $0.id != app.trash?.id }.flatMap { c in
+            c.messages.indices.compactMap { i -> Entry? in
+                let m = c.messages[i]
+                guard let id = m.commandId, let s = m.commandState else { return nil }
+                return Entry(id: id, prompt: i > 0 ? c.messages[i - 1].text : "", answer: m, state: s, at: m.at ?? c.updated)
+            }
+        }
+        return Array(all.filter { filter.keeps($0.state) }.sorted { $0.at > $1.at }.prefix(200))
+    }
+
+    var body: some View {
+        let list = entries
+        Section {
+            Picker("Lọc", selection: $filter) { ForEach(Filter.allCases) { Text($0.rawValue).tag($0) } }
+                .pickerStyle(.segmented).labelsHidden().listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+        }
+        Section {
+            ForEach(list) { line($0) }
+            if list.isEmpty { Text("Chưa có lệnh nào.").foregroundStyle(.secondary) }
+        } footer: { Text("Nhật ký từng bước nằm trên máy đã làm việc đó.") }
+    }
+
+    private func line(_ e: Entry) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(e.prompt).font(.subheadline.weight(.medium)).lineLimit(2)
+                Spacer(minLength: 8)
+                Text(e.at, format: .dateTime.day().month(.twoDigits).hour().minute()).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(e.answer.device + " · " + e.state.label).font(.caption.weight(.medium)).foregroundStyle(tint(e.state))
+            if e.state.finished && !e.answer.text.isEmpty { Text(e.answer.text).font(.footnote).foregroundStyle(.secondary).lineLimit(3) }
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func tint(_ s: CommandState) -> Color {
+        switch s {
+        case .done: return .green
+        case .error, .rejected, .approval: return .lumiAccent
+        default: return .secondary
+        }
+    }
+}
+
+extension CommandState {
+    var label: String {
+        switch self {
+        case .sent: return "đã gửi"
+        case .queued: return "đã xếp hàng"
+        case .running: return "đang làm"
+        case .approval: return "chờ duyệt"
+        case .paused: return "tạm dừng"
+        case .done: return "xong"
+        case .error: return "lỗi"
+        case .rejected: return "không nhận lệnh"
+        }
+    }
+}
+
+/// Quyền app đang có, trợ lý Siri và phiên bản.
+private struct AccessSections: View {
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.openURL) private var openURL
+    @State private var rights: [Right] = []
+
+    fileprivate struct Right: Identifiable {
+        enum State { case on, off, unasked }
+        let name: String
+        let icon: String
+        let use: String
+        let state: State
+        var id: String { name }
+    }
+
+    var body: some View {
+        Section {
+            ForEach(rights) { line($0) }
+            Button("Mở Cài đặt iPhone để đổi quyền") {
+                if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) }
+            }
+        } header: { Text("Quyền") } footer: { Text("Quyền chưa hỏi thì iPhone sẽ hỏi khi cần dùng lần đầu.") }
+        .onAppear { rights = Self.read() }
+        .onChange(of: phase) { _, now in if now == .active { rights = Self.read() } }
+        Section { NavigationLink { AssistantPage() } label: { row("Trợ lý và Siri", "waveform", "") } }
+        Section {
+            LabeledContent("Phiên bản", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion").map { "1.0 (\($0))" } ?? "")
+            Link("Tải bản mới nhất", destination: URL(string: "https://github.com/iamwuyt/glassagent-android/releases/tag/latest-ios")!)
+        }
+    }
+
+    private func line(_ r: Right) -> some View {
+        LabeledContent {
+            Text(r.state == .on ? "Đã cho phép" : r.state == .off ? "Đang tắt" : "Chưa hỏi").foregroundStyle(r.state == .on ? Color.green : r.state == .off ? Color.lumiAccent : Color.secondary)
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(r.name)
+                    Text(r.use).font(.caption).foregroundStyle(.secondary)
+                }
+            } icon: { Image(systemName: r.icon) }
+        }
+    }
+
+    private static func read() -> [Right] {
+        let mic = AVAudioApplication.shared.recordPermission
+        let speech = SFSpeechRecognizer.authorizationStatus()
+        let camera = AVCaptureDevice.authorizationStatus(for: .video)
+        let photos = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+        let reminders = EKEventStore.authorizationStatus(for: .reminder)
+        let calendar = EKEventStore.authorizationStatus(for: .event)
+        return [
+            Right(name: "Micro", icon: "mic", use: "Nghe bạn nói với Lumi", state: mic == .granted ? .on : mic == .denied ? .off : .unasked),
+            Right(name: "Nhận giọng nói", icon: "waveform", use: "Đổi lời nói thành chữ", state: speech == .authorized ? .on : speech == .notDetermined ? .unasked : .off),
+            Right(name: "Máy ảnh", icon: "camera", use: "Quét mã QR trên PC", state: camera == .authorized ? .on : camera == .notDetermined ? .unasked : .off),
+            Right(name: "Thêm ảnh", icon: "photo", use: "Lưu ảnh, video nhận từ máy khác", state: photos == .authorized ? .on : photos == .notDetermined ? .unasked : .off),
+            Right(name: "Lời nhắc", icon: "checklist", use: "Tạo lời nhắc khi bạn nhờ", state: reminders == .fullAccess ? .on : reminders == .notDetermined ? .unasked : .off),
+            Right(name: "Lịch", icon: "calendar", use: "Thêm sự kiện khi bạn nhờ", state: calendar == .fullAccess || calendar == .writeOnly ? .on : calendar == .notDetermined ? .unasked : .off),
+            Right(name: "Hoạt động trực tiếp", icon: "lock.iphone", use: "Tiến độ trên màn hình khóa", state: ActivityAuthorizationInfo().areActivitiesEnabled ? .on : .off),
+        ]
     }
 }
 
@@ -221,53 +493,49 @@ private struct RpmField: View {
     }
 }
 
-struct LinkPage: View {
+private struct LinkSections: View {
     @Environment(AppModel.self) private var app
     @Environment(LinkModel.self) private var link
     @State private var scanning = false
 
     var body: some View {
         @Bindable var app = app
-        List {
-            Section {
-                Label(link.stateText, systemImage: link.online ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(link.online ? .green : .secondary)
-                if link.online { Label(link.secure ? "Đã mã hóa" : "Chưa mã hóa, hãy cập nhật GlassAgent trên PC", systemImage: link.secure ? "lock.fill" : "lock.open") }
-                Button("Quét mã QR trên PC", systemImage: "qrcode.viewfinder") { scanning = true }
-                if link.pairing != nil {
-                    if link.state == .off { Button("Kết nối lại", systemImage: "arrow.clockwise") { link.reconnect() } } else { Button("Ngắt kết nối", systemImage: "xmark") { link.disconnect() } }
-                    Button("Quên máy tính này", systemImage: "trash", role: .destructive) { link.forget() }
-                }
-            } footer: { Text("iPhone và máy tính cần cùng mạng Wi-Fi. Android cũng nối vào cùng máy tính thì cả ba máy ra lệnh được cho nhau.") }
-            if !link.online { PinSection() }
-            if !link.peers.isEmpty {
-                Section("Các máy đang nối") {
-                    ForEach(link.peers) { p in
-                        LabeledContent { Text(p.caps.isEmpty ? "Cần cập nhật app" : p.platform == "pc" ? "PC" : p.platform == "ios" ? "iPhone" : "Android") } label: {
-                            Label(p.name, systemImage: p.platform == "pc" ? "desktopcomputer" : "iphone.gen2")
-                        }
+        Section {
+            Label(link.stateText, systemImage: link.online ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(link.online ? .green : .secondary)
+            if link.online { Label(link.secure ? "Đã mã hóa" : "Chưa mã hóa, hãy cập nhật GlassAgent trên PC", systemImage: link.secure ? "lock.fill" : "lock.open") }
+            Button("Quét mã QR trên PC", systemImage: "qrcode.viewfinder") { scanning = true }.sheet(isPresented: $scanning) { ScannerView() }
+            if link.pairing != nil {
+                if link.state == .off { Button("Kết nối lại", systemImage: "arrow.clockwise") { link.reconnect() } } else { Button("Ngắt kết nối", systemImage: "xmark") { link.disconnect() } }
+                Button("Quên máy tính này", systemImage: "trash", role: .destructive) { link.forget() }
+            }
+        } footer: { Text("iPhone và máy tính cần cùng mạng Wi-Fi. Android cũng nối vào cùng máy tính thì cả ba máy ra lệnh được cho nhau.") }
+        if !link.online { PinSection() }
+        if !link.peers.isEmpty {
+            Section("Các máy đang nối") {
+                ForEach(link.peers) { p in
+                    LabeledContent { Text(p.caps.isEmpty ? "Cần cập nhật app" : p.platform == "pc" ? "PC" : p.platform == "ios" ? "iPhone" : "Android") } label: {
+                        Label(p.name, systemImage: p.platform == "pc" ? "desktopcomputer" : "iphone.gen2")
                     }
                 }
             }
-            Section {
-                ForEach(link.peers.filter { $0.caps.contains("keys") }) { p in
-                    Button("Lấy key từ \(p.name)", systemImage: "key") { link.fetchKeys(from: p.id) }.disabled(link.askingKeys)
-                }
-                Toggle("Cho máy khác lấy key của iPhone", isOn: $app.settings.shareKeys)
-            } header: { Text("API Key") } footer: { Text(link.keyNote.isEmpty ? "Chỉ thêm key chưa có, key đã có giữ nguyên." : link.keyNote) }
-            Section("Cho phép") {
-                Toggle("Nhận lệnh từ máy khác", isOn: $app.settings.acceptCommands)
-                Toggle("Nhận ảnh, video", isOn: $app.settings.receiveFiles)
-            }
-            Section {
-                Button("Gửi nội dung vừa sao chép", systemImage: "doc.on.clipboard") { link.sendClipboard() }.disabled(!link.online)
-                if !link.clipboard.isEmpty {
-                    Text(link.clipboard).lineLimit(4)
-                    Button("Sao chép vào iPhone", systemImage: "doc.on.doc") { UIPasteboard.general.string = link.clipboard }
-                }
-            } header: { Text("Bộ nhớ tạm") } footer: { Text("Nội dung sao chép trên PC hiện ở đây.") }
         }
-        .navigationTitle("Kết nối").navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $scanning) { ScannerView() }
+        Section {
+            ForEach(link.peers.filter { $0.caps.contains("keys") }) { p in
+                Button("Lấy key từ \(p.name)", systemImage: "key") { link.fetchKeys(from: p.id) }.disabled(link.askingKeys)
+            }
+            Toggle("Cho máy khác lấy key của iPhone", isOn: $app.settings.shareKeys)
+        } header: { Text("API Key") } footer: { Text(link.keyNote.isEmpty ? "Chỉ thêm key chưa có, key đã có giữ nguyên." : link.keyNote) }
+        Section("Cho phép") {
+            Toggle("Nhận lệnh từ máy khác", isOn: $app.settings.acceptCommands)
+            Toggle("Nhận ảnh, video", isOn: $app.settings.receiveFiles)
+        }
+        Section {
+            Button("Gửi nội dung vừa sao chép", systemImage: "doc.on.clipboard") { link.sendClipboard() }.disabled(!link.online)
+            if !link.clipboard.isEmpty {
+                Text(link.clipboard).lineLimit(4)
+                Button("Sao chép vào iPhone", systemImage: "doc.on.doc") { UIPasteboard.general.string = link.clipboard }
+            }
+        } header: { Text("Bộ nhớ tạm") } footer: { Text("Nội dung sao chép trên PC hiện ở đây.") }
     }
 }
 

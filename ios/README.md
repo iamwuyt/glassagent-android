@@ -13,12 +13,13 @@ ra lệnh cho PC và Android, chuyển ảnh, video, đồng bộ API key.
 
 Apple ID miễn phí: app hết hạn sau 7 ngày. Sideloadly tự gia hạn khi máy tính đang mở và cùng Wi-Fi với iPhone.
 
-Ghép với PC: PC mở Cài đặt > Kết nối điện thoại; iPhone mở Cài đặt > Kết nối > Quét mã QR.
+Ghép với PC: PC mở Cài đặt > Kết nối điện thoại; iPhone mở Cài đặt > Kết nối PC LAN > Quét mã QR.
 
 ## Mã nguồn
 
 - `GlassCore/`: phần lõi không có giao diện (chọn key, Điều phối và Sub-Agent, hiểu câu nói, giao thức nối máy). Test: `swift test`, chạy được cả trên Linux.
 - `App/`: giao diện, giọng nói, Siri, Lời nhắc, Lịch, thư viện Ảnh.
+- `Widgets/`, `Shared/`: thẻ lệnh đang chạy trên màn hình khóa, Dynamic Island và widget Lumi. Không cần App Group nên ký bằng Apple ID miễn phí được. Khi Sideloadly hỏi về app extension thì giữ lại, bỏ đi là mất hai phần này.
 - `project.yml`: cấu hình XcodeGen. Dựng trên máy Mac: `brew install xcodegen && xcodegen generate`, rồi mở `GlassAgent.xcodeproj`.
 - `scripts/test_bridge.py`: kiểm thử chéo với cầu nối PC thật và Android giả.
 - `scripts/screenshots.sh`: chụp các màn hình trên iPhone ảo, CI in ảnh vào log.
@@ -28,4 +29,5 @@ Giao thức: [docs/giao-thuc-mobile-bridge.md](../docs/giao-thuc-mobile-bridge.m
 ## Giới hạn của iOS
 
 - App không tự bấm trong ứng dụng khác và không có cửa sổ nổi. Việc cần tự bấm thì giao cho PC hoặc Android.
+- Thẻ trên màn hình khóa đếm giờ liên tục, nhưng số bước chỉ đổi khi app còn chạy. Bấm nút trên thẻ thì iOS đánh thức app để gửi lệnh.
 - Ra nền vài chục giây là iOS dừng app: kết nối rớt, mở lại app thì tự nối và nhận kết quả còn thiếu.

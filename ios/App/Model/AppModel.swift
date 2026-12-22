@@ -37,6 +37,8 @@ struct Message: Codable, Identifiable, Equatable {
     var commandId: String?
     var commandState: CommandState?
     var device = ""
+    /// Lúc gửi lệnh; các lệnh đã lưu từ bản cũ không có.
+    var at: Date?
 }
 
 struct Conversation: Codable, Identifiable, Equatable {
@@ -80,6 +82,7 @@ struct Settings: Codable, Equatable {
     var soundVolume = 75.0
     var musicVolume = 62.0
     var introOnOpen = true
+    var miniBar = MiniBarMode.full
     var tourDone = false
     var lastIntro = ""
     var acceptCommands = true
@@ -119,6 +122,9 @@ final class AppModel {
     /// Đoạn mở đầu đang chiếu; nil khi không chiếu.
     private(set) var intro: LumiScript.Intro?
     private(set) var touring = false
+    /// Màn chào lúc mở app.
+    enum Opening { case waiting, splash, done }
+    private(set) var opening = Opening.waiting
 
     @ObservationIgnored let gateway = LlmGateway()
     @ObservationIgnored private(set) lazy var link = LinkModel(app: self)
@@ -157,6 +163,7 @@ final class AppModel {
         #if DEBUG
         if let demo = Demo.name {
             if demo == "intro" { intro = Welcome.intros.first { $0.id == "cinematic" } }
+            opening = demo == "splash" ? .splash : .done
             touring = demo.hasPrefix("tour")
             return
         }
@@ -164,10 +171,20 @@ final class AppModel {
         if settings.introOnOpen, !UIAccessibility.isReduceMotionEnabled, let next = LumiScript.pick(Welcome.intros, last: settings.lastIntro) {
             settings.lastIntro = next.id
             intro = next
+            opening = .done
         } else {
             sounds.sfx("boot")
-            touring = !settings.tourDone && !Welcome.steps.isEmpty
+            opening = .splash
         }
+    }
+
+    func closeSplash() {
+        #if DEBUG
+        if Demo.name == "splash" { return } // đứng lại để kịp chụp
+        #endif
+        guard opening == .splash else { return }
+        opening = .done
+        touring = !settings.tourDone && !Welcome.steps.isEmpty
     }
 
     func closeIntro() {
@@ -190,6 +207,7 @@ final class AppModel {
 
     /// Có việc chạy hoặc mở trợ lý thì nhường chỗ ngay.
     func skipWelcome() {
+        opening = .done
         guard intro != nil || touring else { return }
         sounds.stopMusic()
         intro = nil
@@ -296,7 +314,7 @@ final class AppModel {
         if busyIds.contains(c.id) { return Status(text: c.mode == .agent ? "Đang làm" : "Đang trả lời", tone: .live) }
         if let p = problems[c.id] { return Status(text: p.problem.title, tone: .bad) }
         if let m = c.messages.last, let s = m.commandState, !s.finished, link.online {
-            return s == .approval ? Status(text: "Chờ duyệt trên \(m.device)", tone: .ask) : Status(text: "\(m.device) đang làm", tone: .live)
+            return s == .approval ? Status(text: "Cần bạn duyệt", tone: .ask) : Status(text: s == .paused ? "Đang tạm dừng" : "\(m.device) đang làm", tone: .live)
         }
         return unseen.contains(c.id) ? Status(text: "Đã xong, chưa xem", tone: .done) : nil
     }
@@ -509,7 +527,7 @@ final class AppModel {
     /// Nét mặt của Lumi theo việc đang làm; nil khi rảnh.
     var lumiMood: LumiMood? {
         if busy { return .think }
-        if let s = current.messages.last?.commandState, !s.finished, link.online { return s == .approval ? .ask : .think }
+        if let s = current.messages.last?.commandState, !s.finished, link.online { return s == .approval ? .ask : s == .paused ? .pause : .think }
         return justDone ? .done : nil
     }
 
