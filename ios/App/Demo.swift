@@ -39,6 +39,9 @@ enum Demo {
         case "device-empty": c.mode = .device
         case "assistant": app.showAssistant = true
         case "sound": Task { try? await Task.sleep(for: .seconds(1)); sounds.sfx("done"); sounds.track("sunset") }
+        case "quota", "key", "offline":
+            c.messages = [Message(fromUser: true, text: "Viết giúp mình 3 ý tưởng bài đăng cho fanpage")]
+        case "history": c.messages = [Message(fromUser: true, text: "Ý tưởng bài đăng")]
         default: break
         }
         app.settings.look = name == "dark" ? .dark : name == "liquid" ? .liquid : .light
@@ -52,6 +55,21 @@ enum Demo {
         }
         app.current = c
         app.conversations = c.messages.isEmpty ? [] : [c]
+        func broken(_ e: Error) -> PendingProblem {
+            PendingProblem(problem: .of(AllKeysFailedError(reasons: [], causes: [.init(provider: "groq", error: e)])), autoAt: e is URLError ? Date().addingTimeInterval(15) : nil) {}
+        }
+        switch name {
+        case "quota": app.demo(problem: broken(ApiError(code: 429, detail: "rate limit", retryAfter: 8048)))
+        case "key": app.demo(problem: broken(ApiError(code: 401, detail: "invalid")))
+        case "offline": app.demo(problem: broken(URLError(.notConnectedToInternet)))
+        case "history":
+            let agent = Conversation(mode: .agent, updated: Date().addingTimeInterval(-840), messages: [Message(fromUser: true, text: "So sánh 3 mẫu xe máy điện dưới 25 triệu")])
+            let mail = Conversation(mode: .chat, updated: Date().addingTimeInterval(-7200), messages: [Message(fromUser: true, text: "Soạn email báo giá")], pinned: true)
+            let old = Conversation(mode: .chat, updated: Date().addingTimeInterval(-90000), messages: [Message(fromUser: true, text: "Bản nháp cũ")])
+            app.conversations = [c, agent, mail, old]
+            app.demo(busy: [agent.id], unseen: [mail.id], trash: old)
+        default: break
+        }
     }
 }
 #endif

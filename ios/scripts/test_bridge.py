@@ -90,6 +90,8 @@ async def main():
             **os.environ, "GLASS_PAIRING": json.dumps(qr), "GLASS_RECEIVED": str(tmp / "nhan"),
             "GLASS_FILE_SHA": hashlib.sha256(big.read_bytes()).hexdigest(), "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1",
         }
+        if hasattr(bridge, "new_pin"):  # PC bản cũ chưa có ghép bằng mã PIN
+            env.update(GLASS_PIN=bridge.new_pin()["code"], GLASS_PORT=str(PORT))
         code = await (await asyncio.create_subprocess_exec(*command, env=env)).wait()
         other.cancel()
         await bridge.stop()

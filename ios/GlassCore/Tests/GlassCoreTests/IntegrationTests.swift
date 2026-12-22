@@ -47,6 +47,21 @@ final class IntegrationTests: XCTestCase {
         return try XCTUnwrap(Pairing.parse(raw))
     }
 
+    func testPinWithRealPC() async throws {
+        guard let pin = env["GLASS_PIN"], let port = env["GLASS_PORT"].flatMap({ Int($0) }) else { throw XCTSkip("PC này chưa có ghép bằng mã PIN") }
+        func redeem(_ code: String) async throws -> Pairing { try await PinPairing.redeem(host: "127.0.0.1", port: port, pin: code, deviceName: "iPhone thử") }
+        do {
+            _ = try await redeem(pin == "000000" ? "000001" : "000000")
+            XCTFail("Mã sai mà vẫn ghép được")
+        } catch let e as PinError { XCTAssertTrue(e.message.contains("PIN"), e.message) }
+        let p = try await redeem(pin)
+        XCTAssertEqual(p.fp, try pairing().fp)
+        do {
+            _ = try await redeem(pin)
+            XCTFail("Mỗi mã chỉ dùng một lần")
+        } catch is PinError {}
+    }
+
     func testEverythingWithRealPC() async throws {
         // Bắt đầu bằng mã QR kiểu cũ (không có dấu chứng chỉ): app phải tự chuyển sang TLS.
         var p = try pairing()

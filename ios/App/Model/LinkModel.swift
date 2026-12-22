@@ -114,6 +114,8 @@ final class LinkModel {
         return true
     }
 
+    func pair(_ p: Pairing) { connect(p) }
+
     private func connect(_ p: Pairing) {
         pairing = p
         Keychain.save("pairing", p)

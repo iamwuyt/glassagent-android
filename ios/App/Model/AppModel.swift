@@ -44,8 +44,18 @@ struct Conversation: Codable, Identifiable, Equatable {
     var mode: Mode
     var updated = Date()
     var messages: [Message] = []
+    /// Để trống được vì các cuộc đã lưu từ bản cũ không có mục này.
+    var pinned: Bool?
 
     var title: String { messages.first { $0.fromUser }.map { String($0.text.prefix(60)) } ?? "Cuộc trò chuyện mới" }
+}
+
+/// Lỗi nguồn AI đang chờ người dùng xử lý và cách hỏi lại câu đang dở.
+struct PendingProblem {
+    let problem: AiProblem
+    /// Lúc tự thử lại khi mất mạng.
+    var autoAt: Date?
+    let retry: @MainActor () -> Void
 }
 
 struct Settings: Codable, Equatable {
@@ -94,7 +104,15 @@ final class AppModel {
     var draft = ""
     /// Ảnh JPEG chờ gửi kèm.
     var pendingImages: [Data] = []
-    private(set) var busy = false
+    /// Các cuộc đang chờ AI trả lời; nhiều cuộc chạy cùng lúc được.
+    private(set) var busyIds: Set<UUID> = []
+    /// Cuộc đang mở có đang chờ AI trả lời không.
+    var busy: Bool { busyIds.contains(current.id) }
+    private(set) var problems: [UUID: PendingProblem] = [:]
+    /// Cuộc vừa xong mà chưa mở xem.
+    private(set) var unseen: Set<UUID> = []
+    /// Cuộc vừa bấm xóa, còn hoàn tác được trong 5 giây.
+    private(set) var trash: Conversation?
     /// Lumi cười 3 giây sau khi làm xong việc.
     private(set) var justDone = false
     var showAssistant = false
@@ -105,7 +123,9 @@ final class AppModel {
     @ObservationIgnored let gateway = LlmGateway()
     @ObservationIgnored private(set) lazy var link = LinkModel(app: self)
     @ObservationIgnored private(set) lazy var assistant = AssistantModel(app: self)
-    @ObservationIgnored private var job: Task<Void, Never>?
+    @ObservationIgnored private var jobs: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var retries: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var emptying: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var cheer: Task<Void, Never>?
     @ObservationIgnored private var focus: Task<Void, Never>?
@@ -237,22 +257,75 @@ final class AppModel {
         }
     }
 
-    func saveNow() { Disk.save("conversations", conversations) }
+    /// Cuộc vừa xóa không được ghi lại, để app bị đóng ngay lúc đó thì nó cũng không quay về.
+    func saveNow() { Disk.save("conversations", conversations.filter { $0.id != trash?.id }) }
 
     func start(_ mode: Mode) {
-        stop()
         current = Conversation(mode: mode)
         pendingImages = []
     }
 
     func open(_ c: Conversation) {
-        stop()
-        current = c
+        // Lấy bản mới nhất, vì câu trả lời có thể vừa về trong lúc danh sách đang mở.
+        current = conversations.first { $0.id == c.id } ?? c
+        unseen.remove(c.id)
     }
 
+    func togglePin(_ c: Conversation) {
+        let on = c.pinned != true
+        if current.id == c.id { current.pinned = on }
+        if let i = conversations.firstIndex(where: { $0.id == c.id }) { conversations[i].pinned = on }
+    }
+
+    /// Danh sách để hiển thị: đang chờ người dùng lên đầu, rồi tới ghim, rồi mới nhất.
+    func listed(_ search: String, _ mode: Mode?) -> [Conversation] {
+        func rank(_ c: Conversation) -> Int { status(c)?.tone == .ask ? 2 : c.pinned == true ? 1 : 0 }
+        return conversations
+            .filter { c in c.id != trash?.id && (mode == nil || c.mode == mode) }
+            .filter { c in search.isEmpty || c.messages.contains { $0.text.localizedStandardContains(search) } }
+            .sorted { rank($0) != rank($1) ? rank($0) > rank($1) : $0.updated > $1.updated }
+    }
+
+    struct Status: Equatable {
+        enum Tone { case ask, live, bad, done }
+        let text: String
+        let tone: Tone
+    }
+
+    func status(_ c: Conversation) -> Status? {
+        if busyIds.contains(c.id) { return Status(text: c.mode == .agent ? "Đang làm" : "Đang trả lời", tone: .live) }
+        if let p = problems[c.id] { return Status(text: p.problem.title, tone: .bad) }
+        if let m = c.messages.last, let s = m.commandState, !s.finished, link.online {
+            return s == .approval ? Status(text: "Chờ duyệt trên \(m.device)", tone: .ask) : Status(text: "\(m.device) đang làm", tone: .live)
+        }
+        return unseen.contains(c.id) ? Status(text: "Đã xong, chưa xem", tone: .done) : nil
+    }
+
+    /// Xóa có hoàn tác: ẩn ngay, 5 giây sau mới xóa hẳn.
     func delete(_ c: Conversation) {
-        conversations.removeAll { $0.id == c.id }
+        emptyTrash()
+        trash = c
+        saveSoon()
         if current.id == c.id { current = Conversation(mode: c.mode) }
+        emptying = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { self?.emptyTrash() }
+        }
+    }
+
+    func undoDelete() {
+        emptying?.cancel()
+        trash = nil
+        saveSoon()
+    }
+
+    private func emptyTrash() {
+        guard let c = trash else { return }
+        undoDelete()
+        clearProblem(c.id)
+        unseen.remove(c.id)
+        halt(c.id)
+        conversations.removeAll { $0.id == c.id }
     }
 
     /// Sửa một cuộc trò chuyện, dù người dùng đã chuyển sang cuộc khác.
@@ -275,12 +348,51 @@ final class AppModel {
         }
     }
 
-    func stop() {
-        job?.cancel()
-        job = nil
-        focus?.cancel()
-        busy = false
+    /// Người dùng bấm Dừng ở cuộc đang mở.
+    func stop() { halt(current.id) }
+
+    private func halt(_ id: UUID) {
+        jobs.removeValue(forKey: id)?.cancel()
+        guard busyIds.remove(id) != nil else { return }
+        quiet()
     }
+
+    /// Không còn cuộc nào đang chạy thì tắt nhạc.
+    private func quiet() {
+        guard busyIds.isEmpty else { return }
+        focus?.cancel()
+        sounds.stopMusic()
+    }
+
+    // MARK: Lỗi nguồn AI
+
+    private func clearProblem(_ id: UUID) {
+        retries.removeValue(forKey: id)?.cancel()
+        problems[id] = nil
+    }
+
+    func retry(_ id: UUID) {
+        let again = problems[id]?.retry
+        clearProblem(id)
+        again?()
+    }
+
+    /// Để sau: cất thẻ lỗi, ghi lại một dòng để cuộc trò chuyện không bị cụt.
+    func dismissProblem(_ id: UUID) {
+        guard let p = problems[id] else { return }
+        clearProblem(id)
+        edit(id) { $0.messages.append(Message(fromUser: false, text: p.problem.title + ". Bạn gửi lại tin nhắn khi sẵn sàng.", failed: true)) }
+    }
+
+    #if DEBUG
+    /// Đặt sẵn trạng thái để chụp ảnh kiểm tra.
+    func demo(problem: PendingProblem? = nil, busy: Set<UUID> = [], unseen: Set<UUID> = [], trash: Conversation? = nil) {
+        problems = problem.map { [current.id: $0] } ?? [:]
+        busyIds = busy
+        self.unseen = unseen
+        self.trash = trash
+    }
+    #endif
 
     static let chatSystem = "Bạn là Lumi, trợ lý AI của app GlassAgent, trả lời bằng tiếng Việt, ngắn gọn, rõ ràng, thân thiện. Không dùng emoji."
 
@@ -302,22 +414,29 @@ final class AppModel {
         var turns = Self.turns(current.messages)
         turns.append(ChatTurn(.user, question, images: images.map { $0.base64EncodedString() }))
         edit(id) { $0.messages.append(Message(fromUser: true, text: question, imageCount: images.count)) }
+        clearProblem(id)
+        ask(id, mode, turns, answerId: UUID(), attempt: 0)
+    }
+
+    /// Hỏi AI cho một cuộc trò chuyện. Lỗi nguồn AI thì giữ nguyên câu hỏi để hỏi lại, mất mạng thì tự thử lại vài lần.
+    private func ask(_ id: UUID, _ mode: Mode, _ turns: [ChatTurn], answerId: UUID, attempt: Int) {
         let s = settings
-        busy = true
+        busyIds.insert(id)
         let began = Date()
         sounds.sfx("step")
         if mode == .agent {
             sounds.track("cyber")
         } else {
             // Nghĩ lâu thì có một đoạn nhạc tập trung.
+            focus?.cancel()
             focus = Task {
                 try? await Task.sleep(for: .seconds(6))
                 if !Task.isCancelled { sounds.track("focus") }
             }
         }
-        let answerId = UUID()
-        job = Task {
+        jobs[id] = Task {
             var answer = Message(id: answerId, fromUser: false, text: "")
+            var trouble: Error?
             do {
                 let r: Reply
                 if mode == .agent {
@@ -335,24 +454,46 @@ final class AppModel {
                 answer.text = "Đã dừng."
                 answer.failed = true
             } catch {
-                answer.text = friendly(error)
-                answer.failed = true
+                trouble = error
             }
-            edit(id) { c in
-                if let i = c.messages.firstIndex(where: { $0.id == answerId }) {
-                    answer.parts = c.messages[i].parts
-                    c.messages[i] = answer
-                } else {
-                    c.messages.append(answer)
+            if let trouble, !Task.isCancelled {
+                fail(id, mode, turns, answerId: answerId, attempt: attempt, trouble)
+            } else {
+                edit(id) { c in
+                    if let i = c.messages.firstIndex(where: { $0.id == answerId }) {
+                        answer.parts = c.messages[i].parts
+                        c.messages[i] = answer
+                    } else {
+                        c.messages.append(answer)
+                    }
                 }
             }
-            if !Task.isCancelled {
-                busy = false
-                focus?.cancel()
-                sounds.stopMusic()
-                if answer.failed { sounds.sfx("confused_tilt") } else { sounds.play(Cue.finished(after: mode == .agent ? Date().timeIntervalSince(began) : 0)) }
-                if !answer.failed { celebrate() }
-            }
+            guard !Task.isCancelled else { return }
+            jobs[id] = nil
+            busyIds.remove(id)
+            if id != current.id { unseen.insert(id) }
+            quiet()
+            if trouble != nil { sounds.sfx("confused_tilt") } else { sounds.play(Cue.finished(after: mode == .agent ? Date().timeIntervalSince(began) : 0)) }
+            if trouble == nil, id == current.id { celebrate() }
+        }
+    }
+
+    private func fail(_ id: UUID, _ mode: Mode, _ turns: [ChatTurn], answerId: UUID, attempt: Int, _ error: Error) {
+        let problem = AiProblem.of(error)
+        let waits = AiProblem.networkRetry
+        // Cuộc đã bị xóa thì không có gì để thử lại.
+        guard current.id == id || conversations.contains(where: { $0.id == id }) else { return }
+        let wait = problem.kind == .network && attempt < waits.count ? waits[attempt] : nil
+        problems[id] = PendingProblem(problem: problem, autoAt: wait.map { Date().addingTimeInterval($0) }) { [weak self] in
+            self?.ask(id, mode, turns, answerId: answerId, attempt: 0)
+        }
+        guard let wait else { return }
+        retries[id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard !Task.isCancelled, let self else { return }
+            problems[id] = nil
+            retries[id] = nil
+            ask(id, mode, turns, answerId: answerId, attempt: attempt + 1)
         }
     }
 

@@ -48,6 +48,7 @@ public struct Orchestrator: Sendable {
         }
         progress(tasks)
         var results = [String](repeating: "", count: tasks.count)
+        var errors: [Error] = []
         await withTaskGroup(of: (Int, Result<Reply, Error>).self) { group in
             for t in tasks {
                 group.addTask {
@@ -66,6 +67,7 @@ public struct Orchestrator: Sendable {
                     tasks[i].state = .done
                     tasks[i].by = Providers.label(reply.provider) + " · " + reply.model
                 case .failure(let e):
+                    errors.append(e)
                     tasks[i].state = .failed(friendly(e))
                 }
                 progress(tasks)
@@ -73,7 +75,11 @@ public struct Orchestrator: Sendable {
         }
         try Task.checkCancellation()
         guard results.contains(where: { !$0.isEmpty }) else {
-            throw ApiError(code: 0, detail: "Mọi Sub-Agent đều lỗi. " + tasks.compactMap { if case .failed(let m) = $0.state { return m } else { return nil } }[0])
+            if errors.contains(where: { $0 is NoKeyError }) { throw NoKeyError() }
+            throw AllKeysFailedError(
+                reasons: ["Mọi Sub-Agent đều lỗi. " + friendly(errors[0])],
+                causes: errors.flatMap { e in (e as? AllKeysFailedError)?.causes ?? [.init(provider: "", error: e)] }
+            )
         }
         let report = tasks.map { "## \($0.title)\n" + (results[$0.id].isEmpty ? "(Phần này bị lỗi, chưa có kết quả.)" : results[$0.id]) }.joined(separator: "\n\n")
         let merge = "Kết quả từ các trợ lý phụ:\n\n\(report)\n\nHãy gộp thành một câu trả lời hoàn chỉnh cho yêu cầu ở trên. Bỏ phần trùng, nói rõ phần nào bị lỗi nếu có."

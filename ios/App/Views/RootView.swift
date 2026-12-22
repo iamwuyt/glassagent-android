@@ -285,6 +285,7 @@ private struct Transcript: View {
                 LazyVStack(spacing: 14) {
                     ForEach(app.current.messages) { MessageView(message: $0) }
                     if app.busy && app.current.messages.last?.fromUser == true { ProgressView().tint(app.settings.theme.ink).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 8) }
+                    if let p = app.problems[app.current.id] { ProblemCard(id: app.current.id, pending: p) }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -292,6 +293,7 @@ private struct Transcript: View {
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
             .onChange(of: app.current.messages.count) { withAnimation { proxy.scrollTo("end") } }
+            .onChange(of: app.problems[app.current.id] == nil) { withAnimation { proxy.scrollTo("end") } }
         }
     }
 }
@@ -447,7 +449,6 @@ private struct Composer: View {
                 if app.busy {
                     circle("stop.fill", "Dừng") {
                         app.stop()
-                        sounds.stopMusic()
                         sounds.sfx("reject_cancel")
                     }
                 } else {
@@ -559,38 +560,5 @@ private struct Composer: View {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
-    }
-}
-
-private struct HistoryView: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @State private var search = ""
-
-    var body: some View {
-        let list = app.conversations.filter { c in search.isEmpty || c.messages.contains { $0.text.localizedStandardContains(search) } }
-        NavigationStack {
-            List {
-                ForEach(list) { c in
-                    Button { app.open(c); dismiss() } label: {
-                        HStack {
-                            Image(systemName: c.mode.icon).foregroundStyle(c.mode.color).frame(width: 26)
-                            VStack(alignment: .leading) {
-                                Text(c.title).lineLimit(1).foregroundStyle(.primary)
-                                Text(c.updated.formatted(.relative(presentation: .named).locale(Locale(identifier: "vi_VN")))).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                .onDelete { $0.map { list[$0] }.forEach(app.delete) }
-            }
-            .overlay { if list.isEmpty { ContentUnavailableView(search.isEmpty ? "Chưa có cuộc trò chuyện nào" : "Không tìm thấy", systemImage: "clock") } }
-            .searchable(text: $search, prompt: "Tìm trong lịch sử")
-            .navigationTitle("Lịch sử").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Đóng") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) { Button("Cuộc mới", systemImage: "square.and.pencil") { app.start(app.current.mode); dismiss() } }
-            }
-        }
     }
 }

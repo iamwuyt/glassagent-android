@@ -238,6 +238,7 @@ struct LinkPage: View {
                     Button("Quên máy tính này", systemImage: "trash", role: .destructive) { link.forget() }
                 }
             } footer: { Text("iPhone và máy tính cần cùng mạng Wi-Fi. Android cũng nối vào cùng máy tính thì cả ba máy ra lệnh được cho nhau.") }
+            if !link.online { PinSection() }
             if !link.peers.isEmpty {
                 Section("Các máy đang nối") {
                     ForEach(link.peers) { p in
@@ -267,6 +268,45 @@ struct LinkPage: View {
         }
         .navigationTitle("Kết nối").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $scanning) { ScannerView() }
+    }
+}
+
+/// Ghép với PC bằng địa chỉ và mã PIN khi không quét được QR.
+private struct PinSection: View {
+    @Environment(LinkModel.self) private var link
+    @State private var host = ""
+    @State private var pin = ""
+    @State private var note = ""
+    @State private var busy = false
+
+    var body: some View {
+        let at = PinPairing.address(host)
+        Section {
+            TextField("Địa chỉ, ví dụ 192.168.1.42", text: $host).keyboardType(.numbersAndPunctuation).autocorrectionDisabled().textInputAutocapitalization(.never)
+            TextField("Mã PIN 6 số", text: $pin).keyboardType(.numberPad)
+                .onChange(of: pin) { _, v in pin = String(v.filter(\.isNumber).prefix(6)) }
+            Button(busy ? "Đang kết nối…" : "Kết nối bằng mã PIN", systemImage: "number") { if let at { connect(at.host, at.port) } }
+                .disabled(at == nil || pin.count != 6 || busy)
+        } header: { Text("Nhập địa chỉ và mã PIN") } footer: { Text(footer(at?.host)) }
+    }
+
+    private func footer(_ host: String?) -> String {
+        if !note.isEmpty { return note }
+        if let host, let mine = PinPairing.otherNetwork(host) { return "iPhone đang ở mạng \(mine), khác mạng của PC. Hãy nối cả hai vào cùng một Wi-Fi." }
+        return "Khi không quét được QR: trên PC mở Kết nối điện thoại, bấm “Tạo mã PIN để nhập tay” rồi nhập hai dòng PC hiện ra."
+    }
+
+    private func connect(_ host: String, _ port: Int) {
+        busy = true
+        note = ""
+        Task {
+            do {
+                link.pair(try await PinPairing.redeem(host: host, port: port, pin: pin, deviceName: UIDevice.current.name))
+            } catch {
+                note = (error as? PinError)?.message ?? friendly(error)
+            }
+            busy = false
+        }
     }
 }
 
