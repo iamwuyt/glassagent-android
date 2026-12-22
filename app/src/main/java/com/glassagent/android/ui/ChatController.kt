@@ -3,28 +3,33 @@ package com.glassagent.android.ui
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
 import com.glassagent.android.agent.AgentRuntime
+import com.glassagent.android.agent.Halted
+import com.glassagent.android.ai.AiProblem
 import com.glassagent.android.ai.ChatTurn
 import com.glassagent.android.ai.ImageFallbackClient
 import com.glassagent.android.ai.KeyRouter
 import com.glassagent.android.ai.LlmGateway
-import com.glassagent.android.ai.NoKeyException
 import com.glassagent.android.ai.ProviderRouter
 import com.glassagent.android.data.AppKeySource
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Msg
+import com.glassagent.android.data.PendingProblem
 import com.glassagent.android.sound.Sounds
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Gửi tin nhắn cho 4 chế độ và ghi kết quả vào phiên hiện tại. */
+/** Gửi tin nhắn cho 4 chế độ và ghi kết quả vào đúng phiên đã hỏi. Mọi hàm chạy trên luồng giao diện. */
 object ChatController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var job: Job? = null
+    private val jobs = HashMap<String, Job>()
+    private val retries = HashMap<String, Job>()
     private var focus: Job? = null
 
     /** Ảnh đính kèm chờ gửi (JPEG base64) và đường dẫn xem trước. */
@@ -36,17 +41,11 @@ object ChatController {
         "Bạn là chuyên gia viết website. Trả lời bằng tiếng Việt, kèm đúng một khối mã html đầy đủ dạng ```html ... ``` " +
             "gồm HTML, CSS, JS trong một tệp duy nhất, responsive cho điện thoại, không phụ thuộc tệp ngoài. Không dùng emoji."
 
-    private fun turns(extraUser: String, images: List<String>): List<ChatTurn> {
-        // Tin nhắn người dùng vừa thêm đã nằm trong phiên: bỏ nó khỏi lịch sử rồi thêm lại kèm ảnh.
-        val hist = AppState.currentMessages().dropLast(1).takeLast(12)
+    /** Lịch sử của phiên kèm tin nhắn vừa thêm (tin này đã nằm trong phiên nên bỏ ra rồi thêm lại kèm ảnh). */
+    private fun turns(sid: String, extraUser: String, images: List<String>): List<ChatTurn> {
+        val hist = AppState.session(sid)?.messages.orEmpty().dropLast(1).takeLast(12)
             .map { ChatTurn(if (it.role == "user") "user" else "assistant", it.text) }
         return hist + ChatTurn("user", extraUser, images)
-    }
-
-    private fun errorText(e: Throwable): String = when (e) {
-        is NoKeyException -> "Chưa có API Key. Mở Cài đặt, tab Model AI để thêm Key."
-        is com.glassagent.android.ai.AllProvidersFailedException -> "Không gọi được AI:\n" + (e.message ?: "").take(800)
-        else -> "Lỗi: " + com.glassagent.android.ai.Http.friendly(e)
     }
 
     fun extractHtml(text: String): String? {
@@ -70,66 +69,97 @@ object ChatController {
         }
     }
 
-    private fun begin() {
-        AppState.busy = true
+    /**
+     * Gọi AI cho một phiên. Mỗi phiên có việc riêng nên chuyển sang phiên khác vẫn hỏi tiếp được.
+     * Lỗi thì giữ nguyên [work] để "Gửi lại" không phải chép lại tin nhắn; mất mạng thì tự thử lại vài lần.
+     */
+    private fun launch(sid: String, modeKey: String, attempt: Int = 0, work: suspend () -> Msg) {
+        clearProblem(sid)
+        AppState.busySessions += sid
         AppState.lastRunFailed = false
         Sounds.sfx("step")
-        focus?.cancel()
-        focus = scope.launch {
+        if (focus?.isActive != true) focus = scope.launch {
             // Nghĩ lâu thì có một đoạn nhạc tập trung.
             delay(6_000)
             Sounds.track("focus")
         }
+        jobs[sid] = scope.launch {
+            try {
+                AppState.addMsg(work(), sid, modeKey)
+                settle(sid, failed = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                fail(sid, modeKey, attempt, e, work)
+                settle(sid, failed = true)
+            }
+        }
     }
 
-    private fun settle() {
-        focus?.cancel()
-        if (!AppState.busy) return // người dùng đã bấm dừng, tiếng dừng đã phát
-        AppState.busy = false
-        Sounds.stopMusic()
-        Sounds.sfx(if (AppState.lastRunFailed) "confused_tilt" else "done")
+    private fun fail(sid: String, modeKey: String, attempt: Int, e: Exception, work: suspend () -> Msg) {
+        val problem = AiProblem.of(e)
+        AppState.log("AI", e.message?.take(400) ?: problem.title)
+        val again = { launch(sid, modeKey, 0, work) }
+        val wait = AiProblem.NETWORK_RETRY_SEC.getOrNull(attempt)?.takeIf { problem.kind == AiProblem.Kind.NETWORK }
+        AppState.problems[sid] = PendingProblem(problem, retry = again, autoAt = if (wait != null) System.currentTimeMillis() + wait * 1000L else 0)
+        if (wait != null) retries[sid] = scope.launch {
+            delay(wait * 1000L)
+            retries.remove(sid)
+            launch(sid, modeKey, attempt + 1, work)
+        }
+    }
+
+    private fun settle(sid: String, failed: Boolean) {
+        jobs.remove(sid)
+        AppState.lastRunFailed = failed
+        AppState.busySessions -= sid
+        if (sid != AppState.currentSessionId) AppState.unseen += sid
+        if (AppState.busySessions.isEmpty()) {
+            focus?.cancel()
+            Sounds.stopMusic()
+        }
+        Sounds.sfx(if (failed) "confused_tilt" else "done")
+    }
+
+    private fun clearProblem(sid: String) {
+        retries.remove(sid)?.cancel()
+        AppState.problems.remove(sid)
+    }
+
+    /** Để sau: cất thẻ lỗi, ghi lại một dòng để cuộc trò chuyện không bị cụt. */
+    fun dismissProblem(sid: String) {
+        val p = AppState.problems[sid] ?: return
+        clearProblem(sid)
+        AppState.addMsg(Msg("ai", p.problem.title + ". Bạn gửi lại tin nhắn khi sẵn sàng."), sid)
+    }
+
+    fun retry(sid: String) {
+        val again = AppState.problems[sid]?.retry ?: return
+        clearProblem(sid)
+        again()
     }
 
     private fun chat(text: String, sid: String) {
         val imgs = pendingImages.toList()
         pendingImages.clear()
-        AppState.addMsg(Msg("user", text.ifBlank { "Mô tả giúp tôi ảnh này" }, attachments = imgs.map { "ảnh" }), sid)
-        begin()
-        job = scope.launch {
-            try {
-                val r = LlmGateway.complete(
-                    AppState.roleChat.value, turns(text.ifBlank { "Mô tả giúp tôi ảnh này" }, imgs),
-                    CHAT_SYSTEM, AppState.webSearch.value, AppState.thinking.value,
-                )
-                AppState.addMsg(Msg("ai", r.text, thinking = r.thinking, sources = r.sources), sid)
-            } catch (e: Exception) {
-                AppState.lastRunFailed = true
-                AppState.addMsg(Msg("ai", errorText(e)), sid)
-            } finally {
-                settle()
-            }
+        val ask = text.ifBlank { "Mô tả giúp tôi ảnh này" }
+        AppState.addMsg(Msg("user", ask, attachments = imgs.map { "ảnh" }), sid)
+        val turns = turns(sid, ask, imgs)
+        launch(sid, "chat") {
+            val r = LlmGateway.complete(AppState.roleChat.value, turns, CHAT_SYSTEM, AppState.webSearch.value, AppState.thinking.value)
+            Msg("ai", r.text, thinking = r.thinking, sources = r.sources)
         }
     }
 
     private fun code(text: String, sid: String) {
         AppState.addMsg(Msg("user", text), sid)
-        begin()
-        job = scope.launch {
-            try {
-                val r = LlmGateway.complete(
-                    AppState.roleCode.value, turns(text, emptyList()),
-                    CODE_SYSTEM, false, AppState.thinking.value,
-                )
-                val html = extractHtml(r.text)
-                if (html != null) AppState.setCodeHtml(html, sid)
-                val shown = if (html != null) r.text.replace(Regex("```html[\\s\\S]*?```", RegexOption.IGNORE_CASE), "").trim().ifBlank { "Đã tạo trang. Mở Xem trước để xem kết quả." } else r.text
-                AppState.addMsg(Msg("ai", shown), sid, "code")
-            } catch (e: Exception) {
-                AppState.lastRunFailed = true
-                AppState.addMsg(Msg("ai", errorText(e)), sid, "code")
-            } finally {
-                settle()
-            }
+        val turns = turns(sid, text, emptyList())
+        launch(sid, "code") {
+            val r = LlmGateway.complete(AppState.roleCode.value, turns, CODE_SYSTEM, false, AppState.thinking.value)
+            val html = extractHtml(r.text)
+            if (html != null) AppState.setCodeHtml(html, sid)
+            val shown = if (html != null) r.text.replace(Regex("```html[\\s\\S]*?```", RegexOption.IGNORE_CASE), "").trim().ifBlank { "Đã tạo trang. Mở Xem trước để xem kết quả." } else r.text
+            Msg("ai", shown)
         }
     }
 
@@ -137,50 +167,51 @@ object ChatController {
         val ref = pendingImages.firstOrNull()
         pendingImages.clear()
         AppState.addMsg(Msg("user", text, attachments = if (ref != null) listOf("ảnh tham chiếu") else emptyList()), sid, "img")
-        begin()
-        job = scope.launch {
-            try {
-                val src = AppKeySource.instance
-                val gk = src?.let { KeyRouter.imageKey(it, LlmGateway.limiter) }
-                val chain = ProviderRouter.imageChain(AppState.roleImage.value, gk != null)
-                val res = ImageFallbackClient.generate(chain, text, AppState.imgRatio.value, AppState.imgStyle.value, ref, gk) { k ->
-                    if (src != null) LlmGateway.takeTurn(k, src)
-                }
-                val dir = File(ctx.filesDir, "images").apply { mkdirs() }
-                val f = File(dir, "img_" + System.currentTimeMillis() + ".png")
-                kotlinx.coroutines.withContext(Dispatchers.IO) { f.writeBytes(res.bytes) }
-                val note = if (res.notes.isEmpty()) "Nguồn: ${res.usedModel}" else "Nguồn: ${res.usedModel} (đã chuyển nguồn dự phòng)"
-                AppState.addMsg(Msg("ai", note, imagePath = f.absolutePath), sid, "img")
-            } catch (e: Exception) {
-                AppState.lastRunFailed = true
-                AppState.addMsg(Msg("ai", errorText(e)), sid, "img")
-            } finally {
-                settle()
+        val ratio = AppState.imgRatio.value
+        val style = AppState.imgStyle.value
+        launch(sid, "img") {
+            val src = AppKeySource.instance
+            val gk = src?.let { KeyRouter.imageKey(it, LlmGateway.limiter) }
+            val chain = ProviderRouter.imageChain(AppState.roleImage.value, gk != null)
+            val res = ImageFallbackClient.generate(chain, text, ratio, style, ref, gk) { k ->
+                if (src != null) LlmGateway.takeTurn(k, src)
             }
+            val dir = File(ctx.filesDir, "images").apply { mkdirs() }
+            val f = File(dir, "img_" + System.currentTimeMillis() + ".png")
+            withContext(Dispatchers.IO) { f.writeBytes(res.bytes) }
+            val note = if (res.notes.isEmpty()) "Nguồn: ${res.usedModel}" else "Nguồn: ${res.usedModel} (đã chuyển nguồn dự phòng)"
+            Msg("ai", note, imagePath = f.absolutePath)
         }
     }
 
     private fun agent(ctx: Context, text: String, sid: String) {
+        clearProblem(sid)
         AppState.addMsg(Msg("user", text), sid, "agent")
-        val err = AgentRuntime.ready(ctx)
-        if (err != null) {
-            AppState.addMsg(Msg("ai", err), sid, "agent")
-            return
-        }
-        if (!AgentRuntime.overlayOk(ctx)) {
-            AppState.addMsg(Msg("ai", "Chưa cấp quyền hiển thị trên ứng dụng khác. Mở Cài đặt, tab Quyền."), sid, "agent")
-            Pickers.requestOverlay()
+        startAgent(ctx, text, sid)
+    }
+
+    private fun startAgent(ctx: Context, text: String, sid: String) {
+        if (AgentRuntime.ready(ctx) != null || !AgentRuntime.overlayOk(ctx)) {
+            // Thẻ hướng dẫn cấp quyền hiện ngay dưới tin nhắn; đủ quyền thì bấm một nút là chạy.
+            AgentRuntime.halted.value = Halted(text.take(60), wasRunning = false, sessionId = sid, retry = { startAgent(ctx, text, sid) })
             return
         }
         val next = AgentRuntime.continueAsk(sid, text)
         if (next != null) AgentRuntime.startPrompt(ctx, next, sid, label = text) else AgentRuntime.startPrompt(ctx, text, sid)
     }
 
-    fun cancel() {
-        Sounds.stopMusic()
-        Sounds.sfx("reject_cancel")
-        job?.cancel()
-        AppState.lastRunFailed = true
-        AppState.busy = false
+    /** Phiên bị xóa hẳn: dừng mọi việc còn chạy của phiên đó. */
+    fun onSessionDeleted(sid: String) {
+        clearProblem(sid)
+        jobs.remove(sid)?.cancel()
+        if (sid in AppState.busySessions) {
+            AppState.busySessions -= sid
+            if (AppState.busySessions.isEmpty()) {
+                focus?.cancel()
+                Sounds.stopMusic()
+            }
+        }
+        val run = AgentRuntime.ui.value
+        if (run.running && run.sessionId == sid) AgentRuntime.stop()
     }
 }

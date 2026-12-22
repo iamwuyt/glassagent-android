@@ -273,11 +273,13 @@ object LlmGateway {
         onWait: (RateWait?) -> Unit = {},
     ): Reply {
         var errors = LinkedHashMap<String, String>()
+        var causes = ArrayList<Pair<String, Throwable>>()
         for (round in 0..1) {
             val plan = KeyRouter.plan(preferredModel, src, clock())
                 .filter { !vision || it.provider in VISION_PROVIDERS }
             if (plan.isEmpty()) throw NoKeyException()
             errors = LinkedHashMap()
+            causes = ArrayList()
             var onlyTransient = true
             val pending = plan.toMutableList()
             while (pending.isNotEmpty()) {
@@ -298,6 +300,7 @@ object LlmGateway {
                     val tag = ProviderRouter.providerLabel(a.provider) + " " + a.key.masked +
                         (if (a.role != KeyRouter.ROLE_KEY) " (" + a.role + ")" else "")
                     errors[tag] = Http.friendly(e)
+                    causes.add(a.provider to e)
                 } finally {
                     Http.beforeResend.remove()
                 }
@@ -308,6 +311,6 @@ object LlmGateway {
             if (soonest > 20_000L) break
             sleeper(soonest.coerceAtLeast(500L))
         }
-        throw AllProvidersFailedException(errors.entries.joinToString("\n") { it.key + ": " + it.value })
+        throw AllProvidersFailedException(errors.entries.joinToString("\n") { it.key + ": " + it.value }, causes)
     }
 }

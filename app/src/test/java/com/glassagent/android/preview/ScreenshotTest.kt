@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
+import com.glassagent.android.ai.AiProblem
 import com.glassagent.android.ui.preview.PreviewAgent
 import com.glassagent.android.ui.preview.PreviewAssistListening
 import com.glassagent.android.ui.preview.PreviewAssistProblem
@@ -20,6 +21,11 @@ import com.glassagent.android.ui.preview.PreviewHomeLiquid
 import com.glassagent.android.ui.preview.PreviewImage
 import com.glassagent.android.ui.preview.PreviewIntro
 import com.glassagent.android.ui.preview.PreviewModeMenu
+import com.glassagent.android.ui.preview.PreviewHalted
+import com.glassagent.android.ui.preview.PreviewPin
+import com.glassagent.android.ui.preview.PreviewProblem
+import com.glassagent.android.ui.preview.PreviewRunLog
+import com.glassagent.android.ui.preview.PreviewSessions
 import com.glassagent.android.ui.preview.PreviewSettingsAssist
 import com.glassagent.android.ui.preview.PreviewSettingsKeyMode
 import com.glassagent.android.ui.preview.PreviewSettingsLog
@@ -82,6 +88,7 @@ class ScreenshotTest(private val name: String) {
             "17-man-hinh-chinh", "18-chinh-kinh-long", "19-chinh-toi", "20-chat-toi", "21-chat-kinh-long",
             "22-mo-dau-minimal", "23-mo-dau-dynamic", "24-mo-dau-cute", "25-mo-dau-cinematic", "26-mo-dau-interactive",
             "27-huong-dan-1", "28-huong-dan-3", "29-huong-dan-5", "30-huong-dan-8-toi",
+            "31-het-luot-ai", "32-mat-quyen-tro-nang", "33-nhieu-phien", "34-nhat-ky-agent", "35-mat-mang-toi", "36-sai-key-kinh-long", "37-ghep-bang-pin",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -115,6 +122,13 @@ private fun Screen(name: String) {
         "28-huong-dan-3" -> PreviewTour(2)
         "29-huong-dan-5" -> PreviewTour(4)
         "30-huong-dan-8-toi" -> PreviewTour(7, "dark" to "black")
+        "31-het-luot-ai" -> PreviewProblem(AiProblem.Kind.QUOTA)
+        "32-mat-quyen-tro-nang" -> PreviewHalted()
+        "33-nhieu-phien" -> PreviewSessions()
+        "34-nhat-ky-agent" -> PreviewRunLog()
+        "35-mat-mang-toi" -> PreviewProblem(AiProblem.Kind.NETWORK, "dark" to "black")
+        "36-sai-key-kinh-long" -> PreviewProblem(AiProblem.Kind.AUTH, "liquid" to "sunset")
+        "37-ghep-bang-pin" -> PreviewPin()
         else -> PreviewSettingsPerm()
     }
 }

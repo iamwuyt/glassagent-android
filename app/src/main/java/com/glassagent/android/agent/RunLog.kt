@@ -3,6 +3,8 @@ package com.glassagent.android.agent
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Base64
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -13,30 +15,92 @@ import java.util.Locale
 
 /**
  * Nhật ký từng bước của mỗi lần chạy: bước, thời gian, kết quả, ảnh thu nhỏ khi lỗi.
- * Lưu tối đa 20 lần chạy gần nhất trong bộ nhớ riêng của app; xuất được 1 tệp JSON để gửi PC hoặc Claude.
+ * Lưu tối đa 20 lần chạy gần nhất trong bộ nhớ riêng của app; xuất được 1 tệp JSON để gửi PC hoặc Claude, nên không ghi
+ * chữ Agent đã gõ hộ người dùng.
  */
 object RunLog {
     private const val KEEP = 20
 
-    data class Entry(val t: Long, val step: String, val action: String, val ok: Boolean, val ms: Long, val note: String, val thumb: String?)
+    /** Lặp vô hạn có thể chạy cả đêm: vượt mức này thì bỏ các bước cũ nhất. */
+    private const val MAX_ENTRIES = 1000
 
-    data class Run(val id: String, val label: String, val startedAt: Long, var endedAt: Long = 0, var summary: String = "", val entries: MutableList<Entry> = ArrayList())
+    /** Tầng an toàn của một bước, cùng tên với nhật ký trên PC (backend/run_log.py). */
+    enum class Tier(val key: String, val label: String) {
+        GREEN("green", "Tầng Xanh"), ORANGE("orange", "Tầng Cam"), RED("red", "Tầng Đỏ"), STOP("smart_stop", "Smart Stop");
+
+        companion object {
+            fun of(key: String): Tier = entries.firstOrNull { it.key == key } ?: GREEN
+        }
+    }
+
+    data class Entry(
+        val t: Long,
+        val step: String,
+        val action: String,
+        val ok: Boolean,
+        val ms: Long,
+        val note: String,
+        val thumb: String?,
+        val tier: Tier = Tier.GREEN,
+        /** Số thứ tự trong lần chạy, bắt đầu từ 1. */
+        val n: Int = 0,
+        /** Điểm chạm theo tỷ lệ 0 đến 1; âm = bước không chạm vào đâu. */
+        val x: Float = -1f,
+        val y: Float = -1f,
+    )
+
+    data class Run(
+        val id: String,
+        val label: String,
+        val startedAt: Long,
+        var endedAt: Long = 0,
+        var summary: String = "",
+        val entries: MutableList<Entry> = ArrayList(),
+        val sessionId: String = "",
+    )
+
+    /** Tăng mỗi khi có bước mới hoặc lần chạy kết thúc, để màn hình nhật ký vẽ lại. */
+    val changed = MutableStateFlow(0)
 
     @Volatile
     private var current: Run? = null
 
     private fun dir(ctx: Context) = File(ctx.filesDir, "runlogs").apply { mkdirs() }
 
-    fun start(label: String): Run {
-        val r = Run("run_" + System.currentTimeMillis(), label, System.currentTimeMillis())
+    fun start(label: String, sessionId: String = ""): Run {
+        val r = Run("run_" + System.currentTimeMillis(), label, System.currentTimeMillis(), sessionId = sessionId)
         current = r
+        changed.update { it + 1 }
         return r
     }
 
-    fun add(step: String, action: String, ok: Boolean, ms: Long, note: String = "", shot: Bitmap? = null) {
+    fun add(
+        step: String, action: String, ok: Boolean, ms: Long, note: String = "", shot: Bitmap? = null,
+        tier: Tier = Tier.GREEN, x: Float = -1f, y: Float = -1f,
+    ) {
         val r = current ?: return
-        synchronized(r) { r.entries.add(Entry(System.currentTimeMillis(), step, action, ok, ms, note.take(200), shot?.let { thumb(it) })) }
+        val small = shot?.let { thumb(it) }
+        synchronized(r) {
+            val n = (r.entries.lastOrNull()?.n ?: 0) + 1
+            r.entries.add(Entry(System.currentTimeMillis(), step, action, ok, ms, note.take(200), small, tier, n, x, y))
+            if (r.entries.size > MAX_ENTRIES) r.entries.subList(0, MAX_ENTRIES / 2).clear()
+        }
+        changed.update { it + 1 }
     }
+
+    /** Bản chụp của lần chạy đang diễn ra ([id] trống) hoặc một lần đã lưu. */
+    fun load(ctx: Context, id: String? = null): Run? {
+        current?.let { r -> if (id == null || r.id == id) return synchronized(r) { r.copy(entries = r.entries.toMutableList()) } }
+        return try {
+            id?.let { fromJson(JSONObject(File(dir(ctx), "$it.json").readText())) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Lần chạy gần nhất của một phiên trò chuyện, kể cả đang chạy. */
+    fun latestOf(ctx: Context, sessionId: String): String? =
+        current?.takeIf { it.sessionId == sessionId }?.id ?: list(ctx).firstOrNull { it.sessionId == sessionId }?.id
 
     fun thumb(b: Bitmap): String {
         val w = 200
@@ -56,6 +120,7 @@ object RunLog {
             dir(ctx).listFiles()?.sortedByDescending { it.name }?.drop(KEEP)?.forEach { it.delete() }
         } catch (_: Exception) {
         }
+        changed.update { it + 1 }
     }
 
     fun toJson(r: Run): JSONObject {
@@ -63,16 +128,47 @@ object RunLog {
         synchronized(r) {
             r.entries.forEach { e ->
                 val o = JSONObject().put("time", e.t).put("step", e.step).put("action", e.action).put("ok", e.ok)
-                    .put("ms", e.ms).put("note", e.note)
+                    .put("ms", e.ms).put("note", e.note).put("tier", e.tier.key).put("n", e.n)
+                if (e.x >= 0) o.put("x", e.x.toDouble()).put("y", e.y.toDouble())
                 if (e.thumb != null) o.put("thumbJpegBase64", e.thumb)
                 a.put(o)
             }
         }
         return JSONObject().put("id", r.id).put("label", r.label).put("startedAt", r.startedAt)
-            .put("endedAt", r.endedAt).put("summary", r.summary).put("entries", a)
+            .put("endedAt", r.endedAt).put("summary", r.summary).put("sessionId", r.sessionId).put("entries", a)
     }
 
-    data class Summary(val id: String, val label: String, val startedAt: Long, val summary: String, val steps: Int, val failed: Int)
+    fun fromJson(o: JSONObject): Run {
+        val a = o.optJSONArray("entries") ?: JSONArray()
+        return Run(
+            o.optString("id"), o.optString("label"), o.optLong("startedAt"), o.optLong("endedAt"), o.optString("summary"),
+            MutableList(a.length()) { i ->
+                val e = a.getJSONObject(i)
+                Entry(
+                    e.optLong("time"), e.optString("step"), e.optString("action"), e.optBoolean("ok", true), e.optLong("ms"), e.optString("note"),
+                    e.optString("thumbJpegBase64").ifEmpty { null }, Tier.of(e.optString("tier")), e.optInt("n", i + 1),
+                    e.optDouble("x", -1.0).toFloat(), e.optDouble("y", -1.0).toFloat(),
+                )
+            },
+            o.optString("sessionId"),
+        )
+    }
+
+    /** Tóm tắt bằng chữ để dán vào tin nhắn. */
+    fun summaryText(r: Run): String {
+        val count = Tier.entries.map { t -> t to r.entries.count { it.tier == t } }.filter { it.second > 0 }
+        return listOf(
+            r.label, (r.entries.lastOrNull()?.n ?: 0).toString() + " bước, " + duration(r), count.joinToString(", ") { it.first.label + ": " + it.second },
+            r.entries.count { !it.ok }.let { if (it > 0) "$it bước không thành công" else "" }, r.summary,
+        ).filter { it.isNotBlank() }.joinToString("\n")
+    }
+
+    fun duration(r: Run, now: Long = System.currentTimeMillis()): String {
+        val s = ((if (r.endedAt > 0) r.endedAt else now) - r.startedAt).coerceAtLeast(0) / 1000
+        return if (s >= 3600) "%d giờ %02d phút".format(s / 3600, s / 60 % 60) else "%d phút %02d giây".format(s / 60, s % 60)
+    }
+
+    data class Summary(val id: String, val label: String, val startedAt: Long, val summary: String, val steps: Int, val failed: Int, val sessionId: String = "")
 
     fun list(ctx: Context): List<Summary> = (dir(ctx).listFiles() ?: emptyArray())
         .sortedByDescending { it.name }
@@ -82,7 +178,7 @@ object RunLog {
                 val es = o.optJSONArray("entries") ?: JSONArray()
                 var failed = 0
                 for (i in 0 until es.length()) if (!es.getJSONObject(i).optBoolean("ok", true)) failed++
-                Summary(o.optString("id"), o.optString("label"), o.optLong("startedAt"), o.optString("summary"), es.length(), failed)
+                Summary(o.optString("id"), o.optString("label"), o.optLong("startedAt"), o.optString("summary"), es.length(), failed, o.optString("sessionId"))
             } catch (e: Exception) {
                 null
             }
@@ -98,6 +194,13 @@ object RunLog {
             } catch (_: Exception) {
             }
         }
+        return wrap(a)
+    }
+
+    /** Tệp JSON của một lần chạy, kể cả khi đang chạy dở. */
+    fun export(r: Run): String = wrap(JSONArray().put(toJson(r)))
+
+    private fun wrap(a: JSONArray): String {
         return JSONObject().put("schema", "glassagent-runlog-1").put("exportedAt", fmt(System.currentTimeMillis()))
             .put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("runs", a).toString(2)
     }

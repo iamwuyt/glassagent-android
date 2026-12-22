@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
@@ -15,6 +16,13 @@ import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bridge.PcFiles
 import com.glassagent.android.bridge.Peer
 import com.glassagent.android.bridge.RemoteCommand
+import com.glassagent.android.agent.AgentRuntime
+import com.glassagent.android.agent.Halted
+import com.glassagent.android.agent.RunLog
+import com.glassagent.android.agent.RunUi
+import com.glassagent.android.ai.AiProblem
+import com.glassagent.android.ai.AllProvidersFailedException
+import com.glassagent.android.ai.ApiException
 import com.glassagent.android.ai.KeyRef
 import com.glassagent.android.ai.KeySlots
 import com.glassagent.android.ai.SubAgentSlot
@@ -23,9 +31,11 @@ import com.glassagent.android.assist.Assistant
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
 import com.glassagent.android.data.Msg
+import com.glassagent.android.data.PendingProblem
 import com.glassagent.android.data.Session
 import com.glassagent.android.ui.components.HistoryDrawer
 import com.glassagent.android.ui.components.ModeMenu
+import com.glassagent.android.ui.components.RunLogContent
 import com.glassagent.android.ui.components.SettingsSheet
 import com.glassagent.android.ui.components.TopBar
 import com.glassagent.android.ui.lumi.IntroScreen
@@ -82,6 +92,13 @@ object PreviewData {
         AppState.plusMenuOpen = false
         AppState.modelSub = if (keyMode) 1 else 0
         if (keyMode) demoKeyMode()
+        AppState.problems.clear()
+        AppState.busySessions = emptySet()
+        AppState.unseen = emptySet()
+        AppState.trash = null
+        AppState.logRunId = null
+        AgentRuntime.halted.value = null
+        AgentRuntime.ui.value = RunUi()
         val now = System.currentTimeMillis()
         val demo = listOf(
             Session(
@@ -134,11 +151,14 @@ object PreviewData {
 fun GlassPreviewScreen(
     mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false, keyMode: Boolean = false,
     home: Boolean = false, look: Pair<String, String> = "light" to "white",
+    /** Đặt thêm trạng thái riêng của màn hình cần xem, sau dữ liệu mẫu chung. */
+    extra: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     remember(mode, settingsTab, drawer, modeMenu, keyMode, home, look) {
         PreviewData.ensureInit(ctx)
         PreviewData.apply(mode, settingsTab, drawer, modeMenu, keyMode, home, look)
+        extra()
         true
     }
     GlassTheme {
@@ -284,6 +304,9 @@ fun PreviewIntro(id: String) {
     GlassTheme { IntroScreen(intro) {} }
 }
 
+@Composable
+fun PreviewPin() = GlassPreviewScreen(Mode.CHAT, settingsTab = 2) { PcBridge.preview(emptyList(), emptyList()) }
+
 /** Hướng dẫn ở bước [step], tính từ 0. */
 @Composable
 fun PreviewTour(step: Int, look: Pair<String, String> = "light" to "white") {
@@ -291,5 +314,59 @@ fun PreviewTour(step: Int, look: Pair<String, String> = "light" to "white") {
     Box(Modifier.fillMaxSize()) {
         GlassPreviewScreen(Mode.CHAT, home = true, look = look)
         GlassTheme { Tour(remember { Welcome.steps(ctx) }, look.first != "dark", start = step) {} }
+    }
+}
+
+/** Thẻ lỗi nguồn AI dưới một câu hỏi chưa được trả lời. */
+@Composable
+fun PreviewProblem(kind: AiProblem.Kind, look: Pair<String, String> = "light" to "white") {
+    GlassPreviewScreen(Mode.CHAT, look = look) {
+        val cause = when (kind) {
+            AiProblem.Kind.QUOTA -> ApiException(429, "rate limit", 8_048.0)
+            AiProblem.Kind.AUTH -> ApiException(401, "invalid api key")
+            else -> java.net.UnknownHostException("api.groq.com")
+        }
+        val now = System.currentTimeMillis()
+        val problem = AiProblem.of(AllProvidersFailedException("", listOf("groq" to cause)), now)
+        val id = AppState.currentSessionId
+        AppState.sessions = AppState.sessions.map { if (it.id == id) it.copy(messages = it.messages + Msg("user", "Viết giúp mình ý tưởng số 2")) else it }
+        AppState.problems[id] = PendingProblem(problem, retry = {}, autoAt = if (kind == AiProblem.Kind.NETWORK) now + 15_000 else 0)
+    }
+}
+
+@Composable
+fun PreviewHalted() {
+    GlassPreviewScreen(Mode.AGENT) { AgentRuntime.halted.value = Halted("Nhắn chào nhóm Gia đình", 4, resumes = true, sessionId = "preview-agent") }
+}
+
+/** Danh sách phiên khi có việc đang chạy nền, đang chờ duyệt và vừa bị xóa. */
+@Composable
+fun PreviewSessions() {
+    GlassPreviewScreen(Mode.CHAT, drawer = true) {
+        AgentRuntime.ui.value = RunUi(running = true, title = "Bước 4/12", approvalText = "Chạm Gửi", sessionId = "preview-agent")
+        AppState.busySessions = setOf("preview-code")
+        AppState.unseen = setOf("preview-img")
+        AppState.trash = AppState.sessions.first().copy(id = "preview-trash", title = "Bản nháp cũ")
+    }
+}
+
+@Composable
+fun PreviewRunLog() {
+    GlassPreviewScreen(Mode.AGENT)
+    val start = 1_797_900_000_000L
+    val rows = listOf(
+        Triple("Mở ứng dụng Zalo", RunLog.Tier.GREEN, true), Triple("Chạm Gia đình", RunLog.Tier.GREEN, true),
+        Triple("Nhập chữ vào Tin nhắn", RunLog.Tier.GREEN, true), Triple("Chạm Gửi", RunLog.Tier.ORANGE, true),
+        Triple("Chạm Chuyển tiền", RunLog.Tier.RED, false), Triple("Tự dừng: Pin dưới 20%", RunLog.Tier.STOP, true),
+    ).mapIndexed { i, (what, tier, ok) ->
+        RunLog.Entry(start + i * 4_000, "Bước ${i + 1}", what, ok, if (tier == RunLog.Tier.STOP) 0 else 300L + i * 60, "Tìm theo tên nút", null, tier, i + 1, 0.82f, 0.91f)
+    }
+    GlassTheme {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            RunLogContent(
+                RunLog.Run("preview", "Mở Zalo gửi lời chào", start, 0, "", rows.toMutableList()).copy(endedAt = start + 258_000),
+                RunUi(running = true, paused = true, title = "Bước 7", desc = "Chờ bạn bấm Tiếp tục"),
+            )
+        }
     }
 }

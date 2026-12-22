@@ -63,9 +63,11 @@ fun Lumi(size: Dp, light: Boolean, modifier: Modifier = Modifier, mood: LumiMood
 @Composable
 fun rememberLumiMood(listening: Boolean = false): LumiMood? {
     val busy = AppState.busy
-    var wasBusy by remember { mutableStateOf(busy) }
-    var flash by remember { mutableStateOf<LumiMood?>(null) }
-    LaunchedEffect(busy) {
+    // Đổi sang phiên khác không phải là vừa xong việc.
+    val sid = AppState.currentSessionId
+    var wasBusy by remember(sid) { mutableStateOf(busy) }
+    var flash by remember(sid) { mutableStateOf<LumiMood?>(null) }
+    LaunchedEffect(busy, sid) {
         if (wasBusy && !busy) {
             wasBusy = false
             if (AppState.lastRunFailed) return@LaunchedEffect

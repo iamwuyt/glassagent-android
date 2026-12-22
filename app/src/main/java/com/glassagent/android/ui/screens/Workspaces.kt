@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -69,6 +70,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Greetings
+import com.glassagent.android.data.Mode
 import com.glassagent.android.data.Msg
 import com.glassagent.android.sound.Cues
 import com.glassagent.android.sound.Sounds
@@ -77,6 +79,9 @@ import com.glassagent.android.ui.ImageUtil
 import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.components.CapsuleComposer
 import com.glassagent.android.ui.components.Divider
+import com.glassagent.android.ui.components.HaltedCard
+import com.glassagent.android.ui.components.ProblemCard
+import com.glassagent.android.ui.components.RunLogPill
 import com.glassagent.android.ui.components.GBtn
 import com.glassagent.android.ui.components.GSwitch
 import com.glassagent.android.ui.components.GText
@@ -212,13 +217,18 @@ private fun TypingRow() {
 private fun MessageList(modifier: Modifier = Modifier, itemContent: @Composable (Int, Msg) -> Unit = { _, m -> Bubble(m) }) {
     val msgs = AppState.currentMessages()
     val state = rememberLazyListState()
-    LaunchedEffect(msgs.size, AppState.busy) {
-        val n = msgs.size + if (AppState.busy) 1 else 0
+    val sid = AppState.currentSessionId
+    val problem = AppState.problems[sid]
+    val halted = AgentRuntime.halted.collectAsState().value?.takeIf { AppState.mode == Mode.AGENT }
+    LaunchedEffect(msgs.size, AppState.busy, problem, halted) {
+        val n = msgs.size + listOf(AppState.busy, problem != null, halted != null).count { it }
         if (n > 0) state.animateScrollToItem(n - 1)
     }
     LazyColumn(modifier.fillMaxSize().padding(horizontal = 14.dp), state = state) {
         itemsIndexed(msgs) { i, m -> itemContent(i, m) }
         if (AppState.busy) item { TypingRow() }
+        if (problem != null) item { ProblemCard(sid, problem) }
+        if (halted != null) item { HaltedCard(halted) }
     }
 }
 
@@ -453,9 +463,12 @@ fun AgentWorkspace() {
     val voice = rememberVoice { AppState.composerDraft = it; ChatController.send(ctx) }
     val mode = AppState.runMode.value
     Box(Modifier.fillMaxSize()) {
+        val halted by AgentRuntime.halted.collectAsState()
+        LaunchedEffect(Unit) { AgentRuntime.restoreHalted(ctx) }
         Column(Modifier.fillMaxSize()) {
+            RunLogPill()
             Box(Modifier.weight(1f)) {
-                if (AppState.currentMessages().isEmpty()) {
+                if (AppState.currentMessages().isEmpty() && halted == null) {
                     LumiHome(listOf("Mở ứng dụng" to "Mở ứng dụng ", "Nhắn tin" to "Mở Zalo và nhắn cho "))
                 } else MessageList()
             }
@@ -649,6 +662,10 @@ fun CodeWorkspace() {
                     }
                 }
             }
+        }
+        // Đang xem trang thì danh sách tin nhắn bị che, thẻ lỗi phải hiện ở đây.
+        AppState.problems[AppState.currentSessionId]?.takeIf { html.isNotBlank() }?.let {
+            Box(Modifier.padding(horizontal = 14.dp)) { ProblemCard(AppState.currentSessionId, it) }
         }
         CapsuleComposer(
             hint = "Tạo website, form đặt hàng...",

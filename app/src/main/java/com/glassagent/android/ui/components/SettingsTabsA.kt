@@ -243,6 +243,8 @@ private fun RunLogCard() {
                     GText(r.label, size = 11f, weight = FontWeight.Medium, maxLines = 1)
                     GText(com.glassagent.android.agent.RunLog.fmt(r.startedAt) + " · " + r.steps + " bước · " + r.failed + " lỗi · " + r.summary, size = 9.5f, sub = true, maxLines = 2)
                 }
+                GBtn("Xem", { AppState.logRunId = r.id }, warm = true, size = 10f, v = 5.dp)
+                Box(Modifier.width(6.dp))
                 GBtn("Xuất", {
                     com.glassagent.android.ui.Pickers.exportText(r.id + ".json", com.glassagent.android.agent.RunLog.exportAll(ctx, r.id), "application/json")
                 }, size = 10f, v = 5.dp)
