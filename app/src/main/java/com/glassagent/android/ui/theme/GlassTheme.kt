@@ -130,18 +130,37 @@ data class GlassPalette(
     val panelBorder: Color,
     val shadowText: Boolean,
     val highlight: Color,
+    // bong bóng trả lời của Lumi
+    val bubbleFill: Brush = fill,
+    // chữ nằm thẳng trên hình nền, theo độ sáng của hình nền chứ không theo màu thẻ
+    val onWp: Color = text,
+    val onWpSub: Color = sub,
+    val wpLight: Boolean = light,
 )
 
 private fun v(vararg c: Long): Brush = Brush.linearGradient(c.map { Color(it) })
 
-fun paletteFor(mode: GlassMode, themeKey: String): GlassPalette {
+/** Bong bóng của người dùng: cam đậm hơn một nấc so với màu nhấn để chữ trắng đọc rõ. */
+private val UserOrange = SolidColor(Color(0xFFD4470C))
+
+/** [wpLight]: hình nền sáng hay tối. */
+fun paletteFor(mode: GlassMode, wpLight: Boolean): GlassPalette {
+    val p = basePalette(mode, wpLight)
+    return p.copy(
+        onWp = if (wpLight) Color(0xFF0F172A) else Color(0xFFF8FAFC),
+        onWpSub = if (wpLight) Color(0xFF475569) else Color(0xFFCBD5E1),
+        wpLight = wpLight,
+    )
+}
+
+private fun basePalette(mode: GlassMode, wpLight: Boolean): GlassPalette {
     val white = Color.White
     return when {
-        mode == GlassMode.LIQUID && themeKey == "terranova" -> GlassPalette(
+        mode == GlassMode.LIQUID && wpLight -> GlassPalette(
             fill = v(0x6BFFFFFF, 0x2EFFFFFF, 0x57FFFFFF), border = Color(0xD9FFFFFF),
             text = Color(0xFF0B1220), sub = Color(0xB30B1220), light = true, liquid = true,
             chip = Color(0x14000000), menuFill = Color(0xE6FFFFFF),
-            userFill = v(0x57FFFFFF, 0x24FFFFFF, 0x3DFFFFFF), userBorder = Color(0x9EFFFFFF), userText = Color(0xFF0B1220),
+            userFill = UserOrange, userBorder = Color.Transparent, userText = white,
             btnFill = v(0xADFFFFFF, 0x5CFFFFFF), btnBorder = Color(0xF0FFFFFF), btnText = Color(0xFF0B1220),
             warmFill = v(0xD6FFEDD5, 0xA6FDBA74), warmBorder = Color(0xFFFFFFFF), warmText = Color(0xFF0B1220),
             whisperFill = v(0x7AFFFFFF, 0x33FFFFFF), whisperBorder = Color(0xE0FFFFFF),
@@ -155,7 +174,7 @@ fun paletteFor(mode: GlassMode, themeKey: String): GlassPalette {
             fill = v(0x3DFFFFFF, 0x14FFFFFF, 0x2BFFFFFF), border = Color(0x70FFFFFF),
             text = white, sub = white.copy(alpha = 0.74f), light = false, liquid = true,
             chip = Color(0x24FFFFFF), menuFill = Color(0xC70A101E),
-            userFill = v(0x57FFFFFF, 0x24FFFFFF, 0x3DFFFFFF), userBorder = Color(0x9EFFFFFF), userText = white,
+            userFill = UserOrange, userBorder = Color.Transparent, userText = white,
             btnFill = v(0x52FFFFFF, 0x1FFFFFFF, 0x38FFFFFF), btnBorder = Color(0x8FFFFFFF), btnText = white,
             warmFill = v(0x5CFFEDD5, 0x4DF97316, 0x3DFB923C), warmBorder = Color(0xB8FED7AA), warmText = white,
             whisperFill = v(0x42FFFFFF, 0x14FFFFFF), whisperBorder = Color(0x75FFFFFF),
@@ -166,37 +185,39 @@ fun paletteFor(mode: GlassMode, themeKey: String): GlassPalette {
             panelBorder = Color(0x7AFFFFFF), shadowText = true, highlight = Color(0xA6FFFFFF),
         )
         mode == GlassMode.LIGHT -> GlassPalette(
-            fill = SolidColor(Color(0xDBFFFFFF)), border = Color(0x1F0F172A),
+            fill = SolidColor(white), border = Color(0x1F0F172A),
             text = Color(0xFF0F172A), sub = Color(0xFF475569), light = true, liquid = false,
-            chip = Color(0x140F172A), menuFill = Color(0xDBFFFFFF),
-            userFill = v(0xF0FFF8F1, 0xE6F1F5F9), userBorder = Color(0x290F172A), userText = Color(0xFF0F172A),
-            btnFill = v(0xF0FFFFFF, 0xE0F8F4F0), btnBorder = Color(0x290F172A), btnText = Color(0xFF0F172A),
-            warmFill = v(0xF5FFF2E4, 0xC7FED7AA), warmBorder = Color(0x5CEA580C), warmText = Color(0xFF9A3412),
-            whisperFill = v(0x9EFFFFFF, 0x9EFFFFFF), whisperBorder = Color(0x1F0F172A),
-            fieldFill = Color(0xB8FFFFFF), fieldBorder = Color(0x290F172A),
-            cardFill = Color(0x0D0F172A), cardBorder = Color(0x1F0F172A), divider = Color(0x1A0F172A),
-            label = Color(0xFFEA580C), unselFill = Color(0x0D0F172A), unselBorder = Color(0x1F0F172A), unselText = Color(0xFF1E293B),
-            drawerFill = v(0xE6FFFFFF, 0xE6FFFFFF), sheetFill = v(0xEBFFFFFF, 0xEBFFFFFF),
-            panelBorder = Color(0x1F0F172A), shadowText = false, highlight = Color(0xF5FFFFFF),
+            chip = Color(0x0F0F172A), menuFill = white,
+            userFill = UserOrange, userBorder = Color.Transparent, userText = white,
+            btnFill = SolidColor(white), btnBorder = Color(0x240F172A), btnText = Color(0xFF0F172A),
+            warmFill = SolidColor(Color(0xFFFFF1E6)), warmBorder = Color(0x73EA580C), warmText = Color(0xFF9A3412),
+            whisperFill = SolidColor(Color.Transparent), whisperBorder = Color.Transparent,
+            fieldFill = white, fieldBorder = Color(0x240F172A),
+            cardFill = Color(0xFFF8FAFC), cardBorder = Color(0x1A0F172A), divider = Color(0x1A0F172A),
+            label = Color(0xFFC2410C), unselFill = white, unselBorder = Color(0x240F172A), unselText = Color(0xFF1E293B),
+            drawerFill = SolidColor(white), sheetFill = SolidColor(white),
+            panelBorder = Color(0x1F0F172A), shadowText = false, highlight = Color.Transparent,
+            bubbleFill = SolidColor(Color(0xFFF1F5F9)),
         )
         else -> GlassPalette(
-            fill = SolidColor(Color(0xC70A101E)), border = Color(0x38FFFFFF),
+            fill = SolidColor(Color(0xFF0B0F17)), border = Color(0x24FFFFFF),
             text = Color(0xFFF8FAFC), sub = Color(0xFFCBD5E1), light = false, liquid = false,
-            chip = Color(0x1AFFFFFF), menuFill = Color(0xC70A101E),
-            userFill = v(0xDB243048, 0xE0121A2C), userBorder = Color(0x33FFFFFF), userText = Color(0xFFF8FAFC),
-            btnFill = v(0xDB222D44, 0xE00F172A), btnBorder = Color(0x42FFFFFF), btnText = Color(0xFFF8FAFC),
-            warmFill = v(0x57F97316, 0xDB1C1618), warmBorder = Color(0x8FFB923C), warmText = Color(0xFFFFEDD5),
-            whisperFill = v(0x570A101E, 0x570A101E), whisperBorder = Color(0x2EFFFFFF),
-            fieldFill = Color(0x8F0F172A), fieldBorder = Color(0x33FFFFFF),
-            cardFill = Color(0x1AFFFFFF), cardBorder = Color(0x2EFFFFFF), divider = Color(0x26FFFFFF),
+            chip = Color(0x1AFFFFFF), menuFill = Color(0xFF0B0F17),
+            userFill = UserOrange, userBorder = Color.Transparent, userText = white,
+            btnFill = SolidColor(Color(0xFF161C28)), btnBorder = Color(0x33FFFFFF), btnText = Color(0xFFF8FAFC),
+            warmFill = SolidColor(Color(0xFF3A1D0D)), warmBorder = Color(0x8FFB923C), warmText = Color(0xFFFFEDD5),
+            whisperFill = SolidColor(Color.Transparent), whisperBorder = Color.Transparent,
+            fieldFill = Color(0xFF111722), fieldBorder = Color(0x33FFFFFF),
+            cardFill = Color(0xFF111722), cardBorder = Color(0x24FFFFFF), divider = Color(0x24FFFFFF),
             label = Color(0xFFFDBA74), unselFill = Color(0x14FFFFFF), unselBorder = Color(0x29FFFFFF), unselText = white,
-            drawerFill = v(0xE00A101E, 0xE00A101E), sheetFill = v(0xE60A101E, 0xE60A101E),
-            panelBorder = Color(0x38FFFFFF), shadowText = false, highlight = Color(0x29FFFFFF),
+            drawerFill = SolidColor(Color(0xFF0B0F17)), sheetFill = SolidColor(Color(0xFF0B0F17)),
+            panelBorder = Color(0x24FFFFFF), shadowText = false, highlight = Color.Transparent,
+            bubbleFill = SolidColor(Color(0xFF161C28)),
         )
     }
 }
 
-val LocalGlass = compositionLocalOf { paletteFor(GlassMode.LIQUID, "classic") }
+val LocalGlass = compositionLocalOf { paletteFor(GlassMode.LIGHT, true) }
 
 /** Màu chấm theo chế độ làm việc (giống maket). */
 fun modeDot(mode: com.glassagent.android.data.Mode): Color = when (mode) {
@@ -209,8 +230,8 @@ fun modeDot(mode: com.glassagent.android.data.Mode): Color = when (mode) {
 @Composable
 fun GlassTheme(content: @Composable () -> Unit) {
     val mode = AppState.glass()
-    val themeKey = AppState.effectiveTheme().key
-    val p = remember(mode, themeKey) { paletteFor(mode, themeKey) }
+    val wpLight = AppState.effectiveTheme().light
+    val p = remember(mode, wpLight) { paletteFor(mode, wpLight) }
     // 1dp = 1px CSS của maket: màn hình thật luôn rộng đúng 336 đơn vị như khung điện thoại trong maket.
     val cfg = LocalConfiguration.current
     val base = LocalDensity.current
@@ -289,41 +310,81 @@ private fun DrawScope.radial(color: Color, cx: Float, cy: Float, r: Float) {
     )
 }
 
-/** Nền dự phòng giống phần nền gradient của maket khi video chưa tải được. */
-@Composable
-private fun FallbackBackground(key: String) {
-    Canvas(Modifier.fillMaxSize()) {
-        val base: List<Color> = when (key) {
-            "terranova" -> listOf(Color(0xFFEEF4FC), Color(0xFFF8FAFC), Color(0xFFE2EBF7))
-            "consentinel" -> listOf(Color(0xFF130B24), Color(0xFF24123D), Color(0xFF0E172A))
-            "equilibrium" -> listOf(Color(0xFF07131A), Color(0xFF0D2230), Color(0xFF09111E))
-            "lumen" -> listOf(Color(0xFF060A14), Color(0xFF0F172A), Color(0xFF111827))
-            else -> listOf(Color(0xFF1B2A4A), Color(0xFF3D4D6E), Color(0xFFA67458), Color(0xFF1C283E))
+/** Quầng sáng tròn, giống `radial-gradient(circle at x y, màu, transparent stop)` của CSS. */
+private fun DrawScope.glow(color: Long, cx: Float, cy: Float, stop: Float) {
+    val c = Offset(size.width * cx, size.height * cy)
+    val far = Offset(maxOf(c.x, size.width - c.x), maxOf(c.y, size.height - c.y)).getDistance()
+    drawRect(Brush.radialGradient(listOf(Color(color), Color(color).copy(alpha = 0f)), c, far * stop))
+}
+
+/** Dải màu nghiêng theo góc của CSS (0 độ hướng lên, quay theo chiều kim đồng hồ). */
+private fun DrawScope.slope(degrees: Float, vararg colors: Long) {
+    val a = Math.toRadians(degrees.toDouble())
+    val dx = kotlin.math.sin(a).toFloat()
+    val dy = -kotlin.math.cos(a).toFloat()
+    val half = (kotlin.math.abs(size.width * dx) + kotlin.math.abs(size.height * dy)) / 2
+    drawRect(
+        Brush.linearGradient(
+            colors.map { Color(it) },
+            Offset(center.x - dx * half, center.y - dy * half), Offset(center.x + dx * half, center.y + dy * half),
+        )
+    )
+}
+
+/** Vẽ hình nền tĩnh. Với nền video, đây là phần hiện ra khi video chưa tải được. */
+fun DrawScope.drawWallpaper(key: String) {
+    when (key) {
+        "white" -> drawRect(Color.White)
+        "black" -> drawRect(Color.Black)
+        "peach" -> { slope(155f, 0xFFFFF7ED, 0xFFE0F2FE); glow(0xFFFED7AA, 0.20f, 0.20f, 0.55f) }
+        "mist" -> { slope(150f, 0xFFF0F9FF, 0xFFFFEDD5); glow(0xFFFDE68A, 0.75f, 0.22f, 0.50f) }
+        "blue" -> { slope(160f, 0xFF1E3A8A, 0xFF312E81, 0xFF7C2D12); glow(0xBFFB923C, 0.18f, 0.18f, 0.48f) }
+        "amber" -> { slope(155f, 0xFF3B82F6, 0xFF6366F1, 0xFFEA580C); glow(0xB8FDBA74, 0.78f, 0.18f, 0.46f) }
+        "sunset" -> { slope(165f, 0xFF431407, 0xFF1E1B4B, 0xFF090D16); glow(0xD9F97316, 0.26f, 0.24f, 0.48f) }
+        "tea" -> { slope(160f, 0xFF1F1218, 0xFF2E1509, 0xFF0F172A); glow(0x85F43F5E, 0.72f, 0.24f, 0.48f) }
+        "lumen_night" -> { slope(180f, 0xFF05070C, 0xFF0F172A, 0xFF1C1010); glow(0x6BF97316, 0.50f, 0.82f, 0.48f) }
+        "obsidian" -> { slope(180f, 0xFF020307, 0xFF090B10); glow(0x3838BDF8, 0.80f, 0.16f, 0.44f) }
+        "terranova" -> {
+            slope(180f, 0xFFEEF4FC, 0xFFF8FAFC, 0xFFE2EBF7)
+            radial(Color(0x8F7DB4F0), 0.30f, 0.20f, 0.9f)
+            radial(Color(0x73FDBA9C), 0.70f, 0.75f, 0.9f)
         }
-        drawRect(Brush.verticalGradient(base))
-        when (key) {
-            "terranova" -> {
-                radial(Color(0x8F7DB4F0), 0.30f, 0.20f, 0.9f)
-                radial(Color(0x73FDBA9C), 0.70f, 0.75f, 0.9f)
-            }
-            "consentinel" -> {
-                radial(Color(0x7AEC4899), 0.30f, 0.30f, 0.8f)
-                radial(Color(0x666366F1), 0.75f, 0.70f, 0.9f)
-            }
-            "equilibrium" -> {
-                radial(Color(0x6610B981), 0.25f, 0.30f, 0.8f)
-                radial(Color(0x540EA5E9), 0.80f, 0.75f, 0.9f)
-            }
-            "lumen" -> {
-                radial(Color(0x540EA5E9), 0.30f, 0.25f, 0.8f)
-                radial(Color(0x5C8B5CF6), 0.75f, 0.75f, 0.9f)
-            }
-            else -> {
-                radial(Color(0x8FF97316), 0.68f, 0.36f, 0.95f)
-                radial(Color(0x570EA5E9), 0.24f, 0.20f, 0.8f)
-            }
+        "consentinel" -> {
+            slope(180f, 0xFF130B24, 0xFF24123D, 0xFF0E172A)
+            radial(Color(0x7AEC4899), 0.30f, 0.30f, 0.8f)
+            radial(Color(0x666366F1), 0.75f, 0.70f, 0.9f)
+        }
+        "equilibrium" -> {
+            slope(180f, 0xFF07131A, 0xFF0D2230, 0xFF09111E)
+            radial(Color(0x6610B981), 0.25f, 0.30f, 0.8f)
+            radial(Color(0x540EA5E9), 0.80f, 0.75f, 0.9f)
+        }
+        "lumen" -> {
+            slope(180f, 0xFF060A14, 0xFF0F172A, 0xFF111827)
+            radial(Color(0x540EA5E9), 0.30f, 0.25f, 0.8f)
+            radial(Color(0x5C8B5CF6), 0.75f, 0.75f, 0.9f)
+        }
+        else -> {
+            slope(180f, 0xFF1B2A4A, 0xFF3D4D6E, 0xFFA67458, 0xFF1C283E)
+            radial(Color(0x8FF97316), 0.68f, 0.36f, 0.95f)
+            radial(Color(0x570EA5E9), 0.24f, 0.20f, 0.8f)
         }
     }
+}
+
+@Composable
+private fun WallpaperCanvas(key: String) {
+    Canvas(Modifier.fillMaxSize()) { drawWallpaper(key) }
+}
+
+private fun videoScrim(theme: ThemeInfo): Brush =
+    if (theme.light) Brush.verticalGradient(listOf(Color(0x61F8FAFC), Color(0x2EF8FAFC), Color(0x70F8FAFC)))
+    else Brush.verticalGradient(listOf(Color(0x57060A14), Color(0x1F060A14), Color(0x7A060A14)))
+
+/** Hình nền của app: nền tĩnh hoặc video tùy lựa chọn. */
+@Composable
+fun AppBackground(theme: ThemeInfo) {
+    if (theme.videoUrl.isEmpty()) StaticBackground(theme) else BackgroundVideo(theme)
 }
 
 @Composable
@@ -353,17 +414,13 @@ private fun VideoSurface(url: String, onView: (PlayerView) -> Unit = {}) {
 
 /** Nền video động lặp vô hạn, tắt tiếng, kèm lớp phủ tương phản thích ứng. */
 @Composable
-fun BackgroundVideo(theme: ThemeInfo) {
+private fun BackgroundVideo(theme: ThemeInfo) {
     val backdrop = LocalBackdrop.current
     val density = LocalDensity.current
     var pv by remember { mutableStateOf<PlayerView?>(null) }
     var frame by remember { mutableStateOf<ImageBitmap?>(null) }
     var tick by remember { mutableIntStateOf(0) }
-    val scrim = if (theme.key == "terranova") {
-        Brush.verticalGradient(listOf(Color(0x61F8FAFC), Color(0x2EF8FAFC), Color(0x70F8FAFC)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0x57060A14), Color(0x1F060A14), Color(0x7A060A14)))
-    }
+    val scrim = videoScrim(theme)
     // Lấy khung hình video thu nhỏ để làm "hậu cảnh" cho hiệu ứng mờ kính (TextureView không nằm trong lớp ghi của Compose).
     LaunchedEffect(pv, backdrop) {
         val view = pv
@@ -385,7 +442,7 @@ fun BackgroundVideo(theme: ThemeInfo) {
         }
     }
     Box(Modifier.fillMaxSize()) {
-        FallbackBackground(theme.key)
+        WallpaperCanvas(theme.key)
         key(theme.videoUrl) { VideoSurface(theme.videoUrl) { pv = it } }
         Box(Modifier.fillMaxSize().background(scrim))
         if (backdrop != null && BackdropBlurSupported) {
@@ -401,7 +458,7 @@ fun BackgroundVideo(theme: ThemeInfo) {
                     }
                 }
             ) {
-                FallbackBackground(theme.key)
+                WallpaperCanvas(theme.key)
                 Canvas(Modifier.fillMaxSize()) {
                     val img = frame
                     if (img != null && tick >= 0) {
@@ -415,22 +472,17 @@ fun BackgroundVideo(theme: ThemeInfo) {
 }
 
 /**
- * Nền tĩnh dùng cho chế độ XEM TRƯỚC (@Preview trong Android Studio và ảnh chụp tự động trên CI).
- * Giống BackgroundVideo nhưng không phát video: nền gradient + lớp phủ, và vẫn ghi vào lớp backdrop để thẻ kính mờ đúng.
- * App thật vẫn dùng BackgroundVideo như cũ.
+ * Nền tĩnh, vẫn ghi vào lớp backdrop để thẻ kính mờ đúng. Bản xem trước (@Preview, ảnh chụp trên CI) dùng hàm này
+ * cho cả nền video vì ở đó không phát được video.
  */
 @Composable
 fun StaticBackground(theme: ThemeInfo) {
     val backdrop = LocalBackdrop.current
     val density = LocalDensity.current
-    val scrim = if (theme.key == "terranova") {
-        Brush.verticalGradient(listOf(Color(0x61F8FAFC), Color(0x2EF8FAFC), Color(0x70F8FAFC)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0x57060A14), Color(0x1F060A14), Color(0x7A060A14)))
-    }
+    val scrim = videoScrim(theme)
     Box(Modifier.fillMaxSize()) {
-        FallbackBackground(theme.key)
-        Box(Modifier.fillMaxSize().background(scrim))
+        WallpaperCanvas(theme.key)
+        if (theme.videoUrl.isNotEmpty()) Box(Modifier.fillMaxSize().background(scrim))
         if (backdrop != null && BackdropBlurSupported) {
             val r = with(density) { 20.dp.toPx() }
             Box(
@@ -442,8 +494,8 @@ fun StaticBackground(theme: ThemeInfo) {
                     }
                 }
             ) {
-                FallbackBackground(theme.key)
-                Box(Modifier.fillMaxSize().background(scrim))
+                WallpaperCanvas(theme.key)
+                if (theme.videoUrl.isNotEmpty()) Box(Modifier.fillMaxSize().background(scrim))
             }
         }
     }

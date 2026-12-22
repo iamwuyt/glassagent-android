@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -50,11 +49,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
@@ -64,7 +62,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.glassagent.android.agent.AgentRuntime
@@ -84,58 +81,56 @@ import com.glassagent.android.ui.components.SpringCurve
 import com.glassagent.android.ui.components.glassPanel
 import com.glassagent.android.ui.components.rememberVoice
 import com.glassagent.android.ui.components.tap
-import com.glassagent.android.ui.theme.BeVietnam
+import com.glassagent.android.ui.lumi.Lumi
+import com.glassagent.android.ui.lumi.rememberLumiMood
 import com.glassagent.android.ui.theme.backdropBlur
 import com.glassagent.android.ui.theme.LocalGlass
 
 // ---------- Thành phần dùng chung ----------
 
-/** Lời chào nổi nhẹ lên xuống (±4px, 5.5s) giống `.hero-headline` của maket. */
+/** Màn hình trống: Lumi, lời chào và vài gợi ý. Chạm gợi ý chỉ điền ô nhập, chưa gửi, để còn sửa trước. */
 @Composable
-private fun Hero(text: String, sub: String? = null, action: (@Composable () -> Unit)? = null) {
+private fun LumiHome(suggestions: List<Pair<String, String>>) {
     val p = LocalGlass.current
+    val slot = AppState.currentSlot()
+    val greeting = remember(slot, AppState.userName.value, AppState.greetSeed.value, AppState.currentSessionId) {
+        Greetings.pick(AppState.userName.value, slot, AppState.greetSeed.value + AppState.currentSessionId.hashCode())
+    }
     val t = rememberInfiniteTransition(label = "float")
     val dy by t.animateFloat(
-        initialValue = -4f, targetValue = 4f,
-        animationSpec = infiniteRepeatable(tween(2750, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "dy",
+        initialValue = 0f, targetValue = -6f,
+        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "dy",
     )
-    Box(Modifier.fillMaxSize().padding(horizontal = 36.dp), contentAlignment = Alignment.Center) {
-        Column(Modifier.offset(y = dy.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            BasicText(
-                text = text,
-                style = TextStyle(
-                    color = p.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, fontFamily = BeVietnam,
-                    textAlign = TextAlign.Center, letterSpacing = (-0.03f).em, lineHeight = 31.sp,
-                    shadow = if (p.light) null else Shadow(Color(0x73000000), Offset(0f, 2f), 14f),
-                ),
-            )
-            if (sub != null) GText(sub, modifier = Modifier.padding(top = 6.dp), size = 11.5f, sub = true, align = TextAlign.Center)
-            if (action != null) {
-                Spacer(Modifier.height(14.dp))
-                action()
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 28.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Lumi(108.dp, p.wpLight, Modifier.graphicsLayer { translationY = dy.dp.toPx() }, mood = rememberLumiMood())
+        GText(
+            greeting, modifier = Modifier.padding(top = 14.dp), size = 17f, weight = FontWeight.SemiBold,
+            color = p.onWp, align = TextAlign.Center, lineHeight = 24f,
+        )
+        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            suggestions.forEach { (label, prompt) ->
+                val shape = RoundedCornerShape(50)
+                Box(
+                    Modifier.background(p.bubbleFill, shape).border(1.dp, p.border, shape).clip(shape)
+                        .tap { AppState.composerDraft = prompt }.padding(horizontal = 13.dp, vertical = 8.dp),
+                ) { GText(label, size = 11.5f, weight = FontWeight.Medium, maxLines = 1) }
             }
         }
     }
 }
 
 @Composable
-private fun GreetingHero() {
-    val slot = AppState.currentSlot()
-    val text = remember(slot, AppState.userName.value, AppState.greetSeed.value, AppState.currentSessionId) {
-        Greetings.pick(AppState.userName.value, slot, AppState.greetSeed.value + AppState.currentSessionId.hashCode())
-    }
-    Hero(text)
-}
-
-@Composable
 private fun Bubble(m: Msg) {
     val p = LocalGlass.current
     val isUser = m.role == "user"
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(18.dp)
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start) {
         Column(
             Modifier.widthIn(max = 302.dp)
-                .backdropBlur(shape).background(if (isUser) p.userFill else p.fill, shape)
+                .backdropBlur(shape).background(if (isUser) p.userFill else p.bubbleFill, shape)
                 .border(1.dp, if (isUser) p.userBorder else p.border, shape)
                 .clip(shape)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -144,7 +139,7 @@ private fun Bubble(m: Msg) {
             if (!m.thinking.isNullOrBlank()) {
                 val ps = RoundedCornerShape(12.dp)
                 Column(Modifier.fillMaxWidth().background(Color(0x268B5CF6), ps).border(1.dp, Color(0x4DA855F7), ps).padding(8.dp)) {
-                    GText("Suy nghĩ sâu", size = 9.5f, weight = FontWeight.Bold, color = Color(0xFFC084FC), maxLines = 1)
+                    GText("Suy nghĩ sâu", size = 9.5f, weight = FontWeight.Bold, color = if (p.light) Color(0xFF7E22CE) else Color(0xFFC084FC), maxLines = 1)
                     GText(m.thinking.take(400), modifier = Modifier.padding(top = 2.dp), size = 10f, color = if (p.light) Color(0xFF6B21A8) else Color(0xFFE9D5FF), lineHeight = 14f)
                 }
             }
@@ -158,7 +153,7 @@ private fun Bubble(m: Msg) {
                 Chip2("Đính kèm " + m.attachments.size + " ảnh", Color(0xFFFB923C))
             }
             if (m.text.isNotBlank()) {
-                GText(m.text, size = 11.5f, color = if (isUser) p.userText else null, lineHeight = 18.7f)
+                GText(m.text, size = 12.5f, color = if (isUser) p.userText else null, lineHeight = 19.5f)
             }
             if (m.sources.isNotEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -266,11 +261,13 @@ fun ChatWorkspace() {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                if (AppState.currentMessages().isEmpty()) GreetingHero() else MessageList()
+                if (AppState.currentMessages().isEmpty()) {
+                    LumiHome(listOf("Lên kế hoạch hôm nay" to "Giúp mình lên kế hoạch cho hôm nay. Các việc cần làm: ", "Soạn email" to "Soạn giúp mình một email về việc "))
+                } else MessageList()
             }
             PendingImages()
             CapsuleComposer(
-                hint = "Hỏi hoặc giao việc...",
+                hint = "Hỏi Lumi...",
                 onSend = { ChatController.send(ctx) },
                 voice = voice,
                 onPlus = { AppState.modeMenuOpen = false; AppState.plusMenuOpen = !AppState.plusMenuOpen },
@@ -348,12 +345,7 @@ fun ImageWorkspace() {
             Box(Modifier.weight(1f)) {
                 val msgs = AppState.currentMessages()
                 if (msgs.isEmpty() && !AppState.busy) {
-                    Hero("Tạo ảnh cùng " + AppState.userName.value) {
-                        GBtn("Thử tạo ảnh Hoàng hôn " + AppState.imgRatio.value, {
-                            AppState.composerDraft = "Hồ hoàng hôn kính lỏng phát sáng phản chiếu ánh tím cam"
-                            ChatController.send(ctx)
-                        }, warm = true, size = 11f, shape = RoundedCornerShape(50), h = 14.dp, v = 7.dp)
-                    }
+                    LumiHome(listOf("Hình nền điện thoại" to "Hình nền điện thoại tối giản, tông màu ", "Ảnh sản phẩm" to "Ảnh chụp sản phẩm trên nền trắng: "))
                 } else {
                     MessageList { i, m ->
                         if (m.role == "user") {
@@ -443,10 +435,12 @@ fun AgentWorkspace() {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
-                if (AppState.currentMessages().isEmpty()) Hero("Giao việc cho Agent") else MessageList()
+                if (AppState.currentMessages().isEmpty()) {
+                    LumiHome(listOf("Mở ứng dụng" to "Mở ứng dụng ", "Nhắn tin" to "Mở Zalo và nhắn cho "))
+                } else MessageList()
             }
             CapsuleComposer(
-                hint = "Giao việc cho Agent...",
+                hint = "Giao việc cho Lumi...",
                 onSend = { ChatController.send(ctx) },
                 voice = voice,
                 onPlus = { AppState.modeMenuOpen = false; AppState.plusMenuOpen = !AppState.plusMenuOpen },
@@ -616,8 +610,12 @@ fun CodeWorkspace() {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (html.isBlank()) {
                     if (AppState.currentMessages().isEmpty()) {
-                        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                            GText("Mô tả trang web ở ô bên dưới, AI viết mã và hiển thị ngay", size = 11.5f, sub = true, align = TextAlign.Center)
+                        Column(
+                            Modifier.fillMaxSize().padding(24.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Lumi(96.dp, p.light)
+                            GText("Mô tả trang web ở ô bên dưới, Lumi viết mã và hiển thị ngay", size = 11.5f, sub = true, align = TextAlign.Center)
                         }
                     } else MessageList()
                 } else if (codeView == 0) {

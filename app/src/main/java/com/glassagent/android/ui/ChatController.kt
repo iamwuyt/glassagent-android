@@ -72,6 +72,7 @@ object ChatController {
         pendingImages.clear()
         AppState.addMsg(Msg("user", text.ifBlank { "Mô tả giúp tôi ảnh này" }, attachments = imgs.map { "ảnh" }), sid)
         AppState.busy = true
+        AppState.lastRunFailed = false
         job = scope.launch {
             try {
                 val r = LlmGateway.complete(
@@ -80,6 +81,7 @@ object ChatController {
                 )
                 AppState.addMsg(Msg("ai", r.text, thinking = r.thinking, sources = r.sources), sid)
             } catch (e: Exception) {
+                AppState.lastRunFailed = true
                 AppState.addMsg(Msg("ai", errorText(e)), sid)
             } finally {
                 AppState.busy = false
@@ -90,6 +92,7 @@ object ChatController {
     private fun code(text: String, sid: String) {
         AppState.addMsg(Msg("user", text), sid)
         AppState.busy = true
+        AppState.lastRunFailed = false
         job = scope.launch {
             try {
                 val r = LlmGateway.complete(
@@ -101,6 +104,7 @@ object ChatController {
                 val shown = if (html != null) r.text.replace(Regex("```html[\\s\\S]*?```", RegexOption.IGNORE_CASE), "").trim().ifBlank { "Đã tạo trang. Mở Xem trước để xem kết quả." } else r.text
                 AppState.addMsg(Msg("ai", shown), sid, "code")
             } catch (e: Exception) {
+                AppState.lastRunFailed = true
                 AppState.addMsg(Msg("ai", errorText(e)), sid, "code")
             } finally {
                 AppState.busy = false
@@ -113,6 +117,7 @@ object ChatController {
         pendingImages.clear()
         AppState.addMsg(Msg("user", text, attachments = if (ref != null) listOf("ảnh tham chiếu") else emptyList()), sid, "img")
         AppState.busy = true
+        AppState.lastRunFailed = false
         job = scope.launch {
             try {
                 val src = AppKeySource.instance
@@ -127,6 +132,7 @@ object ChatController {
                 val note = if (res.notes.isEmpty()) "Nguồn: ${res.usedModel}" else "Nguồn: ${res.usedModel} (đã chuyển nguồn dự phòng)"
                 AppState.addMsg(Msg("ai", note, imagePath = f.absolutePath), sid, "img")
             } catch (e: Exception) {
+                AppState.lastRunFailed = true
                 AppState.addMsg(Msg("ai", errorText(e)), sid, "img")
             } finally {
                 AppState.busy = false
@@ -152,6 +158,7 @@ object ChatController {
 
     fun cancel() {
         job?.cancel()
+        AppState.lastRunFailed = true
         AppState.busy = false
     }
 }

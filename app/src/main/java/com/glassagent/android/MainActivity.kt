@@ -22,6 +22,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -29,6 +30,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.glassagent.android.bridge.QrPairingScanner
 import com.glassagent.android.bridge.RemoteMicCamStreamer
@@ -44,8 +46,8 @@ import com.glassagent.android.ui.screens.AgentWorkspace
 import com.glassagent.android.ui.screens.ChatWorkspace
 import com.glassagent.android.ui.screens.CodeWorkspace
 import com.glassagent.android.ui.screens.ImageWorkspace
+import com.glassagent.android.ui.theme.AppBackground
 import com.glassagent.android.ui.theme.BackdropBlurSupported
-import com.glassagent.android.ui.theme.BackgroundVideo
 import com.glassagent.android.ui.theme.GlassTheme
 import com.glassagent.android.ui.theme.RippleLayer
 import com.journeyapps.barcodescanner.ScanContract
@@ -221,8 +223,17 @@ class MainActivity : ComponentActivity() {
         val behindAlpha by animateFloatAsState(
             if (panelOpen && !BackdropBlurSupported) 0.15f else 1f, tween(180), label = "behindAlpha",
         )
+        // Giờ, pin trên thanh trạng thái đổi màu theo hình nền; khi mở Lịch sử hoặc Cài đặt thì theo màu của tấm đó.
+        val wallpaper = AppState.effectiveTheme()
+        val darkIcons = if (panelOpen) AppState.isLightGlass() else wallpaper.light
+        SideEffect {
+            WindowCompat.getInsetsController(window, window.decorView).apply {
+                isAppearanceLightStatusBars = darkIcons
+                isAppearanceLightNavigationBars = darkIcons
+            }
+        }
         Box(Modifier.fillMaxSize()) {
-            BackgroundVideo(AppState.effectiveTheme())
+            AppBackground(wallpaper)
             RippleLayer(AppState.ripple.value) {
                 Column(
                     Modifier.fillMaxSize()

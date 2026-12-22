@@ -426,7 +426,7 @@ class MiniBarService : Service() {
     private fun onLightBg(): Boolean = when (AppState.glass()) {
         com.glassagent.android.data.GlassMode.LIGHT -> true
         com.glassagent.android.data.GlassMode.DARK -> false
-        com.glassagent.android.data.GlassMode.LIQUID -> sampledLight ?: (AppState.effectiveTheme().key == "terranova")
+        com.glassagent.android.data.GlassMode.LIQUID -> sampledLight ?: (AppState.effectiveTheme().light)
     }
 
     private fun applyTheme() {

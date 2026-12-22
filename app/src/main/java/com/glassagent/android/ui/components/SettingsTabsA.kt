@@ -3,6 +3,7 @@ package com.glassagent.android.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,13 +39,18 @@ import com.glassagent.android.ai.ProviderRouter
 import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.GlassMode
+import com.glassagent.android.data.ThemeInfo
+import com.glassagent.android.data.Themes
 import com.glassagent.android.ui.theme.LocalGlass
+import com.glassagent.android.ui.theme.Orange
+import com.glassagent.android.ui.theme.drawWallpaper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal val RoseC = Color(0xFFFB7185)
-internal val EmeraldC = Color(0xFF34D399)
+/** Đỏ và xanh báo trạng thái: đậm hơn trên nền sáng để chữ đọc rõ. */
+internal val RoseC: Color @Composable get() = if (LocalGlass.current.light) Color(0xFFBE123C) else Color(0xFFFB7185)
+internal val EmeraldC: Color @Composable get() = if (LocalGlass.current.light) Color(0xFF047857) else Color(0xFF34D399)
 
 /** Ô chọn dạng danh sách xổ xuống ngay bên dưới (giống thẻ select của maket). */
 @Composable
@@ -80,7 +87,7 @@ fun SelectBox(value: String, options: List<Pair<String, String>>, onPick: (Strin
 internal fun Badge(text: String, color: Color) {
     val s = RoundedCornerShape(50)
     Box(Modifier.background(color.copy(alpha = 0.18f), s).border(1.dp, color.copy(alpha = 0.4f), s).padding(horizontal = 7.dp, vertical = 1.dp)) {
-        GText(text, size = 9f, weight = FontWeight.SemiBold, color = color, maxLines = 1)
+        GText(text, size = 9f, weight = FontWeight.SemiBold, color = if (LocalGlass.current.light) lerp(color, Color(0xFF0F172A), 0.55f) else color, maxLines = 1)
     }
 }
 
@@ -91,14 +98,6 @@ internal fun RoleRow(label: String, value: String, options: List<Pair<String, St
         SelectBox(value, options, onPick, Modifier.width(160.dp))
     }
 }
-
-private val THEME_DOTS = listOf(
-    Triple("classic", "Hoàng hôn", Color(0xFFFB923C)),
-    Triple("terranova", "Terranova", Color(0xFF38BDF8)),
-    Triple("consentinel", "ConSentinel", Color(0xFFF472B6)),
-    Triple("equilibrium", "Equilibrium", Color(0xFF34D399)),
-    Triple("lumen", "LŪMEN", Color(0xFF818CF8)),
-)
 
 @Composable
 fun LookTab() {
@@ -116,24 +115,21 @@ fun LookTab() {
             }
         }
     }
-    SCard("Chất liệu kính") {
+    SCard("Màu giao diện") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlassMode.values().forEach { g ->
                 OptionBtn(g.label, AppState.glassMode.value == g.key, { AppState.glassMode.set(g.key) }, Modifier.weight(1f), size = 10.5f, v = 8.dp)
             }
         }
     }
-    SCard("Nền động") {
-        for (r in 0 until 3) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (c in 0 until 2) {
-                    val i = r * 2 + c
-                    if (i < THEME_DOTS.size) {
-                        val (k, l, col) = THEME_DOTS[i]
-                        Box(Modifier.weight(1f)) {
-                            ThemeBtn(l, col, AppState.effectiveTheme().key == k) { AppState.autoTheme.set(false); AppState.theme.set(k) }
-                        }
-                    } else Box(Modifier.weight(1f))
+    SCard("Hình nền") {
+        Themes.all.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { t ->
+                    WallpaperBtn(t, AppState.effectiveTheme().key == t.key, Modifier.weight(1f)) {
+                        AppState.autoTheme.set(false)
+                        AppState.theme.set(t.key)
+                    }
                 }
             }
         }
@@ -144,18 +140,15 @@ fun LookTab() {
 }
 
 @Composable
-private fun ThemeBtn(label: String, dot: Color, selected: Boolean, onClick: () -> Unit) {
+private fun WallpaperBtn(theme: ThemeInfo, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalGlass.current
     val shape = RoundedCornerShape(12.dp)
-    val fill = if (selected) p.warmFill else androidx.compose.ui.graphics.SolidColor(p.unselFill)
-    val bd = if (selected) p.warmBorder else p.unselBorder
-    val tc = if (selected) p.warmText else p.unselText
-    Row(
-        Modifier.fillMaxWidth().background(fill, shape).border(1.dp, bd, shape).clip(shape).tap(onClick).padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Dot(dot, 8)
-        GText(label, modifier = Modifier.padding(start = 7.dp), size = 10.5f, weight = FontWeight.SemiBold, color = tc, maxLines = 1)
+    Column(modifier.tap(onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(
+            Modifier.fillMaxWidth().height(52.dp).clip(shape)
+                .border(if (selected) 2.dp else 1.dp, if (selected) Orange else p.unselBorder, shape),
+        ) { drawWallpaper(theme.key) }
+        GText(theme.label, size = 10f, weight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
     }
 }
 

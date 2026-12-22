@@ -10,8 +10,13 @@ import com.glassagent.android.ui.preview.PreviewAgent
 import com.glassagent.android.ui.preview.PreviewAssistListening
 import com.glassagent.android.ui.preview.PreviewAssistProblem
 import com.glassagent.android.ui.preview.PreviewChat
+import com.glassagent.android.ui.preview.PreviewChatDark
+import com.glassagent.android.ui.preview.PreviewChatLiquid
 import com.glassagent.android.ui.preview.PreviewCode
 import com.glassagent.android.ui.preview.PreviewDrawer
+import com.glassagent.android.ui.preview.PreviewHome
+import com.glassagent.android.ui.preview.PreviewHomeDark
+import com.glassagent.android.ui.preview.PreviewHomeLiquid
 import com.glassagent.android.ui.preview.PreviewImage
 import com.glassagent.android.ui.preview.PreviewModeMenu
 import com.glassagent.android.ui.preview.PreviewSettingsAssist
@@ -72,6 +77,7 @@ class ScreenshotTest(private val name: String) {
             "07-cai-dat-model", "08-cai-dat-ki-nang", "09-cai-dat-ket-noi-pc", "10-cai-dat-giao-dien",
             "11-cai-dat-nhat-ky", "12-cai-dat-quyen", "13-che-do-key-api",
             "14-cai-dat-tro-ly", "15-tro-ly-dang-nghe", "16-tro-ly-thieu-quyen",
+            "17-man-hinh-chinh", "18-chinh-kinh-long", "19-chinh-toi", "20-chat-toi", "21-chat-kinh-long",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -94,6 +100,11 @@ private fun Screen(name: String) {
         "14-cai-dat-tro-ly" -> PreviewSettingsAssist()
         "15-tro-ly-dang-nghe" -> PreviewAssistListening()
         "16-tro-ly-thieu-quyen" -> PreviewAssistProblem()
+        "17-man-hinh-chinh" -> PreviewHome()
+        "18-chinh-kinh-long" -> PreviewHomeLiquid()
+        "19-chinh-toi" -> PreviewHomeDark()
+        "20-chat-toi" -> PreviewChatDark()
+        "21-chat-kinh-long" -> PreviewChatLiquid()
         else -> PreviewSettingsPerm()
     }
 }

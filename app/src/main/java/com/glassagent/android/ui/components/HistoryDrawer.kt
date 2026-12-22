@@ -115,9 +115,9 @@ private fun DrawerBody() {
             }
         }
         Divider()
-        GText("NỀN VIDEO DESKTOP", size = 10f, weight = FontWeight.SemiBold, alpha = 0.7f, maxLines = 1, spacing = 0.05f)
+        GText("HÌNH NỀN", size = 10f, weight = FontWeight.SemiBold, alpha = 0.7f, maxLines = 1, spacing = 0.05f)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("classic" to "Hồ", "terranova" to "Sáng", "lumen" to "Tối").forEach { (k, l) ->
+            listOf("white" to "Trắng", "black" to "Đen", "classic" to "Video").forEach { (k, l) ->
                 val on = AppState.effectiveTheme().key == k
                 OptionBtn(l, on, { AppState.autoTheme.set(false); AppState.theme.set(k) }, Modifier.weight(1f), size = 11f, v = 6.dp)
             }

@@ -47,6 +47,7 @@ private val SlateC = Color(0xFF94A3B8)
 
 private fun healthOf(k: KeyRef): KeyHealth = AppKeySource.instance?.health(k.id) ?: KeyHealth()
 
+@Composable
 private fun healthColor(h: KeyHealth): Color {
     val now = System.currentTimeMillis()
     return when {
