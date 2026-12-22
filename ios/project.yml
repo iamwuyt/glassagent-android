@@ -16,7 +16,12 @@ targets:
   GlassAgent:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - App
+      # Âm thanh của Lumi, dùng chung với app Android; giữ nguyên thư mục trong bundle.
+      - path: ../sounds
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: GlassCore
     settings:

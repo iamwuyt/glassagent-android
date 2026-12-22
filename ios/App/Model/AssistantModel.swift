@@ -42,6 +42,8 @@ final class AssistantModel {
         heard = ""
         needsPermission = false
         phase = .listening
+        sounds.stopMusic()
+        sounds.sfx("voice")
         job = Task {
             do {
                 try await listener.start(
@@ -49,10 +51,12 @@ final class AssistantModel {
                     done: { [weak self] text in
                         guard let self else { return }
                         level = 0
+                        sounds.sfx("voice_stop")
                         if text.isEmpty { phase = .idle } else { handle(text) }
                     }
                 )
             } catch {
+                listener.stop()
                 let p = error as? Listener.Problem
                 needsPermission = p == .denied
                 fail((p ?? .unavailable).text)
@@ -83,6 +87,7 @@ final class AssistantModel {
     }
 
     private func fail(_ text: String) {
+        sounds.sfx("confused_tilt")
         reply = text
         phase = .problem
     }
@@ -106,6 +111,7 @@ final class AssistantModel {
             } else if o.text.isEmpty {
                 app.showAssistant = false
             } else {
+                if !o.ok { sounds.sfx("confused_tilt") } else if !app.settings.speakReplies { sounds.sfx("done") }
                 show(o.text, ok: o.ok)
             }
         }

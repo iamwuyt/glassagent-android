@@ -7,7 +7,7 @@ xcrun simctl bootstatus "iPhone 17" -b >/dev/null
 xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install booted "$app"
 mkdir -p shots
-for name in empty chat agent device device-empty assistant settings files history liquid dark; do
+for name in empty chat agent device device-empty assistant settings sound files history liquid dark; do
   xcrun simctl terminate booted com.glassagent.ios 2>/dev/null || true
   xcrun simctl launch booted com.glassagent.ios -demo "$name" >/dev/null
   sleep 4

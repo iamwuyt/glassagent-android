@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 enum Demo {
     static let name = UserDefaults.standard.string(forKey: "demo")
-    static var sheet: RootView.Sheet? { name == "settings" ? .settings : name == "files" ? .files : name == "history" ? .history : nil }
+    static var sheet: RootView.Sheet? { name == "settings" ? .settings : name == "files" ? .files : name == "history" ? .history : name == "sound" ? .sound : nil }
 
     static func applyIfAsked() {
         guard let name else { return }
@@ -38,6 +38,7 @@ enum Demo {
             ]
         case "device-empty": c.mode = .device
         case "assistant": app.showAssistant = true
+        case "sound": Task { try? await Task.sleep(for: .seconds(1)); sounds.sfx("done"); sounds.track("sunset") }
         default: break
         }
         app.settings.look = name == "dark" ? .dark : name == "liquid" ? .liquid : .light

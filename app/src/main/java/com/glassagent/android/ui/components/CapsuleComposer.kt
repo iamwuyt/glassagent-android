@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.glassagent.android.data.AppState
+import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.rememberLumiMood
 import com.glassagent.android.ui.theme.LocalGlass
@@ -90,6 +91,8 @@ class VoiceController(
             return
         }
         holding = true
+        Sounds.stopMusic()
+        Sounds.sfx("voice")
         rec?.destroy()
         val r = SpeechRecognizer.createSpeechRecognizer(ctx)
         rec = r
@@ -123,6 +126,7 @@ class VoiceController(
     }
 
     fun release() {
+        if (holding) Sounds.sfx("voice_stop")
         rec?.stopListening()
     }
 

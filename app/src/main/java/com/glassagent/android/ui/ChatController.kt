@@ -12,10 +12,12 @@ import com.glassagent.android.ai.ProviderRouter
 import com.glassagent.android.data.AppKeySource
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Msg
+import com.glassagent.android.sound.Sounds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -23,6 +25,7 @@ import java.io.File
 object ChatController {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
+    private var focus: Job? = null
 
     /** Ảnh đính kèm chờ gửi (JPEG base64) và đường dẫn xem trước. */
     val pendingImages = mutableStateListOf<String>()
@@ -67,12 +70,31 @@ object ChatController {
         }
     }
 
+    private fun begin() {
+        AppState.busy = true
+        AppState.lastRunFailed = false
+        Sounds.sfx("step")
+        focus?.cancel()
+        focus = scope.launch {
+            // Nghĩ lâu thì có một đoạn nhạc tập trung.
+            delay(6_000)
+            Sounds.track("focus")
+        }
+    }
+
+    private fun settle() {
+        focus?.cancel()
+        if (!AppState.busy) return // người dùng đã bấm dừng, tiếng dừng đã phát
+        AppState.busy = false
+        Sounds.stopMusic()
+        Sounds.sfx(if (AppState.lastRunFailed) "confused_tilt" else "done")
+    }
+
     private fun chat(text: String, sid: String) {
         val imgs = pendingImages.toList()
         pendingImages.clear()
         AppState.addMsg(Msg("user", text.ifBlank { "Mô tả giúp tôi ảnh này" }, attachments = imgs.map { "ảnh" }), sid)
-        AppState.busy = true
-        AppState.lastRunFailed = false
+        begin()
         job = scope.launch {
             try {
                 val r = LlmGateway.complete(
@@ -84,15 +106,14 @@ object ChatController {
                 AppState.lastRunFailed = true
                 AppState.addMsg(Msg("ai", errorText(e)), sid)
             } finally {
-                AppState.busy = false
+                settle()
             }
         }
     }
 
     private fun code(text: String, sid: String) {
         AppState.addMsg(Msg("user", text), sid)
-        AppState.busy = true
-        AppState.lastRunFailed = false
+        begin()
         job = scope.launch {
             try {
                 val r = LlmGateway.complete(
@@ -107,7 +128,7 @@ object ChatController {
                 AppState.lastRunFailed = true
                 AppState.addMsg(Msg("ai", errorText(e)), sid, "code")
             } finally {
-                AppState.busy = false
+                settle()
             }
         }
     }
@@ -116,8 +137,7 @@ object ChatController {
         val ref = pendingImages.firstOrNull()
         pendingImages.clear()
         AppState.addMsg(Msg("user", text, attachments = if (ref != null) listOf("ảnh tham chiếu") else emptyList()), sid, "img")
-        AppState.busy = true
-        AppState.lastRunFailed = false
+        begin()
         job = scope.launch {
             try {
                 val src = AppKeySource.instance
@@ -135,7 +155,7 @@ object ChatController {
                 AppState.lastRunFailed = true
                 AppState.addMsg(Msg("ai", errorText(e)), sid, "img")
             } finally {
-                AppState.busy = false
+                settle()
             }
         }
     }
@@ -157,6 +177,8 @@ object ChatController {
     }
 
     fun cancel() {
+        Sounds.stopMusic()
+        Sounds.sfx("reject_cancel")
         job?.cancel()
         AppState.lastRunFailed = true
         AppState.busy = false

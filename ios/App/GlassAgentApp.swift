@@ -4,6 +4,7 @@ import SwiftUI
 struct GlassAgentApp: App {
     @Environment(\.scenePhase) private var phase
     @State private var app = AppModel.shared
+    @State private var greeted = false
 
     init() {
         #if DEBUG
@@ -25,7 +26,11 @@ struct GlassAgentApp: App {
         }
         .onChange(of: phase) { _, now in
             switch now {
-            case .active: app.link.wake()
+            case .active:
+                app.link.wake()
+                // Mở thẳng vào trợ lý thì nhường tiếng bắt đầu nghe.
+                if !greeted && !app.showAssistant { sounds.sfx("boot") }
+                greeted = true
             case .background:
                 app.saveNow()
                 app.link.enterBackground()

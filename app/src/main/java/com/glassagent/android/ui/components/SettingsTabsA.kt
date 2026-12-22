@@ -41,6 +41,7 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.data.GlassMode
 import com.glassagent.android.data.ThemeInfo
 import com.glassagent.android.data.Themes
+import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
 import com.glassagent.android.ui.theme.drawWallpaper
@@ -118,7 +119,7 @@ fun LookTab() {
     SCard("Màu giao diện") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlassMode.values().forEach { g ->
-                OptionBtn(g.label, AppState.glassMode.value == g.key, { AppState.glassMode.set(g.key) }, Modifier.weight(1f), size = 10.5f, v = 8.dp)
+                OptionBtn(g.label, AppState.glassMode.value == g.key, { pickLook(g) }, Modifier.weight(1f), size = 10.5f, v = 8.dp)
             }
         }
     }
@@ -129,6 +130,7 @@ fun LookTab() {
                     WallpaperBtn(t, AppState.effectiveTheme().key == t.key, Modifier.weight(1f)) {
                         AppState.autoTheme.set(false)
                         AppState.theme.set(t.key)
+                        Sounds.sfx("theme_switch")
                     }
                 }
             }
@@ -137,6 +139,14 @@ fun LookTab() {
         ToggleRow("Gợn sóng khi chạm", AppState.ripple.value) { AppState.ripple.set(it) }
         ToggleRow("Đổi nền theo chế độ", AppState.autoTheme.value) { AppState.autoTheme.set(it) }
     }
+    SoundCard()
+}
+
+private fun pickLook(g: GlassMode) {
+    if (AppState.glassMode.value == g.key) return
+    AppState.glassMode.set(g.key)
+    Sounds.sfx("theme_switch")
+    if (g == GlassMode.DARK) Sounds.track("night")
 }
 
 @Composable
@@ -193,6 +203,7 @@ fun LogTab() {
             }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
             GBtn(if (copied) "Đã chép" else "Sao chép", {
                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                Sounds.sfx("copy_clip")
                 cm.setPrimaryClip(ClipData.newPlainText("log", shown.joinToString("\n") { "[" + it.time + "] " + it.tag + " " + it.msg }))
                 copied = true
             }, Modifier.weight(1f), size = 10.5f, v = 7.dp)

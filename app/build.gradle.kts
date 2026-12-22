@@ -55,6 +55,8 @@ android {
         compose = true
         buildConfig = true
     }
+    // Âm thanh của Lumi, dùng chung với app iPhone.
+    sourceSets["main"].assets.srcDir("../sounds")
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"

@@ -213,6 +213,7 @@ final class LinkModel {
             $0.messages.append(Message(fromUser: true, text: shown))
             $0.messages.append(Message(fromUser: false, text: "", commandId: cmd, commandState: .sent, device: device))
         }
+        sounds.sfx("step")
         Task {
             var payload: JSONObject = ["cmdId": cmd]
             if let playbook { payload["playbookId"] = playbook.id } else if let skill { payload["skillId"] = skill.id } else { payload["prompt"] = prompt }
@@ -241,6 +242,7 @@ final class LinkModel {
             changed = true
         }
         if changed {
+            sounds.play(Cue.command(state))
             app.assistant.commandChanged(id, state, message)
             if state == .done { app.celebrate() }
         }

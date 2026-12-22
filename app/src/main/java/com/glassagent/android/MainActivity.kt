@@ -180,6 +180,7 @@ class MainActivity : ComponentActivity() {
             snapshotFlow { AppState.camToPc }.collect { on -> if (on) streamer?.startCamera() else streamer?.stopCamera() }
         }
 
+        if (savedInstanceState == null) com.glassagent.android.sound.Sounds.sfx("boot")
         setContent {
             GlassTheme { Root() }
         }

@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.data.AppState
+import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.rememberLumiMood
 import com.glassagent.android.ui.theme.LocalGlass
@@ -87,7 +88,7 @@ fun TopBar() {
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WhisperButton("Lịch sử", { closeMenus(); AppState.drawerOpen = true }) { Canvas(Modifier.size(15.dp)) { hamburger(p.onWp) } }
+        WhisperButton("Lịch sử", { closeMenus(); AppState.drawerOpen = true; Sounds.sfx("glass_slide") }) { Canvas(Modifier.size(15.dp)) { hamburger(p.onWp) } }
         if (AppState.currentMessages().isNotEmpty()) {
             Lumi(24.dp, p.wpLight, Modifier.padding(start = 2.dp), mood = rememberLumiMood())
         }
@@ -103,6 +104,6 @@ fun TopBar() {
         }
         Spacer(Modifier.weight(1f))
         WhisperButton("Cuộc trò chuyện mới", { closeMenus(); AppState.newSession() }) { Canvas(Modifier.size(14.dp)) { plus(p.onWp) } }
-        WhisperButton("Cài đặt", { closeMenus(); AppState.settingsOpen = true }) { Canvas(Modifier.size(15.dp)) { gear(p.onWp) } }
+        WhisperButton("Cài đặt", { closeMenus(); AppState.settingsOpen = true; Sounds.sfx("glass_slide") }) { Canvas(Modifier.size(15.dp)) { gear(p.onWp) } }
     }
 }

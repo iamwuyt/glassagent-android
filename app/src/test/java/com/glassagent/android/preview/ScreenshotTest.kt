@@ -46,11 +46,11 @@ import org.robolectric.shadows.ShadowEnvironment
 @Config(sdk = [34], qualifiers = "w393dp-h873dp-hdpi")
 class ScreenshotTest(private val name: String) {
 
-    /** Tab Chế độ Key API và Kết nối PC dài hơn 1 màn hình: dùng màn hình cao để ảnh chụp thấy đủ. */
+    /** Tab Chế độ Key API, Kết nối PC và Giao diện dài hơn 1 màn hình: dùng màn hình cao để ảnh chụp thấy đủ. */
     @get:Rule(order = 0)
     val tallScreen = object : ExternalResource() {
         override fun before() {
-            if (name.startsWith("13") || name.startsWith("09")) RuntimeEnvironment.setQualifiers("+h2200dp")
+            if (name.take(2) in setOf("09", "10", "13")) RuntimeEnvironment.setQualifiers("+h2200dp")
         }
     }
 

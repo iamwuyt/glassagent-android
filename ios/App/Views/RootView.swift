@@ -3,7 +3,7 @@ import PhotosUI
 import SwiftUI
 
 struct RootView: View {
-    enum Sheet: String, Identifiable { case history, settings, files; var id: String { rawValue } }
+    enum Sheet: String, Identifiable { case history, settings, files, sound; var id: String { rawValue } }
 
     @Environment(AppModel.self) private var app
     @Environment(LinkModel.self) private var link
@@ -16,7 +16,7 @@ struct RootView: View {
         ZStack {
             Backdrop(theme: app.settings.theme)
             VStack(spacing: 0) {
-                TopBar(openHistory: { sheet = .history }, openSettings: { sheet = .settings })
+                TopBar(openHistory: { open(.history) }, openSettings: { open(.settings) })
                 if app.current.messages.isEmpty { EmptyState(openFiles: { sheet = .files }) } else { Transcript() }
                 Composer(openFiles: { sheet = .files })
             }
@@ -27,13 +27,20 @@ struct RootView: View {
             case .history: HistoryView()
             case .settings: SettingsView()
             case .files: FilesView()
+            case .sound: NavigationStack { SoundPage() }
             }
         }
         .fullScreenCover(isPresented: $app.showAssistant) { AssistantView() }
         .onChange(of: app.showAssistant) { _, on in if on { sheet = nil } }
+        .onChange(of: link.online) { _, on in if on { sounds.sfx("lan_sync") } }
         #if DEBUG
         .onAppear { if let s = Demo.sheet { sheet = s } }
         #endif
+    }
+
+    private func open(_ s: Sheet) {
+        sounds.sfx("glass_slide")
+        sheet = s
     }
 }
 
@@ -67,7 +74,10 @@ private struct TopBar: View {
             if !app.current.messages.isEmpty { LumiView(size: 28, light: lightBar, mood: app.lumiMood).padding(.trailing, 4) }
             modeMenu
             Spacer(minLength: 0)
-            button("plus", "Cuộc trò chuyện mới") { app.start(app.current.mode) }
+            button("plus", "Cuộc trò chuyện mới") {
+                sounds.sfx("wake_tap")
+                app.start(app.current.mode)
+            }
             button("gearshape", "Cài đặt", openSettings)
         }
         .padding(.horizontal, 8).frame(height: 52)
@@ -89,7 +99,10 @@ private struct TopBar: View {
     private var modeMenu: some View {
         Menu {
             ForEach(Mode.allCases) { m in
-                Button { app.start(m) } label: {
+                Button {
+                    sounds.sfx("blink")
+                    app.start(m)
+                } label: {
                     Label(m.label, systemImage: m.icon)
                     Text(m.hint)
                 }
@@ -120,9 +133,17 @@ private struct EmptyState: View {
     @Environment(LinkModel.self) private var link
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var up = false
+    @State private var pokes = 0
+    @State private var winking = false
     let openFiles: () -> Void
 
     private var device: Bool { app.current.mode == .device }
+
+    private func poke() {
+        sounds.play(Cue.poke(pokes))
+        winking = true
+        pokes += 1
+    }
 
     private var greeting: String {
         if device && !link.online { return "Ghép nối máy tính để ra lệnh từ iPhone" }
@@ -143,8 +164,15 @@ private struct EmptyState: View {
         GeometryReader { g in
             ScrollView {
                 VStack(spacing: 18) {
-                    LumiView(size: device ? 88 : 120, light: app.settings.theme.light, mood: app.lumiMood, activity: app.draft)
+                    LumiView(size: device ? 88 : 120, light: app.settings.theme.light, mood: app.lumiMood ?? (winking ? .wink : nil), activity: app.draft)
                         .offset(y: up ? -6 : 0)
+                        .onTapGesture { poke() }
+                        .accessibilityAddTraits(.isButton).accessibilityLabel("Chạm vào Lumi")
+                        .task(id: pokes) {
+                            guard pokes > 0 else { return }
+                            try? await Task.sleep(for: .seconds(1.4))
+                            if !Task.isCancelled { winking = false }
+                        }
                     Text(greeting).font(.title3.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
                     if app.config.allKeys.isEmpty && !device { keyHint }
                     if !suggestions.isEmpty { chips }
@@ -282,8 +310,13 @@ struct MessageView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .replySurface(RoundedRectangle(cornerRadius: 22))
-            .contextMenu { if !message.text.isEmpty { Button("Sao chép", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text } } }
+            .contextMenu { if !message.text.isEmpty { Button("Sao chép", systemImage: "doc.on.doc") { copy() } } }
         }
+    }
+
+    private func copy() {
+        UIPasteboard.general.string = message.text
+        sounds.sfx("copy_clip")
     }
 }
 
@@ -396,7 +429,11 @@ private struct Composer: View {
             HStack(alignment: .bottom, spacing: 8) {
                 field(device ? "Ra lệnh cho \(link.name(of: app.settings.target))…" : app.current.mode == .agent ? "Giao việc cho Lumi…" : "Hỏi Lumi…")
                 if app.busy {
-                    circle("stop.fill", "Dừng") { app.stop() }
+                    circle("stop.fill", "Dừng") {
+                        app.stop()
+                        sounds.stopMusic()
+                        sounds.sfx("reject_cancel")
+                    }
                 } else {
                     circle("arrow.up", "Gửi") { focused = nothing; app.send() }
                 }
@@ -411,6 +448,7 @@ private struct Composer: View {
                 for i in items {
                     if let d = try? await i.loadTransferable(type: Data.self), let jpeg = Self.shrink(d) { app.pendingImages.append(jpeg) }
                 }
+                sounds.sfx("file_drop")
             }
         }
         .onChange(of: link.targets.map(\.id)) { _, ids in

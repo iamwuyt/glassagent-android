@@ -23,6 +23,7 @@ struct SettingsView: View {
                     TextField("Tên của bạn", text: $app.settings.userName)
                     Picker("Màu giao diện", selection: $app.settings.look) { ForEach(Look.allCases) { Text($0.label).tag($0) } }
                     NavigationLink { WallpaperPage() } label: { row("Hình nền", "photo", app.settings.theme.label) }
+                    NavigationLink { SoundPage() } label: { row("Âm thanh", "speaker.wave.2", app.settings.soundOn ? "Bật" : "Tắt") }
                 }
                 Section {
                     LabeledContent("Phiên bản", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion").map { "1.0 (\($0))" } ?? "")
@@ -30,6 +31,10 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Cài đặt").navigationBarTitleDisplayMode(.inline)
+            .onChange(of: app.settings.look) { _, look in
+                sounds.sfx("theme_switch")
+                if look == .dark { sounds.track("night") }
+            }
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Đóng") { dismiss() } } }
         }
     }
@@ -53,7 +58,10 @@ struct WallpaperPage: View {
     private func tile(_ t: Theme) -> some View {
         let on = app.settings.theme == t
         let shape = RoundedRectangle(cornerRadius: 16)
-        return Button { app.settings.theme = t } label: {
+        return Button {
+            app.settings.theme = t
+            sounds.sfx("theme_switch")
+        } label: {
             VStack(spacing: 6) {
                 WallpaperArt(theme: t).frame(height: 128).clipShape(shape)
                     .overlay(shape.strokeBorder(on ? Color.lumiOrange : Color.primary.opacity(0.14), lineWidth: on ? 3 : 1))

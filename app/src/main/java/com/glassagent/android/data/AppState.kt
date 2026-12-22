@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.glassagent.android.sound.Sounds
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -70,6 +71,10 @@ object AppState {
     lateinit var theme: StrPref
     lateinit var autoTheme: BoolPref
     lateinit var ripple: BoolPref
+    lateinit var soundOn: BoolPref
+    lateinit var soundTimbre: StrPref
+    lateinit var soundVolume: IntPref // hiệu ứng, 0..100
+    lateinit var musicVolume: IntPref // nhạc theo tác vụ, 0..100
     lateinit var greetSlot: StrPref
     lateinit var greetSeed: IntPref
 
@@ -192,6 +197,10 @@ object AppState {
         autoTheme = BoolPref(sp, "autoTheme", false)
         switchToLumiOnce()
         ripple = BoolPref(sp, "ripple", true)
+        soundOn = BoolPref(sp, "soundOn", true)
+        soundTimbre = StrPref(sp, "soundTimbre", "glass")
+        soundVolume = IntPref(sp, "soundVolume", 75)
+        musicVolume = IntPref(sp, "musicVolume", 62)
         greetSlot = StrPref(sp, "greetSlot", "auto")
         greetSeed = IntPref(sp, "greetSeed", (System.currentTimeMillis() % 1000).toInt())
 
@@ -352,6 +361,7 @@ object AppState {
     }
 
     fun newSession() {
+        Sounds.sfx("wake_tap")
         currentSessionId = newId()
         plusMenuOpen = false
         drawerOpen = false
@@ -365,6 +375,7 @@ object AppState {
     }
 
     fun switchMode(m: Mode) {
+        Sounds.sfx("blink")
         mode = m
         modeMenuOpen = false
         plusMenuOpen = false

@@ -13,6 +13,9 @@ import com.glassagent.android.data.Skill
 import com.glassagent.android.data.SkillRepository
 import com.glassagent.android.data.SkillStep
 import com.glassagent.android.overlay.MiniBarService
+import com.glassagent.android.sound.Cues
+import com.glassagent.android.sound.RunEnd
+import com.glassagent.android.sound.Sounds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -99,7 +102,7 @@ data class AgentAction(
     val last: Boolean = false,
 )
 
-class RunStop(val summary: String, val success: Boolean, val question: String? = null) : Exception(summary)
+class RunStop(val summary: String, val success: Boolean, val question: String? = null, val end: RunEnd? = null) : Exception(summary)
 
 object AgentRuntime {
     val ui = MutableStateFlow(RunUi())
@@ -128,6 +131,7 @@ object AgentRuntime {
 
     @Volatile
     private var roundsDone: Int = 0
+    private var startedAt: Long = 0
 
     @Volatile
     private var runCounter: Int = 0
@@ -349,6 +353,7 @@ object AgentRuntime {
         runVoice = req.voice
         runStatus = req.onStatus
         req.onStatus?.invoke("running", req.label)
+        startedAt = android.os.SystemClock.elapsedRealtime()
         roundsDone = req.startRound
         curStep = req.startStep
         dryAll = false
@@ -365,6 +370,7 @@ object AgentRuntime {
             rounds = req.startRound, totalRounds = if (req.skill != null) req.rounds else 0,
         )
         MiniBarService.show(ctx)
+        Sounds.track("cyber")
         tick = scope.launch {
             while (isActive) {
                 delay(1000)
@@ -374,7 +380,10 @@ object AgentRuntime {
                     if (deadline != Long.MAX_VALUE) deadline += 1000
                 } else if (!s.infinite) {
                     val rem = ((deadline - System.currentTimeMillis()) / 1000).toInt().coerceAtLeast(0)
-                    if (rem != s.remainingSec) ui.update { it.copy(remainingSec = rem) }
+                    if (rem != s.remainingSec) {
+                        ui.update { it.copy(remainingSec = rem) }
+                        if (Cues.ticks(rem)) Sounds.sfx("timer_tick")
+                    }
                 }
             }
         }
@@ -394,7 +403,7 @@ object AgentRuntime {
                 execute(ctx, req, sessionId)
                 if (myId == runCounter) finish(sessionId, "Hoàn tất ${roundsDone} lượt", true, req.skill)
             } catch (e: RunStop) {
-                if (myId == runCounter) finish(sessionId, e.summary, e.success, req.skill, e.question)
+                if (myId == runCounter) finish(sessionId, e.summary, e.success, req.skill, e.question, e.end)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -404,7 +413,12 @@ object AgentRuntime {
     }
 
     // ---------------- Điều khiển từ Mini-Bar ----------------
-    fun togglePause() = ui.update { if (it.running) it.copy(paused = !it.paused) else it }
+    fun togglePause() {
+        val s = ui.value
+        if (!s.running) return
+        ui.update { it.copy(paused = !s.paused) }
+        Sounds.sfx(if (s.paused) "resume" else "pause")
+    }
 
     fun stop() {
         approval?.complete(false)
@@ -414,7 +428,7 @@ object AgentRuntime {
         stopInternal()
         val dropped = dropQueue()
         if (had) {
-            finish(runSession, "Đã dừng$dropped", false, runSkill)
+            finish(runSession, "Đã dừng$dropped", false, runSkill, end = RunEnd.STOPPED)
         } else {
             if (dropped.isNotEmpty()) say(runSession, "Đã dừng$dropped")
             ui.update { it.copy(running = false, paused = false, approvalText = null, recording = false) }
@@ -461,6 +475,8 @@ object AgentRuntime {
     }
 
     fun resolveApproval(ok: Boolean) {
+        // Từ chối thì lượt chạy dừng lại và có tiếng riêng ở finish().
+        if (ok && approval != null) Sounds.sfx(if (ui.value.approvalKind == "step") "step" else "approve_ok")
         approval?.complete(ok)
     }
 
@@ -480,8 +496,11 @@ object AgentRuntime {
         ui.update { it.copy(title = title, desc = desc, pulse = it.pulse + 1) }
     }
 
-    private fun finish(sessionId: String?, summary: String, success: Boolean, skill: Skill?, question: String? = null) {
+    private fun finish(sessionId: String?, summary: String, success: Boolean, skill: Skill?, question: String? = null, end: RunEnd? = null) {
         tick?.cancel()
+        Sounds.stopMusic()
+        val ended = end ?: if (question != null) RunEnd.QUESTION else if (success) RunEnd.DONE else RunEnd.FAILED
+        Sounds.play(Cues.runEnd(ended, android.os.SystemClock.elapsedRealtime() - startedAt))
         releaseWake()
         if (!lostA11y) Checkpoint.clear(AppState.app)
         try {
@@ -688,10 +707,10 @@ object AgentRuntime {
 
     private suspend fun gate(tier: RiskTier, label: String) {
         when (tier) {
-            RiskTier.RED -> throw RunStop("Tầng Đỏ khóa cứng: $label", false)
+            RiskTier.RED -> throw RunStop("Tầng Đỏ khóa cứng: $label", false, end = RunEnd.LOCKED)
             RiskTier.ORANGE -> {
                 val ok = askApproval(label)
-                if (!ok) throw RunStop("Đã hủy ở bước cần duyệt: $label", false)
+                if (!ok) throw RunStop("Đã hủy ở bước cần duyệt: $label", false, end = RunEnd.STOPPED)
             }
             RiskTier.GREEN -> {}
         }
@@ -705,6 +724,7 @@ object AgentRuntime {
         val d = CompletableDeferred<Boolean>()
         approval = d
         ui.update { it.copy(approvalText = text, approvalKind = kind) }
+        Sounds.sfx("ask")
         if (runVoice) onVoiceRun?.invoke(VoiceRunEvent.Approval(text))
         runStatus?.invoke("approval", text)
         val r = withTimeoutOrNull(timeoutMs) { d.await() } ?: false
@@ -718,7 +738,7 @@ object AgentRuntime {
     private suspend fun dryRunGate(label: String) {
         if (!AppState.dryRun.value || dryAll) return
         val ok = askApproval(label, kind = "step", timeoutMs = 5 * 60_000L)
-        if (!ok) throw RunStop("Đã dừng chạy thử ở: $label", false)
+        if (!ok) throw RunStop("Đã dừng chạy thử ở: $label", false, end = RunEnd.STOPPED)
     }
 
     private fun describe(s: SkillStep): String = when (s.type) {

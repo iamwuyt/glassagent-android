@@ -49,7 +49,10 @@ object PreviewData {
         } catch (e: UninitializedPropertyAccessException) {
             false
         }
-        if (!ready) AppState.init(ctx.applicationContext ?: ctx)
+        if (!ready) {
+            AppState.init(ctx.applicationContext ?: ctx)
+            com.glassagent.android.sound.Sounds.init(ctx.applicationContext ?: ctx)
+        }
     }
 
     /** Key giả để xem 5 ô Sub-Agent (chỉ chạy trong ảnh xem trước). */

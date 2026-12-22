@@ -55,6 +55,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -68,6 +70,8 @@ import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Greetings
 import com.glassagent.android.data.Msg
+import com.glassagent.android.sound.Cues
+import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.ChatController
 import com.glassagent.android.ui.ImageUtil
 import com.glassagent.android.ui.Pickers
@@ -82,9 +86,11 @@ import com.glassagent.android.ui.components.glassPanel
 import com.glassagent.android.ui.components.rememberVoice
 import com.glassagent.android.ui.components.tap
 import com.glassagent.android.ui.lumi.Lumi
+import com.glassagent.android.ui.lumi.LumiMood
 import com.glassagent.android.ui.lumi.rememberLumiMood
 import com.glassagent.android.ui.theme.backdropBlur
 import com.glassagent.android.ui.theme.LocalGlass
+import kotlinx.coroutines.delay
 
 // ---------- Thành phần dùng chung ----------
 
@@ -105,7 +111,19 @@ private fun LumiHome(suggestions: List<Pair<String, String>>) {
         Modifier.fillMaxSize().padding(horizontal = 28.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Lumi(108.dp, p.wpLight, Modifier.graphicsLayer { translationY = dy.dp.toPx() }, mood = rememberLumiMood())
+        var pokes by remember { mutableIntStateOf(0) }
+        var wink by remember { mutableStateOf(false) }
+        LaunchedEffect(pokes) {
+            wink = pokes > 0
+            delay(1_400)
+            wink = false
+        }
+        Lumi(
+            108.dp, p.wpLight,
+            Modifier.graphicsLayer { translationY = dy.dp.toPx() }.semantics { contentDescription = "Chạm vào Lumi" }
+                .tap { Sounds.sfx(Cues.poke(pokes)); pokes++ },
+            mood = rememberLumiMood() ?: if (wink) LumiMood.WINK else null,
+        )
         GText(
             greeting, modifier = Modifier.padding(top = 14.dp), size = 17f, weight = FontWeight.SemiBold,
             color = p.onWp, align = TextAlign.Center, lineHeight = 24f,
@@ -248,6 +266,7 @@ private fun pickAttachImage(ctx: android.content.Context, single: Boolean) {
         if (uri != null) ImageUtil.uriToBase64(ctx, uri)?.let {
             if (single) ChatController.pendingImages.clear()
             ChatController.pendingImages.add(it)
+            Sounds.sfx("file_drop")
         }
     }
 }

@@ -64,6 +64,11 @@ struct Settings: Codable, Equatable {
     var reserveRpm = 0
     var slots = Array(repeating: SubAgentSlot(), count: KeyConfig.slotCount)
     var speakReplies = false
+    var soundOn = true
+    var soundTimbre = "glass"
+    /// Âm lượng hiệu ứng và nhạc theo tác vụ, 0...100.
+    var soundVolume = 75.0
+    var musicVolume = 62.0
     var acceptCommands = true
     var shareKeys = true
     var receiveFiles = true
@@ -97,6 +102,7 @@ final class AppModel {
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var cheer: Task<Void, Never>?
+    @ObservationIgnored private var focus: Task<Void, Never>?
 
     private init() {
         var loaded = Disk.load("settings", over: Settings())
@@ -220,6 +226,7 @@ final class AppModel {
     func stop() {
         job?.cancel()
         job = nil
+        focus?.cancel()
         busy = false
     }
 
@@ -245,6 +252,17 @@ final class AppModel {
         edit(id) { $0.messages.append(Message(fromUser: true, text: question, imageCount: images.count)) }
         let s = settings
         busy = true
+        let began = Date()
+        sounds.sfx("step")
+        if mode == .agent {
+            sounds.track("cyber")
+        } else {
+            // Nghĩ lâu thì có một đoạn nhạc tập trung.
+            focus = Task {
+                try? await Task.sleep(for: .seconds(6))
+                if !Task.isCancelled { sounds.track("focus") }
+            }
+        }
         let answerId = UUID()
         job = Task {
             var answer = Message(id: answerId, fromUser: false, text: "")
@@ -278,6 +296,9 @@ final class AppModel {
             }
             if !Task.isCancelled {
                 busy = false
+                focus?.cancel()
+                sounds.stopMusic()
+                if answer.failed { sounds.sfx("confused_tilt") } else { sounds.play(Cue.finished(after: mode == .agent ? Date().timeIntervalSince(began) : 0)) }
                 if !answer.failed { celebrate() }
             }
         }

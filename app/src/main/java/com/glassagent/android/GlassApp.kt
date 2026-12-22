@@ -7,6 +7,7 @@ class GlassApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppState.init(this)
+        com.glassagent.android.sound.Sounds.init(this)
         com.glassagent.android.assist.Assistant.init()
         com.glassagent.android.bridge.PcBridge.autoStart(this)
         com.glassagent.android.update.AppUpdater.onAppStart(this)

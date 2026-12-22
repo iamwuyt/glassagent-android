@@ -30,6 +30,7 @@ final class Listener {
         stop()
         guard await Self.allowed() else { throw Problem.denied }
         guard let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "vi-VN")), recognizer.isAvailable else { throw Problem.unavailable }
+        sounds.hold(.mic)
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers])
         try session.setActive(true, options: .notifyOthersOnDeactivation)
@@ -91,6 +92,7 @@ final class Listener {
         task?.cancel()
         request = nil
         task = nil
+        sounds.release(.mic)
     }
 
     private nonisolated static func loudness(_ b: AVAudioPCMBuffer) -> Float {
@@ -115,6 +117,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     func speak(_ text: String, done: @escaping () -> Void = {}) {
         stop()
         guard let voice = AVSpeechSynthesisVoice(language: "vi-VN") else { return done() }
+        sounds.hold(.voice)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
         try? AVAudioSession.sharedInstance().setActive(true)
         self.done = done
@@ -125,6 +128,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
     func stop() {
         done = nil
+        sounds.release(.voice)
         if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
     }
 
@@ -132,6 +136,7 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         Task { @MainActor in
             let d = done
             done = nil
+            sounds.release(.voice)
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             d?()
         }

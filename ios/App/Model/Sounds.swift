@@ -1,0 +1,87 @@
+import AVFoundation
+import GlassCore
+import UIKit
+
+@MainActor let sounds = Sounds()
+
+/// Âm thanh của Lumi. Tệp nằm ở thư mục `sounds` của repo, dùng chung với app Android.
+/// Phát ở chế độ âm nền: gạt nút im lặng thì Lumi cũng im, nhạc của app khác vẫn chạy.
+@MainActor
+final class Sounds {
+    enum Holder { case mic, voice }
+
+    static let timbres = [("glass", "Thủy tinh"), ("water", "Giọt nước"), ("minimal", "Tối giản")]
+
+    private(set) lazy var catalog: SoundCatalog = {
+        guard let url = file("catalog", "json"), let d = try? Data(contentsOf: url), let c = try? SoundCatalog(json: d) else { return SoundCatalog() }
+        return c
+    }()
+
+    private var players: [String: AVAudioPlayer] = [:]
+    private var music: AVAudioPlayer?
+    private var lastAt: [String: Date] = [:]
+    /// Đang nghe micro hoặc đang đọc câu trả lời: không phát gì để khỏi lẫn tiếng.
+    private var holders: Set<Holder> = []
+
+    private var settings: Settings { AppModel.shared.settings }
+
+    private func file(_ name: String, _ ext: String = "m4a") -> URL? { Bundle.main.url(forResource: name, withExtension: ext, subdirectory: "sounds") }
+
+    func hold(_ h: Holder) {
+        stop()
+        holders.insert(h)
+    }
+
+    func release(_ h: Holder) { holders.remove(h) }
+
+    func play(_ cue: Cue?) {
+        switch cue {
+        case .sfx(let id): sfx(id)
+        case .track(let id): track(id)
+        case nil: break
+        }
+    }
+
+    /// Hiệu ứng ngắn. Cùng một tiếng gọi dồn dập trong 80 ms chỉ phát một lần.
+    func sfx(_ id: String) {
+        guard ready(settings.soundVolume) else { return }
+        let name = settings.soundTimbre + "_" + id
+        if let last = lastAt[name], Date().timeIntervalSince(last) < 0.08 { return }
+        lastAt[name] = Date()
+        guard let p = players[name] ?? file(name).flatMap({ try? AVAudioPlayer(contentsOf: $0) }) else { return }
+        players[name] = p
+        p.volume = Float(settings.soundVolume / 100)
+        p.currentTime = 0
+        p.play()
+    }
+
+    /// Nhạc theo tác vụ, phát đúng một lần. Bản mới thay bản đang phát.
+    func track(_ id: String) {
+        stopMusic()
+        guard ready(settings.musicVolume), let url = file("track_" + id), let p = try? AVAudioPlayer(contentsOf: url) else { return }
+        p.volume = Float(settings.musicVolume / 100)
+        p.play()
+        music = p
+    }
+
+    func stopMusic() {
+        music?.stop()
+        music = nil
+    }
+
+    func stop() {
+        stopMusic()
+        players.values.forEach { $0.stop() }
+    }
+
+    private func ready(_ volume: Double) -> Bool {
+        #if DEBUG
+        // Lúc CI chụp ảnh chỉ màn hình Âm thanh được phát.
+        if let demo = Demo.name, demo != "sound" { return false }
+        #endif
+        guard settings.soundOn, volume > 0, holders.isEmpty, UIApplication.shared.applicationState != .background else { return false }
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .ambient { try? session.setCategory(.ambient) }
+        return true
+    }
+}

@@ -17,6 +17,7 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.data.PcPlaybook
 import com.glassagent.android.data.SkillRepository
 import com.glassagent.android.overlay.AppForeground
+import com.glassagent.android.sound.Sounds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -104,6 +105,7 @@ object PcBridge {
             online = true
             AppState.onMain {
                 PcBridge.pcName = pcName
+                if (AppForeground.inApp.value) Sounds.sfx("lan_sync")
                 address = "${ep.host}:${ep.port}"
                 secure = ep.secure
                 peers = emptyList()
