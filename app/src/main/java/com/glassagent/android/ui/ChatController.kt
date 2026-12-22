@@ -146,7 +146,8 @@ object ChatController {
             Pickers.requestOverlay()
             return
         }
-        AgentRuntime.startPrompt(ctx, text, sid)
+        val next = AgentRuntime.continueAsk(sid, text)
+        if (next != null) AgentRuntime.startPrompt(ctx, next, sid, label = text) else AgentRuntime.startPrompt(ctx, text, sid)
     }
 
     fun cancel() {

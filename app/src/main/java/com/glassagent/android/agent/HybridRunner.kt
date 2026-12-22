@@ -67,11 +67,14 @@ data class RunRequest(
     val sessionId: String? = null,
     /** Yêu cầu từ trợ lý giọng nói: báo lại kết quả qua [AgentRuntime.onVoiceRun]. */
     val voice: Boolean = false,
+    /** Quy trình có sẵn: thông tin người dùng cung cấp và nguyên câu họ nói. */
+    val detail: String = "",
+    val heard: String = "",
 ) {
     /** Đếm theo lượt thì không cắt ngang vì hết giờ. */
     val noDeadline: Boolean get() = infinite || (rounds > 0 && runMode != "ai")
 
-    fun sameJob(o: RunRequest): Boolean = skill?.id == o.skill?.id && prompt == o.prompt && rounds == o.rounds
+    fun sameJob(o: RunRequest): Boolean = skill?.id == o.skill?.id && prompt == o.prompt && rounds == o.rounds && detail == o.detail && heard == o.heard
 }
 
 /** Điều trợ lý giọng nói cần đọc cho người dùng trong lúc Agent chạy. */
@@ -90,6 +93,8 @@ data class AgentAction(
     val y: Float = -1f,
     val dir: String = "",
     val reason: String = "",
+    /** Thao tác cuối: làm xong thì kết thúc, không hỏi AI thêm (vì có thể vừa mất mạng). */
+    val last: Boolean = false,
 )
 
 class RunStop(val summary: String, val success: Boolean, val question: String? = null) : Exception(summary)
@@ -130,6 +135,23 @@ object AgentRuntime {
     @Volatile
     private var runRounds: Int = Rounds.DEFAULT
 
+    /** Quy trình có sẵn đang chờ người dùng trả lời trong khung chat. */
+    private class PendingAsk(val sessionId: String, val goal: String, val question: String, val at: Long)
+
+    @Volatile
+    private var pendingAsk: PendingAsk? = null
+
+    @Volatile
+    private var runGoal: String = ""
+
+    /** Mục tiêu nối tiếp nếu [answer] trả lời câu Agent vừa hỏi (trong 5 phút, cùng cuộc trò chuyện); null nếu không có câu hỏi nào. */
+    fun continueAsk(sessionId: String, answer: String): String? {
+        val p = pendingAsk ?: return null
+        pendingAsk = null
+        if (p.sessionId != sessionId || System.currentTimeMillis() - p.at > 5 * 60_000L) return null
+        return com.glassagent.android.assist.VoiceRouter.followUpGoal(p.goal, p.question, answer)
+    }
+
     @Volatile
     private var curStep: Int = 0
 
@@ -147,9 +169,9 @@ object AgentRuntime {
 
     private const val SYSTEM_AGENT =
         "Bạn là OS Agent điều khiển điện thoại Android qua Trợ năng. Mỗi lượt chỉ trả về MỘT đối tượng JSON, không giải thích thêm, " +
-            "dạng: {\"action\":\"tap|swipe|input|back|home|open_app|wait|done|ask\",\"index\":số thứ tự phần tử hoặc -1," +
+            "dạng: {\"action\":\"tap|swipe|input|back|home|open_app|notifications|quick_settings|wait|done|ask\",\"index\":số thứ tự phần tử hoặc -1," +
             "\"x\":tỷ lệ 0 đến 1,\"y\":tỷ lệ 0 đến 1,\"dir\":\"up|down|left|right\",\"text\":\"chữ cần nhập, tên ứng dụng, câu hỏi hoặc tóm tắt khi xong\"," +
-            "\"reason\":\"lý do ngắn\"}. Ưu tiên dùng index trong danh sách phần tử. Khi mục tiêu đã hoàn thành trả action done. " +
+            "\"reason\":\"lý do ngắn\"}. notifications mở bảng thông báo, quick_settings mở bảng cài đặt nhanh. Ưu tiên dùng index trong danh sách phần tử. Khi mục tiêu đã hoàn thành trả action done. " +
             "Tuyệt đối không nhập OTP, mật khẩu, mã PIN và không chuyển tiền."
 
     // ---------------- Điều kiện sẵn sàng ----------------
@@ -163,9 +185,9 @@ object AgentRuntime {
     fun overlayOk(ctx: Context): Boolean = Settings.canDrawOverlays(ctx)
 
     // ---------------- Điểm vào ----------------
-    fun startPrompt(ctx: Context, prompt: String, sessionId: String? = null, voice: Boolean = false) {
+    fun startPrompt(ctx: Context, prompt: String, sessionId: String? = null, voice: Boolean = false, label: String = prompt) {
         val req = RunRequest(
-            label = prompt.take(60), prompt = prompt, skill = null, runMode = "ai",
+            label = label.take(60), prompt = prompt, skill = null, runMode = "ai",
             humanize = AppState.humanize.value, infinite = false,
             durationSec = AppState.durationSec.value.coerceAtLeast(if (voice) 300 else 120), targetLimit = null,
             sessionId = sessionId, voice = voice,
@@ -181,15 +203,19 @@ object AgentRuntime {
         startStep: Int = 0,
         startRound: Int = 0,
         voice: Boolean = false,
+        detail: String = "",
+        heard: String = "",
     ) {
-        val loop = rounds <= Rounds.LOOP
+        val guided = skill.guide.isNotEmpty()
+        val loop = rounds <= Rounds.LOOP && !guided
         val req = RunRequest(
-            label = skill.name, prompt = null, skill = skill, runMode = AppState.runMode.value,
+            label = skill.name, prompt = null, skill = skill, runMode = if (guided) "ai" else AppState.runMode.value,
             humanize = AppState.humanize.value, infinite = loop && AppState.loopInfinite.value,
             // Chạy theo số lượt thì thời lượng chỉ là mức chặn trên của mỗi lượt Thuần AI, không phải thời gian lặp.
             durationSec = if (loop) AppState.durationSec.value else AppState.durationSec.value.coerceAtLeast(600),
             targetLimit = if (loop && AppState.targetLimitOn.value) AppState.targetLimit.value else null,
-            startStep = startStep, startRound = startRound, rounds = Rounds.clamp(rounds), sessionId = sessionId, voice = voice,
+            startStep = startStep, startRound = startRound, rounds = if (guided) Rounds.clamp(rounds).coerceAtLeast(1) else Rounds.clamp(rounds),
+            sessionId = sessionId, voice = voice, detail = detail, heard = heard,
         )
         begin(ctx, req)
     }
@@ -198,7 +224,7 @@ object AgentRuntime {
     /** Hệ thống tắt Dịch vụ Trợ năng khi đang chạy: lưu bước, báo người dùng, dừng gọn. */
     fun onAccessibilityLost(ctx: Context) {
         if (!ui.value.running) return
-        val sk = runSkill?.takeIf { !runVoice }
+        val sk = runSkill?.takeIf { !runVoice && it.guide.isEmpty() }
         if (sk != null) {
             Checkpoint.save(ctx, Checkpoint.Point(sk.id, curStep, roundsDone, System.currentTimeMillis(), runRounds))
             lostA11y = true
@@ -218,7 +244,7 @@ object AgentRuntime {
         val cp = Checkpoint.load(ctx) ?: return
         Checkpoint.clear(ctx)
         if (ui.value.running) return
-        val sk = AppState.skills.firstOrNull { it.id == cp.skillId } ?: return
+        val sk = AppState.findSkill(cp.skillId) ?: return
         AppState.log("Agent", "Chạy tiếp \"${sk.name}\" từ bước ${cp.stepIndex + 1}")
         scope.launch {
             delay(1500)
@@ -231,7 +257,7 @@ object AgentRuntime {
     }
 
     fun startFromPc(ctx: Context, prompt: String?, skillId: String?, rounds: Int? = null) {
-        val skill = skillId?.let { id -> AppState.skills.firstOrNull { it.id == id } }
+        val skill = skillId?.let { AppState.findSkill(it) }
         if (skill != null) startSkill(ctx, skill, rounds = rounds ?: skill.rounds) else if (!prompt.isNullOrBlank()) startPrompt(ctx, prompt)
     }
 
@@ -303,6 +329,8 @@ object AgentRuntime {
         val myId = ++runCounter
         runSession = sessionId
         runSkill = req.skill
+        pendingAsk = null
+        runGoal = req.skill?.takeIf { it.guide.isNotEmpty() }?.let { SkillGuide.goal(it, req.detail, req.heard) } ?: ""
         runRounds = req.rounds
         runVoice = req.voice
         roundsDone = req.startRound
@@ -444,15 +472,18 @@ object AgentRuntime {
             RunLog.finish(AppState.app, summary)
         } catch (_: Exception) {
         }
-        ui.update { it.copy(running = false, paused = false, approvalText = null, title = summary, desc = "", rounds = roundsDone) }
+        ui.update { it.copy(running = false, paused = false, approvalText = null, title = summary.take(200), desc = "", rounds = roundsDone) }
         AppState.log("Agent", summary)
         say(sessionId, summary)
+        pendingAsk = if (question != null && !runVoice && skill != null && skill.guide.isNotEmpty() && sessionId != null)
+            PendingAsk(sessionId, runGoal, question, System.currentTimeMillis()) else null
         if (runVoice) {
             runVoice = false
             onVoiceRun?.invoke(VoiceRunEvent.Done(summary, success, question))
         }
         if (skill != null) updateSkillStats(skill, success)
-        if (AppState.autoLearn.value && skill != null && roundsDone > 0) {
+        // Quy trình có sẵn trả về nội dung đọc được (tin nhắn, thông báo), không đưa vào bộ nhớ AI.
+        if (AppState.autoLearn.value && skill != null && skill.guide.isEmpty() && roundsDone > 0) {
             AppState.addMemory("Tự học", "Chạy ${skill.name}: $roundsDone lượt. $summary")
         }
         hideLater()
@@ -549,9 +580,11 @@ object AgentRuntime {
     // ---------------- Thực thi ----------------
     private suspend fun execute(ctx: Context, req: RunRequest, sessionId: String?) {
         val svc = GlassAccessibilityService.instance ?: throw RunStop("Chưa bật Dịch vụ Trợ năng", false)
+        val guided = req.skill != null && req.skill.guide.isNotEmpty()
         val stopCfg = StopConfig(
             // Trợ lý giọng nói hay dùng lúc ra ngoài: chạy được bằng dữ liệu di động và khi pin yếu.
-            AppState.lowBattery.value && !req.voice, AppState.wifiLost.value && !req.voice, AppState.captcha.value, req.targetLimit,
+            // Quy trình có sẵn chỉ chạy một việc ngắn, và có việc chính là tắt Wi-Fi hoặc bật tiết kiệm pin.
+            AppState.lowBattery.value && !req.voice && !guided, AppState.wifiLost.value && !req.voice && !guided, AppState.captcha.value, req.targetLimit,
         )
         say(sessionId, "Bắt đầu: ${req.label}")
         val skill = req.skill
@@ -577,12 +610,13 @@ object AgentRuntime {
                 }
             }
         } else {
-            val goal = if (skill != null) {
+            val goal = if (guided) runGoal else if (skill != null) {
                 "Thực hiện Kĩ Năng \"${skill.name}\". Các bước gợi ý: " +
                     skill.steps.joinToString("; ") { "${it.order}. ${it.type} ${it.targetText}" }
             } else req.prompt ?: ""
             while (true) {
-                val summary = runAi(ctx, svc, goal, stopCfg)
+                if (guided && skill != null) openFirst(ctx, svc, skill, req.detail)
+                val summary = runAi(ctx, svc, goal, stopCfg, guided)
                 roundsDone++
                 ui.update { it.copy(rounds = roundsDone) }
                 if (roundsDone >= req.rounds) throw RunStop(summary, true)
@@ -894,6 +928,7 @@ object AgentRuntime {
                 y = o.optDouble("y", -1.0).toFloat(),
                 dir = o.optString("dir", ""),
                 reason = o.optString("reason", ""),
+                last = o.optBoolean("last", false),
             )
         } catch (e: Exception) {
             null
@@ -901,7 +936,7 @@ object AgentRuntime {
     }
 
     /** Chạy 1 lượt tới khi AI báo xong; trả về lời tóm tắt. */
-    private suspend fun runAi(ctx: Context, svc: GlassAccessibilityService, goal: String, stopCfg: StopConfig): String {
+    private suspend fun runAi(ctx: Context, svc: GlassAccessibilityService, goal: String, stopCfg: StopConfig, guided: Boolean = false): String {
         val history = ArrayList<String>()
         val stuck = StuckDetector(5)
         for (step in 1..30) {
@@ -940,13 +975,16 @@ object AgentRuntime {
             setStep("Bước $step", desc)
             if (act.action !in setOf("done", "ask")) dryRunGate("Bước $step · $desc")
             val t0 = System.currentTimeMillis()
+            val before = history.size
 
             when (act.action) {
-                "done" -> return if (act.text.isNotBlank()) act.text.take(200) else "Đã hoàn thành mục tiêu"
+                "done" -> return if (act.text.isNotBlank()) act.text.take(if (guided) 600 else 200) else "Đã hoàn thành mục tiêu"
                 "ask" -> throw RunStop("Cần bạn trả lời: " + act.text.take(160), false, act.text.take(300).ifBlank { null })
                 "wait" -> delay(1500)
                 "back" -> svc.back()
                 "home" -> svc.home()
+                "notifications" -> svc.openNotifications()
+                "quick_settings" -> svc.openQuickSettings()
                 "open_app" -> {
                     gate(tierFor(act.text, null), "Mở ứng dụng ${act.text}")
                     if (!launchApp(ctx, act.text)) history.add("Không mở được ứng dụng ${act.text}")
@@ -975,11 +1013,40 @@ object AgentRuntime {
                 }
                 else -> throw RunStop("Hành động lạ: ${act.action}", false)
             }
-            history.add("Bước $step: $desc")
-            RunLog.add("AI · Bước $step", desc, history.lastOrNull()?.contains("thất bại") != true, System.currentTimeMillis() - t0, act.reason)
+            // Thao tác hỏng thì nhánh ở trên đã ghi thêm một dòng vào history.
+            val failed = history.size > before
+            history.add("Bước $step: $desc" + if (guided && act.reason.isNotBlank()) " (${act.reason.take(240)})" else "")
+            RunLog.add("AI · Bước $step", desc, !failed, System.currentTimeMillis() - t0, act.reason)
+            if (guided && act.last && act.action == "tap" && !failed) return act.text.ifBlank { "Đã xong" }.take(600)
             if (AppState.waitSmart.value) waitStable(svc, 2500L) else delay(1200)
         }
         throw RunStop("Đã chạy tối đa 30 bước", false)
+    }
+
+    /** Mở sẵn màn hình đầu tiên của quy trình, thử lần lượt; không mở được thì để Agent tự tìm. */
+    private suspend fun openFirst(ctx: Context, svc: GlassAccessibilityService, skill: Skill, detail: String) {
+        for (t in SkillGuide.targets(skill, detail)) {
+            val ok = when (t) {
+                is OpenTarget.App -> launchApp(ctx, t.name)
+                is OpenTarget.Action -> startSafely(ctx, Intent(t.action))
+                is OpenTarget.Web -> startSafely(ctx, Intent(Intent.ACTION_VIEW, android.net.Uri.parse(t.url)))
+                OpenTarget.QuickSettings -> svc.openQuickSettings()
+                OpenTarget.Notifications -> svc.openNotifications()
+            }
+            if (ok) {
+                setStep("Mở sẵn", skill.name)
+                delay(1200)
+                waitStable(svc, 4000L)
+                return
+            }
+        }
+    }
+
+    private fun startSafely(ctx: Context, i: Intent): Boolean = try {
+        ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        true
+    } catch (_: Exception) {
+        false
     }
 
     fun launchPackage(ctx: Context, pkg: String): Boolean {

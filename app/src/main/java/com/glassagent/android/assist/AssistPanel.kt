@@ -80,7 +80,7 @@ fun AssistPanel(onOrb: () -> Unit, onSubmit: (String) -> Unit, onFix: (Assistant
                     GText(Assistant.reply, size = 13f, align = TextAlign.Center, lineHeight = 19f)
                 }
             } else if (Assistant.heard.isEmpty() && Assistant.phase == Assistant.Phase.LISTENING) {
-                GText("Ví dụ: \"Mở YouTube tìm nhạc Trịnh\", \"Chạy Kĩ Năng điểm danh\"", size = 11f, sub = true, align = TextAlign.Center)
+                GText("Ví dụ: \"Đặt báo thức 6 giờ sáng\", \"Đọc thông báo\", \"Mở YouTube tìm nhạc Trịnh\"", size = 11f, sub = true, align = TextAlign.Center)
             }
             Assistant.fix?.let { f ->
                 GBtn(

@@ -18,6 +18,7 @@ object RiskGuard {
     // Từ khóa Tầng Cam (giữ dấu để không nhầm "đang" với "đăng")
     private val orangeWords = listOf(
         "gửi", "đăng", "xóa", "xoá", "đăng bài", "chia sẻ", "gửi email",
+        "đặt hàng", "đặt đơn", "đặt xe", "mua ngay", "place order",
         "post", "send", "delete", "publish", "share", "remove", "submit", "tweet",
     )
 
@@ -46,10 +47,23 @@ object RiskGuard {
     fun classify(text: String, packageName: String?, cfg: RiskConfig): RiskTier {
         val low = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFC)
         val norm = normalize(text)
-        val redHit = redWords.any { containsWord(norm, it) } || isSensitivePackage(packageName)
+        val forRed = if (isBattery(text, packageName)) norm.replace(Regex("\\bpin\\b"), " ") else norm
+        val redHit = redWords.any { containsWord(forRed, it) } || isSensitivePackage(packageName)
         if (redHit) return if (cfg.redLock) RiskTier.RED else RiskTier.ORANGE
         val orangeHit = orangeWords.any { containsWord(low, it) }
         return if (orangeHit && cfg.orangeAsk) RiskTier.ORANGE else RiskTier.GREEN
+    }
+
+    private val batteryWords = Regex("\\b(?:den|tiet kiem|muc|phan tram|sac|dung luong|thoi luong|cham soc|suc khoe) pin\\b")
+    private val pinCodeWords = Regex("\\b(?:ma|nhap|doi|xac nhan|khoa|enter|code|confirm) (?:\\w+ )?pin\\b|\\bpin (?:code|so)\\b")
+    private val systemPackages = setOf("com.android.settings", "com.android.systemui", "com.miui.securitycenter", "com.samsung.android.lool")
+
+    /** Chữ "pin" ở đây là cục pin hoặc đèn pin, không phải mã PIN. Không chắc thì coi là mã PIN. */
+    private fun isBattery(text: String, pkg: String?): Boolean {
+        val norm = normalize(text)
+        if (pinCodeWords.containsMatchIn(norm)) return false
+        if (batteryWords.containsMatchIn(norm)) return true
+        return pkg in systemPackages && !Regex("\\bPIN\\b").containsMatchIn(text)
     }
 
     fun max(a: RiskTier, b: RiskTier): RiskTier = if (a.ordinal >= b.ordinal) a else b

@@ -83,6 +83,10 @@ object SkillRepository {
         o.put("memories", mems)
         if (s.appPackage.isNotEmpty()) o.put("appPackage", s.appPackage)
         o.put("rounds", s.rounds)
+        if (s.guide.isNotEmpty()) o.put("guide", JSONArray(s.guide))
+        if (s.open.isNotEmpty()) o.put("open", s.open)
+        if (s.ask.isNotEmpty()) o.put("ask", s.ask)
+        if (s.example.isNotEmpty()) o.put("example", s.example)
         return o
     }
 
@@ -96,6 +100,7 @@ object SkillRepository {
             val m = ma.getJSONObject(i)
             mems.add(MemoryItem(m.optString("tag", "Tự học"), m.optString("text", "")))
         }
+        val ga = o.optJSONArray("guide")
         return Skill(
             id = o.optString("id", "sk_" + System.currentTimeMillis()),
             name = o.optString("name", "Kĩ Năng mới"),
@@ -106,6 +111,10 @@ object SkillRepository {
             memories = mems,
             appPackage = o.optString("appPackage", ""),
             rounds = Rounds.clamp(o.optInt("rounds", Rounds.DEFAULT)),
+            guide = if (ga == null) emptyList() else (0 until ga.length()).map { ga.optString(it, "") }.filter { it.isNotBlank() },
+            open = o.optString("open", ""),
+            ask = o.optString("ask", ""),
+            example = o.optString("example", ""),
         )
     }
 

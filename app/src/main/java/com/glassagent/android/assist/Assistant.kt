@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.GlassAccessibilityService
+import com.glassagent.android.agent.SkillGuide
 import com.glassagent.android.agent.VoiceRunEvent
 import com.glassagent.android.ai.ChatTurn
 import com.glassagent.android.ai.Http
@@ -16,6 +17,7 @@ import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.NoKeyException
 import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.DailySkills
 import com.glassagent.android.data.Msg
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -42,7 +44,8 @@ object Assistant {
     var level by mutableFloatStateOf(0f)
     var fix by mutableStateOf<Fix?>(null)
 
-    private class FollowUp(val goal: String, val question: String, val at: Long = System.currentTimeMillis())
+    /** [skillId] khác null: đang hỏi thông tin còn thiếu của một quy trình chưa chạy, [goal] là câu người dùng đã nói. */
+    private class FollowUp(val goal: String, val question: String, val skillId: String? = null, val at: Long = System.currentTimeMillis())
 
     private var followUp: FollowUp? = null
     private var shown = false
@@ -132,10 +135,15 @@ object Assistant {
         val history = AppState.session(sessionId())?.messages.orEmpty().takeLast(6)
             .map { ChatTurn(if (it.role == "user") "user" else "assistant", it.text) }
         AppState.addMsg(Msg("user", text), sessionId(), "agent")
-        val skills = AppState.skills.toList()
+        val skills = AppState.skills.toList() + DailySkills.all
         val follow = followUp
         followUp = null
         val quick = VoiceRouter.local(text, skills)
+        if (follow?.skillId != null && quick != VoiceIntent.Stop) {
+            heard = "${follow.goal} $text"
+            act(ctx, VoiceIntent.RunSkill(follow.skillId, text), close)
+            return
+        }
         if (follow != null && quick != VoiceIntent.Stop) {
             act(ctx, VoiceIntent.Do(VoiceRouter.followUpGoal(follow.goal, follow.question, text)), close)
             return
@@ -157,7 +165,7 @@ object Assistant {
                 val now = SimpleDateFormat("HH:mm EEEE dd/MM/yyyy", Locale("vi", "VN")).format(Date())
                 val r = LlmGateway.complete(
                     AppState.roleAgent.value, history + ChatTurn("user", text),
-                    VoiceRouter.system(now, skills), AppState.webSearch.value,
+                    VoiceRouter.system(now, skills, text), AppState.webSearch.value,
                 )
                 act(ctx, VoiceRouter.parse(r.text, text, skills), close)
             } catch (e: CancellationException) {
@@ -185,14 +193,22 @@ object Assistant {
             }
             is VoiceIntent.OpenApp -> Unit // đã xử lý trong handle()
             is VoiceIntent.RunSkill -> {
-                val s = AppState.skills.firstOrNull { it.id == intent.skillId }
+                val s = AppState.findSkill(intent.skillId)
                 if (s == null) problem("Không tìm thấy Kĩ Năng này.")
-                else if (canRun(ctx)) {
+                else if (!canRun(ctx)) Unit
+                else if (SkillGuide.missingDetail(s, intent.detail)) {
+                    // Hỏi ngay trong khung trợ lý rồi nghe tiếp, chưa chạy gì.
+                    followUp = FollowUp(heard, s.ask, s.id)
+                    phase = Phase.ANSWER
+                    open(ctx)
+                } else {
                     pausedRun = false
-                    lastGoal = "Chạy Kĩ Năng \"${s.name}\""
-                    AgentRuntime.startSkill(ctx.applicationContext, s, sessionId = sessionId(), rounds = 1, voice = true)
+                    val guided = s.guide.isNotEmpty()
+                    lastGoal = if (guided) SkillGuide.goal(s, intent.detail, heard) else "Chạy Kĩ Năng \"${s.name}\""
+                    AgentRuntime.startSkill(ctx.applicationContext, s, sessionId = sessionId(), rounds = 1, voice = true,
+                        detail = intent.detail, heard = if (guided) heard else "")
                     close()
-                    Speaker.speak(ctx, "Đang chạy ${s.name}")
+                    Speaker.speak(ctx, if (guided) "Vâng, ${s.name}" else "Đang chạy ${s.name}")
                 }
             }
             is VoiceIntent.Do -> if (canRun(ctx)) {

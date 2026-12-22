@@ -453,6 +453,9 @@ object AppState {
     // ---------------- Kĩ Năng và Bộ nhớ ----------------
     fun saveSkills() = SkillRepository.saveAll(app, skills.toList())
 
+    /** Kĩ Năng của người dùng trước, rồi tới quy trình có sẵn. */
+    fun findSkill(id: String): Skill? = skills.firstOrNull { it.id == id } ?: DailySkills.find(id)
+
     fun upsertSkill(s: Skill) {
         onMain {
             val i = skills.indexOfFirst { it.id == s.id }

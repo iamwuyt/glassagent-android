@@ -1,6 +1,7 @@
 package com.glassagent.android.assist
 
 import com.glassagent.android.agent.RiskGuard
+import com.glassagent.android.agent.SkillGuide
 import com.glassagent.android.data.Skill
 import org.json.JSONObject
 import java.text.Normalizer
@@ -14,8 +15,8 @@ sealed class VoiceIntent {
     /** Nhờ PC làm (câu có "trên máy tính", "trên PC"). */
     data class Pc(val command: String) : VoiceIntent()
 
-    /** Chạy đúng 1 lượt một Kĩ Năng đã cài. */
-    data class RunSkill(val skillId: String) : VoiceIntent()
+    /** Chạy đúng 1 lượt một Kĩ Năng đã cài. [detail] là phần thông tin nói kèm, chỉ có với quy trình viết bằng lời. */
+    data class RunSkill(val skillId: String, val detail: String = "") : VoiceIntent()
 
     /** Chỉ mở một ứng dụng, không cần hỏi AI. */
     data class OpenApp(val name: String) : VoiceIntent()
@@ -58,6 +59,7 @@ object VoiceRouter {
             if (cmd.isNotEmpty()) return VoiceIntent.Pc(cmd)
         }
         matchSkill(t, skills)?.let { return VoiceIntent.RunSkill(it.id) }
+        matchWithDetail(t, heard, skills)?.let { return it }
         val app = openHead.find(t)?.groupValues?.get(1)?.trim()
         if (app != null) {
             val words = app.split(" ")
@@ -71,18 +73,46 @@ object VoiceRouter {
         val forms = listOf(text, text.replace(skillHead, ""), text.removePrefix("chạy "))
             .map { RiskGuard.normalize(it).trim() }.filter { it.isNotEmpty() }.toSet()
         return skills.filter { it.enabled }.firstOrNull { s ->
-            listOf(s.name, s.trigger).map { RiskGuard.normalize(clean(it)).trim() }.any { it.isNotEmpty() && it in forms }
+            (listOf(s.name, s.trigger) + triggers(s)).map { RiskGuard.normalize(clean(it)).trim() }.any { it.isNotEmpty() && it in forms }
         }
     }
 
-    fun system(now: String, skills: List<Skill>): String {
-        val list = skills.filter { it.enabled }.take(30)
+    /** Một Kĩ Năng có thể có nhiều từ khóa, cách nhau dấu phẩy. */
+    fun triggers(s: Skill): List<String> = s.trigger.split(",").map { clean(it) }.filter { it.isNotEmpty() }
+
+    /** Câu bắt đầu bằng từ khóa rồi tới thông tin, ví dụ "đặt báo thức 6 giờ sáng". Giữ dấu khi so để khỏi nhầm; từ khóa dài nhất thắng. */
+    private fun matchWithDetail(t: String, heard: String, skills: List<Skill>): VoiceIntent.RunSkill? {
+        val (s, trig) = skills.filter { it.enabled && SkillGuide.takesDetail(it) }
+            .flatMap { s -> triggers(s).map { s to it } }
+            .filter { (_, trig) -> t.startsWith("$trig ") }
+            .maxByOrNull { it.second.length } ?: return null
+        // Lấy phần còn lại từ câu gốc để giữ chữ hoa và giờ kiểu 6:30.
+        val nfc = Normalizer.normalize(heard, Normalizer.Form.NFC)
+        val at = Regex(trig.split(" ").joinToString("[\\s.,!?;:]+") { Regex.escape(it) }, RegexOption.IGNORE_CASE).find(nfc)
+        val rest = at?.let { nfc.substring(it.range.last + 1).trim(' ', '.', ',', '!', '?', ';', ':') }
+        return VoiceIntent.RunSkill(s.id, rest?.ifEmpty { null } ?: t.removePrefix("$trig ").trim())
+    }
+
+    /** Kĩ Năng của người dùng, cộng vài quy trình có sẵn gần với câu nói nhất, để lời gọi AI không dài. */
+    fun shortlist(heard: String, skills: List<Skill>): List<Skill> {
+        val words = RiskGuard.normalize(clean(heard)).split(" ").filter { it.length >= 2 }.toSet()
+        val (library, own) = skills.filter { it.enabled }.partition { it.guide.isNotEmpty() }
+        val texts = library.associateWith { s -> RiskGuard.normalize(clean(s.name + " " + s.trigger)).split(" ").toSet() }
+        // Từ hiếm ("mưa") đáng giá hơn từ gặp ở nhiều quy trình ("có", "không").
+        val weight = words.associateWith { w -> texts.values.count { w in it }.let { if (it == 0) 0.0 else 1.0 / it } }
+        val near = library.map { s -> s to texts.getValue(s).sumOf { weight[it] ?: 0.0 } }
+            .filter { it.second > 0 }.sortedByDescending { it.second }.take(15).map { it.first }
+        return own.take(30) + near
+    }
+
+    fun system(now: String, skills: List<Skill>, heard: String = ""): String {
+        val list = shortlist(heard, skills)
             .joinToString("\n") { "- id=${it.id}; tên=${it.name}" + if (it.trigger.isNotBlank()) "; từ khóa=${it.trigger}" else "" }
         return "Bạn là trợ lý giọng nói GlassAgent trên điện thoại Android, nói tiếng Việt. Câu người dùng được nhận diện từ giọng nói nên có thể sai chính tả nhẹ. " +
             "Bây giờ là $now. Chỉ trả về MỘT đối tượng JSON: {\"kind\":\"answer|do|skill\",\"text\":\"...\",\"skill\":\"id\"}.\n" +
             "- answer: câu hỏi hoặc trò chuyện trả lời được ngay; text là câu trả lời ngắn (tối đa 3 câu) để đọc thành tiếng, không dùng markdown hay emoji.\n" +
             "- do: cần thao tác trên điện thoại (mở ứng dụng, tìm, nhắn tin, chỉnh cài đặt, đọc màn hình đang mở...); text là mục tiêu viết lại rõ ràng, giữ nguyên tên riêng và nội dung cần nhập.\n" +
-            "- skill: chỉ khi yêu cầu đúng là một Kĩ Năng dưới đây; điền id vào skill.\n" +
+            "- skill: chỉ khi yêu cầu đúng là một Kĩ Năng dưới đây; điền id vào skill, text là thông tin cụ thể trong câu nói (giờ, tên, nội dung, nơi đến), không có thì để trống.\n" +
             "Không bịa thông tin thời gian thực mà bạn không có; nếu xem được bằng cách mở ứng dụng thì chọn do.\n" +
             (if (list.isEmpty()) "Chưa có Kĩ Năng nào." else "Kĩ Năng đã cài:\n$list")
     }
@@ -102,7 +132,7 @@ object VoiceRouter {
             "do" -> VoiceIntent.Do(goal(heard, text))
             "skill" -> {
                 val s = skills.firstOrNull { it.enabled && it.id == o.optString("skill", "") }
-                if (s != null) VoiceIntent.RunSkill(s.id) else VoiceIntent.Do(goal(heard, text))
+                if (s != null) VoiceIntent.RunSkill(s.id, if (s.guide.isEmpty()) "" else text) else VoiceIntent.Do(goal(heard, text))
             }
             else -> VoiceIntent.Answer(forSpeech(text).ifEmpty { "Mình chưa hiểu, bạn nói lại giúp nhé." })
         }
