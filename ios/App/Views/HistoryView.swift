@@ -79,9 +79,9 @@ private struct ConversationRow: View {
                 Text(conversation.mode.label.uppercased() + (conversation.pinned == true ? " · ĐÃ GHIM" : ""))
                     .font(.caption2.weight(.bold)).foregroundStyle(Color.lumiAccent)
                 Spacer()
-                Text(conversation.updated.formatted(.relative(presentation: .named).locale(Locale(identifier: "vi_VN")))).font(.caption2).foregroundStyle(.secondary)
+                Text(conversation.updated.formatted(.relative(presentation: .named).locale(.vi))).font(.caption2).foregroundStyle(Color.secondary)
             }
-            Text(conversation.title).font(.subheadline.weight(.semibold)).lineLimit(1).foregroundStyle(.primary)
+            Text(conversation.title).font(.subheadline.weight(.semibold)).lineLimit(1).foregroundStyle(Color.primary)
             if let status {
                 HStack(spacing: 6) {
                     if status.tone == .ask { Circle().fill(Color.lumiOrange).frame(width: 7, height: 7) }

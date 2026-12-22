@@ -25,7 +25,7 @@ struct ProblemCard: View {
                     Text(p.body).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
-            if let at = p.retryAt { fact("Có lượt mới lúc", at.formatted(date: Calendar.current.isDateInToday(at) ? .omitted : .numeric, time: .shortened)) }
+            if let at = p.retryAt { fact("Có lượt mới lúc", at.formatted(Date.FormatStyle(date: Calendar.current.isDateInToday(at) ? .omitted : .numeric, time: .shortened, locale: .vi))) }
             if let at = pending.autoAt {
                 TimelineView(.periodic(from: .now, by: 1)) { t in fact("Tự thử lại sau", "\(max(0, Int(at.timeIntervalSince(t.date).rounded(.up)))) giây") }
             }

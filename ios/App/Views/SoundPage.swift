@@ -24,7 +24,7 @@ struct SoundPage: View {
                 }
                 Section("Nhạc theo tác vụ, phát một lần") {
                     ForEach(sounds.catalog.tracks) { t in
-                        item(t.name, t.sec.formatted(.number.locale(Locale(identifier: "vi_VN"))) + " giây") { sounds.track(t.id) }
+                        item(t.name, t.sec.formatted(.number.locale(.vi)) + " giây") { sounds.track(t.id) }
                     }
                 }
                 ForEach(SoundCatalog.groups, id: \.0) { g in effects(g.0, g.1) }

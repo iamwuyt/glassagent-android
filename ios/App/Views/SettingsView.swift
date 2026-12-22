@@ -222,7 +222,7 @@ private struct LogSections: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(e.prompt).font(.subheadline.weight(.medium)).lineLimit(2)
                 Spacer(minLength: 8)
-                Text(e.at, format: .dateTime.day().month(.twoDigits).hour().minute()).font(.caption).foregroundStyle(.secondary)
+                Text(e.at, format: .dateTime.day().month(.twoDigits).hour().minute().locale(.vi)).font(.caption).foregroundStyle(.secondary)
             }
             Text(e.answer.device + " · " + e.state.label).font(.caption.weight(.medium)).foregroundStyle(tint(e.state))
             if e.state.finished && !e.answer.text.isEmpty { Text(e.answer.text).font(.footnote).foregroundStyle(.secondary).lineLimit(3) }

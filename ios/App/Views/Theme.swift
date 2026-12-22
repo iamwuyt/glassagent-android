@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension Locale {
+    /// Giao diện luôn là tiếng Việt, nên ngày giờ cũng viết kiểu Việt dù iPhone đặt vùng khác.
+    static let vi = Locale(identifier: "vi_VN")
+}
+
 /// Màu của thẻ, ô nhập và bong bóng.
 enum Look: String, Codable, CaseIterable, Identifiable {
     case light, liquid, dark

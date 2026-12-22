@@ -216,8 +216,8 @@ final class AssistantModel {
     }
 
     private func spoken(_ d: Date) -> String {
-        d.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "vi_VN")))
-            + " " + d.formatted(Date.FormatStyle(locale: Locale(identifier: "vi_VN")).weekday(.wide).day().month(.defaultDigits))
+        d.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .vi))
+            + " " + d.formatted(Date.FormatStyle(locale: .vi).weekday(.wide).day().month(.defaultDigits))
     }
 
     private func addReminder(_ title: String, _ due: Date?) async -> Outcome {

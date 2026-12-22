@@ -10,9 +10,17 @@ struct SplashView: View {
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var began = Date()
 
+    /// Hình cuối: khi chụp màn hình thì đứng lại lúc mọi thứ vừa hiện đủ.
+    private var last: Double {
+        #if DEBUG
+        if Demo.name == "splash" { return SplashPose.ready }
+        #endif
+        return SplashPose.end
+    }
+
     var body: some View {
         TimelineView(.animation) { frame in
-            let ms = min(SplashPose.end, frame.date.timeIntervalSince(began) * 1000 + (still ? SplashPose.ready : 0))
+            let ms = min(last, frame.date.timeIntervalSince(began) * 1000 + (still ? SplashPose.ready : 0))
             SplashFrame(ms: max(0, ms), name: name, light: light)
         }
         .accessibilityHidden(true)
