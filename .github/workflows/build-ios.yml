@@ -15,11 +15,12 @@ on:
 permissions:
   contents: read
 
+# Máy macOS arm64 của GitHub hay hết chỗ (job bị hủy sau 15 phút chờ), nên dùng máy Intel cùng bản Xcode.
 jobs:
   core:
     name: Phần lõi và kết nối PC thật
-    runs-on: macos-26
-    timeout-minutes: 25
+    runs-on: macos-26-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -47,7 +48,7 @@ jobs:
 
   app:
     name: App iPhone
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
