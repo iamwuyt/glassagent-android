@@ -3,9 +3,7 @@ package com.glassagent.android.preview
 import androidx.compose.runtime.Composable
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performScrollTo
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import com.glassagent.android.ui.preview.PreviewAgent
@@ -22,8 +20,10 @@ import com.glassagent.android.ui.preview.PreviewSettingsPc
 import com.glassagent.android.ui.preview.PreviewSettingsPerm
 import com.glassagent.android.ui.preview.PreviewSettingsSkills
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowEnvironment
@@ -38,7 +38,15 @@ import org.robolectric.shadows.ShadowEnvironment
 @Config(sdk = [34], qualifiers = "w393dp-h873dp-hdpi")
 class ScreenshotTest(private val name: String) {
 
-    @get:Rule
+    /** Tab Chế độ Key API dài hơn 1 màn hình: dùng màn hình cao để ảnh chụp thấy đủ 5 ô Sub-Agent. */
+    @get:Rule(order = 0)
+    val tallScreen = object : ExternalResource() {
+        override fun before() {
+            if (name.startsWith("13")) RuntimeEnvironment.setQualifiers("+h2200dp")
+        }
+    }
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
@@ -50,8 +58,6 @@ class ScreenshotTest(private val name: String) {
         compose.mainClock.autoAdvance = false
         compose.setContent { Screen(name) }
         compose.mainClock.advanceTimeBy(1_500)
-        // Cuộn tới danh sách Sub-Agent (nằm dưới màn hình đầu).
-        if (name.startsWith("13")) compose.onNodeWithText("Sub-Agent 3").performScrollTo()
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
