@@ -43,6 +43,13 @@ enum Demo {
         }
         app.settings.look = name == "dark" ? .dark : name == "liquid" ? .liquid : .light
         app.settings.theme = name == "dark" ? .black : name == "liquid" ? .sunset : .white
+        // Báo cho screenshots.sh biết app đã chạy, vì máy CI có lúc mất cả phút để mở app.
+        let ready = URL.temporaryDirectory.appending(path: "demo-ready")
+        try? FileManager.default.removeItem(at: ready)
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            try? Data().write(to: ready)
+        }
         app.current = c
         app.conversations = c.messages.isEmpty ? [] : [c]
     }

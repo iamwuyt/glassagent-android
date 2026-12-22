@@ -151,6 +151,9 @@ final class AppModel {
     }
 
     func closeIntro() {
+        #if DEBUG
+        if Demo.name == "intro" { return } // đứng lại ở hình cuối để kịp chụp
+        #endif
         intro = nil
         touring = !settings.tourDone && !Welcome.steps.isEmpty
     }
