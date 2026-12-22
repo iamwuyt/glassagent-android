@@ -186,27 +186,6 @@ object RecoveryPlan {
     const val MAX_PER_ROUND = 3
 }
 
-/** Giữ phím giảm âm lượng đủ lâu thì dừng khẩn cấp. */
-class LongPressDetector(private val holdMs: Long = 2000L) {
-    private var downAt = -1L
-    private var fired = false
-
-    /** Trả true đúng 1 lần khi giữ đủ lâu (gọi với mọi sự kiện nhấn/nhả và cả các sự kiện lặp khi giữ). */
-    fun onEvent(down: Boolean, now: Long): Boolean {
-        if (!down) {
-            downAt = -1L
-            fired = false
-            return false
-        }
-        if (downAt < 0) downAt = now
-        if (!fired && now - downAt >= holdMs) {
-            fired = true
-            return true
-        }
-        return false
-    }
-}
-
 /** Lắc máy: 3 cú vượt ngưỡng gia tốc trong 1,2 giây. */
 class ShakeDetector(private val threshold: Double = 2.6, private val count: Int = 3, private val windowMs: Long = 1200L) {
     private val hits = ArrayDeque<Long>()

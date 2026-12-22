@@ -1,0 +1,125 @@
+package com.glassagent.android.assist
+
+import com.glassagent.android.agent.RiskGuard
+import com.glassagent.android.data.Skill
+import org.json.JSONObject
+import java.text.Normalizer
+import java.util.Locale
+
+/** Việc cần làm sau khi nghe xong 1 câu. */
+sealed class VoiceIntent {
+    /** Dừng tác vụ đang chạy. */
+    object Stop : VoiceIntent()
+
+    /** Nhờ PC làm (câu có "trên máy tính", "trên PC"). */
+    data class Pc(val command: String) : VoiceIntent()
+
+    /** Chạy đúng 1 lượt một Kĩ Năng đã cài. */
+    data class RunSkill(val skillId: String) : VoiceIntent()
+
+    /** Chỉ mở một ứng dụng, không cần hỏi AI. */
+    data class OpenApp(val name: String) : VoiceIntent()
+
+    /** Agent tự thao tác trên màn hình để đạt mục tiêu. */
+    data class Do(val goal: String) : VoiceIntent()
+
+    /** Trả lời bằng lời, không thao tác gì. */
+    data class Answer(val text: String) : VoiceIntent()
+}
+
+/** Hiểu câu lệnh nói: câu đơn giản xử lý ngay trên máy, câu còn lại nhờ AI phân loại. Logic thuần, có VoiceRouterTest. */
+object VoiceRouter {
+    private val stopWords = setOf(
+        "dừng", "dừng lại", "dừng ngay", "thôi", "hủy", "huỷ", "hủy đi", "huỷ đi", "thôi dừng lại", "stop", "không cần nữa",
+    )
+    private val polite = Regex("^(?:(?:hãy|làm ơn|nhờ bạn|bạn|giúp (?:tôi|mình|em|anh|chị)|cho (?:tôi|mình|em|anh|chị))\\s+)+")
+    private val tail = Regex("(?:\\s+(?:đi|nhé|nha|với|lên|ngay|giúp (?:tôi|mình|em)|cho (?:tôi|mình|em)))+$")
+    private val pc = Regex("(?:^|\\s)(?:ở |trên |bằng )(?:máy tính|pc|laptop|máy pc)(?=$|\\s|,)")
+    private val skillHead = Regex("^(?:chạy|thực hiện|làm|mở|bật)?\\s*(?:kĩ năng|kỹ năng|quy trình|kịch bản)\\s+")
+    private val openHead = Regex("^(?:mở|vào|khởi động)\\s+(?:ứng dụng\\s+|app\\s+|phần mềm\\s+)?(.+)$")
+
+    /** Có các từ này thì là yêu cầu nhiều bước, không phải chỉ mở ứng dụng. */
+    private val moreWork = setOf(
+        "và", "rồi", "để", "tìm", "nhắn", "gọi", "xem", "phát", "nghe", "gửi", "đăng", "sau", "chọn", "bấm", "trong", "của", "nhóm", "trang", "bài", "video",
+    )
+
+    fun clean(s: String): String =
+        Normalizer.normalize(s, Normalizer.Form.NFC).lowercase(Locale.ROOT)
+            .replace(Regex("[.,!?;:\"“”]+"), " ").replace(Regex("\\s+"), " ").trim()
+
+    /** Phân loại không cần mạng; null = cần hỏi AI. */
+    fun local(heard: String, skills: List<Skill>): VoiceIntent? {
+        val low = clean(heard)
+        if (low in stopWords) return VoiceIntent.Stop
+        val t = low.replace(polite, "").replace(tail, "").trim()
+        if (t in stopWords) return VoiceIntent.Stop
+        if (pc.containsMatchIn(" $t")) {
+            val cmd = pc.replace(" $t", " ").replace(Regex("\\s+"), " ").trim()
+            if (cmd.isNotEmpty()) return VoiceIntent.Pc(cmd)
+        }
+        matchSkill(t, skills)?.let { return VoiceIntent.RunSkill(it.id) }
+        val app = openHead.find(t)?.groupValues?.get(1)?.trim()
+        if (app != null) {
+            val words = app.split(" ")
+            if (words.size <= 4 && words.none { it in moreWork }) return VoiceIntent.OpenApp(app)
+        }
+        return null
+    }
+
+    /** Khớp nguyên tên hoặc từ khóa của Kĩ Năng (bỏ qua dấu), có hay không có chữ "chạy Kĩ Năng" đứng trước đều được. */
+    fun matchSkill(text: String, skills: List<Skill>): Skill? {
+        val forms = listOf(text, text.replace(skillHead, ""), text.removePrefix("chạy "))
+            .map { RiskGuard.normalize(it).trim() }.filter { it.isNotEmpty() }.toSet()
+        return skills.filter { it.enabled }.firstOrNull { s ->
+            listOf(s.name, s.trigger).map { RiskGuard.normalize(clean(it)).trim() }.any { it.isNotEmpty() && it in forms }
+        }
+    }
+
+    fun system(now: String, skills: List<Skill>): String {
+        val list = skills.filter { it.enabled }.take(30)
+            .joinToString("\n") { "- id=${it.id}; tên=${it.name}" + if (it.trigger.isNotBlank()) "; từ khóa=${it.trigger}" else "" }
+        return "Bạn là trợ lý giọng nói GlassAgent trên điện thoại Android, nói tiếng Việt. Câu người dùng được nhận diện từ giọng nói nên có thể sai chính tả nhẹ. " +
+            "Bây giờ là $now. Chỉ trả về MỘT đối tượng JSON: {\"kind\":\"answer|do|skill\",\"text\":\"...\",\"skill\":\"id\"}.\n" +
+            "- answer: câu hỏi hoặc trò chuyện trả lời được ngay; text là câu trả lời ngắn (tối đa 3 câu) để đọc thành tiếng, không dùng markdown hay emoji.\n" +
+            "- do: cần thao tác trên điện thoại (mở ứng dụng, tìm, nhắn tin, chỉnh cài đặt, đọc màn hình đang mở...); text là mục tiêu viết lại rõ ràng, giữ nguyên tên riêng và nội dung cần nhập.\n" +
+            "- skill: chỉ khi yêu cầu đúng là một Kĩ Năng dưới đây; điền id vào skill.\n" +
+            "Không bịa thông tin thời gian thực mà bạn không có; nếu xem được bằng cách mở ứng dụng thì chọn do.\n" +
+            (if (list.isEmpty()) "Chưa có Kĩ Năng nào." else "Kĩ Năng đã cài:\n$list")
+    }
+
+    /** Đọc câu trả lời của AI. Không phải JSON thì coi là lời đáp, không bao giờ tự thao tác. */
+    fun parse(raw: String, heard: String, skills: List<Skill>): VoiceIntent {
+        val a = raw.indexOf('{')
+        val b = raw.lastIndexOf('}')
+        val o = if (a >= 0 && b > a) try {
+            JSONObject(raw.substring(a, b + 1))
+        } catch (_: Exception) {
+            null
+        } else null
+        if (o == null) return VoiceIntent.Answer(forSpeech(raw).ifEmpty { "Mình chưa hiểu, bạn nói lại giúp nhé." })
+        val text = o.optString("text", "").trim()
+        return when (o.optString("kind", "").lowercase(Locale.ROOT)) {
+            "do" -> VoiceIntent.Do(goal(heard, text))
+            "skill" -> {
+                val s = skills.firstOrNull { it.enabled && it.id == o.optString("skill", "") }
+                if (s != null) VoiceIntent.RunSkill(s.id) else VoiceIntent.Do(goal(heard, text))
+            }
+            else -> VoiceIntent.Answer(forSpeech(text).ifEmpty { "Mình chưa hiểu, bạn nói lại giúp nhé." })
+        }
+    }
+
+    /** Luôn giữ nguyên câu người dùng nói, phần AI viết lại chỉ để làm rõ. */
+    private fun goal(heard: String, rewritten: String): String =
+        if (rewritten.isEmpty() || clean(rewritten) == clean(heard)) heard else "$heard (hiểu là: $rewritten)"
+
+    fun followUpGoal(goal: String, question: String, answer: String): String =
+        "$goal\nBạn đã hỏi: $question\nNgười dùng trả lời: $answer"
+
+    /** Bỏ ký hiệu markdown để đọc thành tiếng cho tự nhiên. */
+    fun forSpeech(s: String): String = s
+        .replace(Regex("```[\\s\\S]*?```"), " ")
+        .replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1")
+        .replace(Regex("https?://\\S+"), " ")
+        .replace(Regex("[*_#`>|]+"), " ")
+        .replace(Regex("\\s+"), " ").trim()
+}

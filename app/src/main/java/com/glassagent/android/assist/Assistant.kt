@@ -1,0 +1,249 @@
+package com.glassagent.android.assist
+
+import android.app.KeyguardManager
+import android.content.Context
+import android.content.Intent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.glassagent.android.agent.AgentRuntime
+import com.glassagent.android.agent.GlassAccessibilityService
+import com.glassagent.android.agent.VoiceRunEvent
+import com.glassagent.android.ai.ChatTurn
+import com.glassagent.android.ai.Http
+import com.glassagent.android.ai.LlmGateway
+import com.glassagent.android.ai.NoKeyException
+import com.glassagent.android.bridge.PcBridge
+import com.glassagent.android.data.AppState
+import com.glassagent.android.data.Msg
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Trợ lý giọng nói: nhận 1 câu, tự trả lời hoặc giao cho Agent thao tác, rồi đọc kết quả. */
+object Assistant {
+    enum class Phase { LISTENING, THINKING, ANSWER, PROBLEM }
+
+    /** Quyền còn thiếu, để hiện nút mở đúng trang cài đặt. */
+    enum class Fix { MIC, ACCESSIBILITY, OVERLAY, KEY }
+
+    var phase by mutableStateOf(Phase.LISTENING)
+    var heard by mutableStateOf("")
+    var reply by mutableStateOf("")
+    var level by mutableFloatStateOf(0f)
+    var fix by mutableStateOf<Fix?>(null)
+
+    private class FollowUp(val goal: String, val question: String, val at: Long = System.currentTimeMillis())
+
+    private var followUp: FollowUp? = null
+    private var shown = false
+    private var lastGoal = ""
+    private var pausedRun = false
+    private var job: Job? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    /** Lịch sử trợ lý gom theo ngày, xem lại được trong Lịch sử. */
+    private fun sessionId() = "voice-" + SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+
+    fun init() {
+        AgentRuntime.onVoiceRun = { e -> AppState.onMain { onRunEvent(e) } }
+    }
+
+    /** Mở trợ lý từ phím tắt. Dùng dịch vụ Trợ năng để được phép mở khi app đang ở nền. */
+    fun open(ctx: Context) {
+        val from: Context = GlassAccessibilityService.instance ?: ctx
+        try {
+            from.startActivity(Intent(ctx, AssistActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            AppState.log("Agent", "Không mở được trợ lý: ${e.message}")
+        }
+    }
+
+    fun locked(ctx: Context): Boolean = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
+
+    /** Màn hình trợ lý hiện lên. Trả về câu cần đọc trước khi nghe (khi Agent đang hỏi lại), hoặc null. */
+    fun onOpen(): String? {
+        Speaker.stop()
+        shown = true
+        // Câu hỏi cũ quá 2 phút thì bỏ, coi như yêu cầu mới.
+        if (System.currentTimeMillis() - (followUp?.at ?: 0L) > 120_000L) followUp = null
+        // Agent đang chạy thì tạm dừng, nếu không nó sẽ bấm nhầm vào khung trợ lý.
+        val run = AgentRuntime.ui.value
+        if (run.running && !run.paused) {
+            AgentRuntime.togglePause()
+            pausedRun = true
+        }
+        return followUp?.question
+    }
+
+    fun onClose() {
+        shown = false
+        job?.cancel()
+        job = null
+        Speaker.stop()
+        followUp = null
+        resumeRun()
+    }
+
+    private fun resumeRun() {
+        if (pausedRun && AgentRuntime.ui.value.let { it.running && it.paused }) AgentRuntime.togglePause()
+        pausedRun = false
+    }
+
+    fun listening() {
+        phase = Phase.LISTENING
+        heard = ""
+        reply = followUp?.question ?: ""
+        fix = null
+        level = 0f
+    }
+
+    fun problem(text: String, need: Fix? = null) {
+        phase = Phase.PROBLEM
+        reply = text
+        fix = need
+    }
+
+    private fun answer(ctx: Context, text: String) {
+        phase = Phase.ANSWER
+        reply = text
+        fix = null
+        AppState.addMsg(Msg("ai", text), sessionId(), "agent")
+        Speaker.speak(ctx, text)
+    }
+
+    /** Xử lý 1 câu; [close] đóng khung trợ lý để Agent thao tác trên ứng dụng phía sau. */
+    fun handle(ctx: Context, said: String, close: () -> Unit) {
+        val text = said.trim()
+        if (text.isEmpty() || phase == Phase.THINKING) return
+        heard = text
+        reply = ""
+        fix = null
+        phase = Phase.THINKING
+        val history = AppState.session(sessionId())?.messages.orEmpty().takeLast(6)
+            .map { ChatTurn(if (it.role == "user") "user" else "assistant", it.text) }
+        AppState.addMsg(Msg("user", text), sessionId(), "agent")
+        val skills = AppState.skills.toList()
+        val follow = followUp
+        followUp = null
+        val quick = VoiceRouter.local(text, skills)
+        if (follow != null && quick != VoiceIntent.Stop) {
+            act(ctx, VoiceIntent.Do(VoiceRouter.followUpGoal(follow.goal, follow.question, text)), close)
+            return
+        }
+        if (quick is VoiceIntent.OpenApp) {
+            // Không có ứng dụng nào khớp tên thì để AI hiểu lại câu nói.
+            if (AgentRuntime.launchApp(ctx, quick.name)) {
+                stopOldRun()
+                AppState.addMsg(Msg("ai", "Đã mở ${quick.name}"), sessionId(), "agent")
+                close()
+                return
+            }
+        } else if (quick != null) {
+            act(ctx, quick, close)
+            return
+        }
+        job = scope.launch {
+            try {
+                val now = SimpleDateFormat("HH:mm EEEE dd/MM/yyyy", Locale("vi", "VN")).format(Date())
+                val r = LlmGateway.complete(
+                    AppState.roleAgent.value, history + ChatTurn("user", text),
+                    VoiceRouter.system(now, skills), AppState.webSearch.value,
+                )
+                act(ctx, VoiceRouter.parse(r.text, text, skills), close)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: NoKeyException) {
+                problem("Chưa có API Key nên trợ lý chưa hiểu được yêu cầu.", Fix.KEY)
+            } catch (e: Exception) {
+                AppState.log("Agent", "Trợ lý không gọi được AI: " + Http.friendly(e).take(200))
+                problem("Không gọi được AI. Kiểm tra mạng và API Key rồi thử lại.")
+            }
+        }
+    }
+
+    private fun act(ctx: Context, intent: VoiceIntent, close: () -> Unit) {
+        when (intent) {
+            is VoiceIntent.Answer -> answer(ctx, intent.text)
+            is VoiceIntent.Stop -> {
+                if (AgentRuntime.ui.value.running) stopOldRun()
+                close()
+            }
+            is VoiceIntent.Pc -> {
+                val sent = PcBridge.connected &&
+                    PcBridge.send("remote_voice_cmd", JSONObject().put("transcript", intent.command).put("target", "agent"))
+                if (sent) answer(ctx, "Đã nhờ máy tính làm.") else problem("Chưa kết nối với máy tính. Mở Cài đặt, tab Kết nối PC.")
+            }
+            is VoiceIntent.OpenApp -> Unit // đã xử lý trong handle()
+            is VoiceIntent.RunSkill -> {
+                val s = AppState.skills.firstOrNull { it.id == intent.skillId }
+                if (s == null) problem("Không tìm thấy Kĩ Năng này.")
+                else if (canRun(ctx)) {
+                    pausedRun = false
+                    lastGoal = "Chạy Kĩ Năng \"${s.name}\""
+                    AgentRuntime.startSkill(ctx.applicationContext, s, sessionId = sessionId(), once = true, voice = true)
+                    close()
+                    Speaker.speak(ctx, "Đang chạy ${s.name}")
+                }
+            }
+            is VoiceIntent.Do -> if (canRun(ctx)) {
+                pausedRun = false
+                lastGoal = intent.goal
+                AgentRuntime.startPrompt(ctx.applicationContext, intent.goal, sessionId(), voice = true)
+                close()
+                Speaker.speak(ctx, "Vâng, mình làm ngay")
+            }
+        }
+    }
+
+    private fun stopOldRun() {
+        pausedRun = false
+        if (AgentRuntime.ui.value.running) AgentRuntime.stop()
+    }
+
+    private fun canRun(ctx: Context): Boolean {
+        val err = AgentRuntime.ready(ctx)
+        return when {
+            err != null -> {
+                problem("Cần bật Dịch vụ Trợ năng để trợ lý tự bấm trên màn hình.", Fix.ACCESSIBILITY)
+                false
+            }
+            !AgentRuntime.overlayOk(ctx) -> {
+                problem("Cần quyền Hiển thị trên ứng dụng khác để hiện Mini-Bar và nút dừng.", Fix.OVERLAY)
+                false
+            }
+            else -> true
+        }
+    }
+
+    private fun onRunEvent(e: VoiceRunEvent) {
+        val ctx = AppState.app
+        when (e) {
+            is VoiceRunEvent.Approval -> Speaker.speak(ctx, "Cần bạn duyệt trên màn hình. " + e.label)
+            is VoiceRunEvent.Done -> {
+                val q = e.question
+                if (q != null) {
+                    followUp = FollowUp(lastGoal, q)
+                    open(ctx)
+                    // Máy chặn mở cửa sổ khi chạy nền (hay gặp trên Xiaomi) thì ít nhất vẫn đọc câu hỏi.
+                    scope.launch {
+                        delay(1500)
+                        if (!shown) Speaker.speak(ctx, "$q Mở trợ lý để trả lời.")
+                    }
+                } else {
+                    // Thông báo lỗi kỹ thuật dài thì chỉ đọc câu ngắn, chi tiết đã nằm trong lịch sử.
+                    Speaker.speak(ctx, if (e.summary.startsWith("Lỗi")) "Mình chưa làm được, chi tiết có trong ứng dụng." else e.summary)
+                }
+            }
+        }
+    }
+}
