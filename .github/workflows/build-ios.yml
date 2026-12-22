@@ -1,0 +1,125 @@
+name: Build GlassAgent iPhone
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/build-ios.yml"]
+  pull_request:
+    paths: ["ios/**", ".github/workflows/build-ios.yml"]
+  workflow_dispatch:
+    inputs:
+      pc_ref:
+        description: Nhánh của GlassAgent-Workspace dùng để kiểm thử chéo
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Phần lõi và kết nối PC thật
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: iamwuyt/GlassAgent-Workspace
+          ref: ${{ inputs.pc_ref || 'claude/project-thread-vw0mox' }}
+          path: pc
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install fastapi uvicorn websockets cryptography
+      - name: Kiểm thử phần lõi
+        working-directory: ios/GlassCore
+        run: swift test
+      - name: Kiểm thử chéo với cầu nối PC và Android giả
+        working-directory: ios/GlassCore
+        run: |
+          # Bản PC trước khi có kết nối nhiều máy thì chưa kiểm thử chéo được.
+          if [ -f ../../pc/backend/mobile_hub.py ]; then
+            python ../scripts/test_bridge.py ../../pc/backend swift test --skip-build --filter IntegrationTests
+          else
+            echo "::warning::GlassAgent-Workspace chưa có mobile_hub.py, bỏ qua kiểm thử chéo."
+          fi
+
+  app:
+    name: App iPhone
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: xcodegen generate
+        working-directory: ios
+
+      - name: Đóng gói IPA (chưa ký)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project GlassAgent.xcodeproj -scheme GlassAgent -configuration Release -sdk iphoneos \
+            -destination generic/platform=iOS -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} build | grep -E "error|warning: |BUILD" | sort -u
+          mkdir -p out/Payload
+          cp -R build/Build/Products/Release-iphoneos/GlassAgent.app out/Payload/
+          (cd out && zip -qry GlassAgent.ipa Payload && rm -rf Payload)
+          ls -l out
+
+      # Nguồn cho SideStore, AltStore: app tự báo khi có bản mới.
+      - name: Ghi nguồn cập nhật
+        working-directory: ios/out
+        run: |
+          python3 - <<'PY'
+          import datetime, json, os
+          repo = "https://github.com/iamwuyt/glassagent-android"
+          run = os.environ["GITHUB_RUN_NUMBER"]
+          json.dump({
+              "name": "GlassAgent", "identifier": "com.glassagent.source",
+              "apps": [{
+                  "name": "GlassAgent", "bundleIdentifier": "com.glassagent.ios", "developerName": "GlassAgent",
+                  "localizedDescription": "Trợ lý AI và điều khiển máy tính từ iPhone.",
+                  "iconURL": "https://raw.githubusercontent.com/iamwuyt/glassagent-android/main/ios/App/Assets.xcassets/AppIcon.appiconset/icon.png",
+                  "versions": [{
+                      "version": "1.0", "buildVersion": run, "date": datetime.date.today().isoformat(),
+                      "localizedDescription": f"Bản dựng {run}", "minOSVersion": "17.0",
+                      "downloadURL": f"{repo}/releases/download/latest-ios/GlassAgent.ipa", "size": os.path.getsize("GlassAgent.ipa"),
+                  }],
+              }],
+          }, open("nguon.json", "w"), ensure_ascii=False, indent=2)
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassAgent-iPhone
+          path: ios/out
+          if-no-files-found: error
+
+      - name: Chụp các màn hình trên iPhone ảo
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -project GlassAgent.xcodeproj -scheme GlassAgent -configuration Debug -sdk iphonesimulator \
+            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build-sim build | grep -E "error|BUILD" | sort -u
+          bash scripts/screenshots.sh build-sim/Build/Products/Debug-iphonesimulator/GlassAgent.app
+
+  release:
+    name: Phát hành latest-ios
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: [core, app]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GlassAgent-iPhone
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest-ios
+          name: GlassAgent iPhone (mới nhất)
+          prerelease: true
+          files: |
+            GlassAgent.ipa
+            nguon.json

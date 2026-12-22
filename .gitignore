@@ -11,3 +11,12 @@ captures/
 *.apk
 secrets.properties
 .env
+
+# iOS
+ios/GlassAgent.xcodeproj/
+.build/
+DerivedData/
+ios/App/Info.plist
+ios/build*/
+ios/out/
+ios/shots/

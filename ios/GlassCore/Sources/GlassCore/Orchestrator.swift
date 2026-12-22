@@ -1,0 +1,89 @@
+import Foundation
+
+/// Một nhánh việc giao cho Sub-Agent.
+public struct SubTask: Identifiable, Equatable, Sendable {
+    public enum State: Equatable, Sendable { case running, done, failed(String) }
+    public let id: Int
+    public let title: String
+    public let task: String
+    public var state = State.running
+    /// Key đã làm, ví dụ "Groq · openai/gpt-oss-120b".
+    public var by = ""
+}
+
+/// Key Điều phối chia việc, tối đa 5 Sub-Agent làm song song, rồi Điều phối gộp kết quả.
+/// Việc không cần chia thì Điều phối trả lời luôn, không gọi Sub-Agent.
+public struct Orchestrator: Sendable {
+    public static let maxBranches = KeyConfig.slotCount
+    let gateway: LlmGateway
+
+    public init(gateway: LlmGateway) { self.gateway = gateway }
+
+    static let planner = """
+    Bạn là Điều phối của GlassAgent. Đọc yêu cầu mới nhất và quyết định có nên chia thành các phần độc lập để nhiều trợ lý làm song song không.
+    Chỉ chia khi có từ 2 đến 5 phần thật sự độc lập và chia ra giúp kết quả tốt hơn. Câu hỏi thường, trò chuyện, việc tuần tự thì không chia.
+    Trả về DUY NHẤT một đối tượng JSON:
+    - Không chia: {"parts":[]}
+    - Chia: {"parts":[{"title":"tên ngắn dưới 6 từ","task":"yêu cầu đầy đủ, tự hiểu được mà không cần đọc phần khác"}]}
+    """
+    static let answerer = "Bạn là GlassAgent, trợ lý AI trả lời bằng tiếng Việt, rõ ràng, đúng trọng tâm. Không dùng emoji."
+
+    public static func parsePlan(_ text: String) -> [SubTask] {
+        let parts = (Json.embedded(in: text) ?? [:]).list("parts").filter { !$0.str("task").trimmed.isEmpty }
+        guard parts.count >= 2 else { return [] }
+        return parts.prefix(maxBranches).enumerated().map { i, p in
+            let title = p.str("title").trimmed
+            return SubTask(id: i, title: title.isEmpty ? "Phần \(i + 1)" : title, task: p.str("task").trimmed)
+        }
+    }
+
+    public func run(
+        preferred: String, turns: [ChatTurn], web: Bool = false, think: Bool = false,
+        progress: @escaping @Sendable ([SubTask]) -> Void
+    ) async throws -> Reply {
+        let plan = try await gateway.complete(preferred: preferred, ChatRequest(turns: turns, system: Self.planner))
+        var tasks = Self.parsePlan(plan.text)
+        guard !tasks.isEmpty else {
+            return try await gateway.complete(preferred: preferred, ChatRequest(turns: turns, system: Self.answerer, web: web, think: think))
+        }
+        progress(tasks)
+        var results = [String](repeating: "", count: tasks.count)
+        await withTaskGroup(of: (Int, Result<Reply, Error>).self) { group in
+            for t in tasks {
+                group.addTask {
+                    do {
+                        let request = ChatRequest(turns: [ChatTurn(.user, t.task)], system: Self.answerer, web: web, think: think)
+                        return (t.id, .success(try await gateway.complete(preferred: preferred, request, branch: t.id)))
+                    } catch {
+                        return (t.id, .failure(error))
+                    }
+                }
+            }
+            for await (i, r) in group {
+                switch r {
+                case .success(let reply):
+                    results[i] = reply.text
+                    tasks[i].state = .done
+                    tasks[i].by = Providers.label(reply.provider) + " · " + reply.model
+                case .failure(let e):
+                    tasks[i].state = .failed(friendly(e))
+                }
+                progress(tasks)
+            }
+        }
+        try Task.checkCancellation()
+        guard results.contains(where: { !$0.isEmpty }) else {
+            throw ApiError(code: 0, detail: "Mọi Sub-Agent đều lỗi. " + tasks.compactMap { if case .failed(let m) = $0.state { return m } else { return nil } }[0])
+        }
+        let report = tasks.map { "## \($0.title)\n" + (results[$0.id].isEmpty ? "(Phần này bị lỗi, chưa có kết quả.)" : results[$0.id]) }.joined(separator: "\n\n")
+        let merge = "Kết quả từ các trợ lý phụ:\n\n\(report)\n\nHãy gộp thành một câu trả lời hoàn chỉnh cho yêu cầu ở trên. Bỏ phần trùng, nói rõ phần nào bị lỗi nếu có."
+        do {
+            return try await gateway.complete(preferred: preferred, ChatRequest(turns: turns + [ChatTurn(.user, merge)], system: Self.answerer, think: think))
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            // Gộp lỗi thì vẫn đưa kết quả từng phần, không bỏ công đã làm.
+            return Reply(text: report)
+        }
+    }
+}

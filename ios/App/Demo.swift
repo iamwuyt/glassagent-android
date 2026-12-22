@@ -1,0 +1,49 @@
+#if DEBUG
+import GlassCore
+import SwiftUI
+
+/// Dữ liệu mẫu để CI chụp ảnh từng màn hình: mở app với tham số "-demo <tên>". Không có trong bản phát hành.
+@MainActor
+enum Demo {
+    static let name = UserDefaults.standard.string(forKey: "demo")
+    static var sheet: RootView.Sheet? { name == "settings" ? .settings : name == "files" ? .files : name == "history" ? .history : nil }
+
+    static func applyIfAsked() {
+        guard let name else { return }
+        let app = AppModel.shared
+        var c = Conversation(mode: .chat)
+        switch name {
+        case "chat":
+            c.messages = [
+                Message(fromUser: true, text: "Tóm tắt giúp mình cách giữ pin iPhone bền"),
+                Message(fromUser: false, text: "## Ba việc nên làm\n- Bật **Giới hạn sạc 80%**.\n- Tránh để máy nóng khi sạc.\n- Dùng sạc chính hãng.\n\nBạn muốn mình tạo lời nhắc kiểm tra pin mỗi tháng không?", by: "Gemini · gemini-4-hydrogen · Điều phối"),
+            ]
+        case "agent":
+            c.mode = .agent
+            c.messages = [
+                Message(fromUser: true, text: "So sánh 3 mẫu xe máy điện dưới 25 triệu"),
+                Message(fromUser: false, text: "", parts: [
+                    .init(id: 0, title: "Tìm thông số từng mẫu", by: "Groq · openai/gpt-oss-120b", state: "done"),
+                    .init(id: 1, title: "So sánh giá và bảo hành"),
+                    .init(id: 2, title: "Tổng hợp đánh giá", by: "", state: "failed", note: "Hết hạn mức gọi (HTTP 429)."),
+                ]),
+            ]
+        case "device":
+            c.mode = .device
+            c.messages = [
+                Message(fromUser: true, text: "Mở Chrome tìm giá vàng hôm nay"),
+                Message(fromUser: false, text: "Đã mở trang giá vàng và ghi lại bảng giá.", commandId: "a", commandState: .done, device: "PC của Quýt"),
+                Message(fromUser: true, text: "Tắt máy sau 30 phút"),
+                Message(fromUser: false, text: "", commandId: "b", commandState: .running, device: "PC của Quýt"),
+            ]
+        case "device-empty": c.mode = .device
+        case "assistant": app.showAssistant = true
+        case "light": app.settings.theme = .terranova
+        default: break
+        }
+        if name != "light" { app.settings.theme = .sunset }
+        app.current = c
+        app.conversations = c.messages.isEmpty ? [] : [c]
+    }
+}
+#endif

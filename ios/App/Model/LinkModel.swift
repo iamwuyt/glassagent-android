@@ -1,0 +1,433 @@
+import GlassCore
+import Network
+import Observation
+import Photos
+import PhotosUI
+import SwiftUI
+import UIKit
+
+/// Một tệp đang hoặc đã chuyển.
+struct Transfer: Identifiable, Equatable {
+    enum State: Equatable { case waiting, running, relaying, done, failed(String), canceled }
+    let id: String
+    let sending: Bool
+    var name: String
+    var size: Int64 = 0
+    var moved: Int64 = 0
+    var peer: String
+    var state = State.waiting
+
+    var active: Bool { [.waiting, .running, .relaying].contains(state) }
+}
+
+/// Bản sao tạm của ảnh, video người dùng chọn; giữ nguyên byte gốc.
+struct PickedFile: Transferable {
+    let url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie, shouldAttemptToOpenInPlace: false) { try copy($0) }
+        FileRepresentation(importedContentType: .image, shouldAttemptToOpenInPlace: false) { try copy($0) }
+    }
+
+    private static func copy(_ f: ReceivedTransferredFile) throws -> PickedFile {
+        let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let to = dir.appending(path: f.file.lastPathComponent)
+        try FileManager.default.copyItem(at: f.file, to: to)
+        return PickedFile(url: to)
+    }
+
+    func delete() { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+}
+
+/// Kết nối với PC và các máy khác: trạng thái, ra lệnh, đồng bộ key, chuyển tệp.
+@MainActor
+@Observable
+final class LinkModel {
+    static let maxFiles = 500
+
+    private(set) var state = LinkState.off
+    private(set) var pairing: Pairing?
+    private(set) var latency = 0
+    private(set) var peers: [Peer] = []
+    private(set) var playbooks: [Playbook] = []
+    private(set) var skills: [String: [RemoteSkill]] = [:]
+    private(set) var clipboard = ""
+    private(set) var transfers: [Transfer] = []
+    private(set) var keyNote = ""
+    var notice = ""
+
+    @ObservationIgnored private unowned let app: AppModel
+    @ObservationIgnored private var link: PcLink!
+    @ObservationIgnored private var keyAsked: String?
+    @ObservationIgnored private var jobs: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var sendTail: Task<Void, Never>?
+    @ObservationIgnored private var receiveTail: Task<Void, Never>?
+    @ObservationIgnored private let monitor = NWPathMonitor()
+    @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
+
+    init(app: AppModel) {
+        self.app = app
+        let device = DeviceInfo(
+            key: app.settings.deviceKey, name: UIDevice.current.name, osVersion: UIDevice.current.systemVersion,
+            caps: ["agent", "files", "keys", "clipboard"]
+        )
+        // Sự kiện phải được xử lý đúng thứ tự đến.
+        let (stream, input) = AsyncStream.makeStream(of: LinkEvent.self)
+        link = PcLink(device: device) { input.yield($0) }
+        Task { [weak self] in for await e in stream { self?.handle(e) } }
+        monitor.pathUpdateHandler = { [link] p in
+            if p.status == .satisfied { Task { await link!.wake() } }
+        }
+        monitor.start(queue: .global())
+        pairing = Keychain.load("pairing", as: Pairing.self)
+        if let pairing { connect(pairing) }
+    }
+
+    // MARK: Kết nối
+
+    var online: Bool { state.isOnline }
+    var secure: Bool { if case .online(_, let s) = state { return s } else { return false } }
+
+    var stateText: String {
+        switch state {
+        case .off: return pairing == nil ? "Chưa ghép nối" : "Đã ngắt"
+        case .connecting: return "Đang kết nối \(pairing?.pcName ?? "PC")…"
+        case .online: return "Đã nối \(pairing?.pcName ?? "PC")" + (latency > 0 ? " · \(latency) ms" : "")
+        case .retrying(let m): return m + " Đang tự thử lại."
+        case .stopped(let m): return m
+        }
+    }
+
+    /// Mọi máy ra lệnh được, PC đứng đầu. PC bản cũ không gửi danh sách thì tự thêm PC.
+    var targets: [Peer] {
+        let able = peers.filter { $0.caps.contains("agent") }
+        if able.contains(where: { $0.id == "pc" }) || !online { return able }
+        return [Peer(id: "pc", name: pairing?.pcName ?? "PC", platform: "pc", caps: ["agent", "files"], secure: secure)] + able
+    }
+
+    func name(of id: String) -> String { peers.first { $0.id == id }?.name ?? (id == "pc" ? pairing?.pcName ?? "PC" : "máy khác") }
+
+    @discardableResult
+    func pair(_ text: String) -> Bool {
+        guard let p = Pairing.parse(text) else { return false }
+        connect(p)
+        return true
+    }
+
+    private func connect(_ p: Pairing) {
+        pairing = p
+        Keychain.save("pairing", p)
+        Task { await link.connect(p) }
+    }
+
+    func reconnect() { if let pairing { connect(pairing) } }
+    func disconnect() { Task { await link.disconnect() } }
+
+    func forget() {
+        disconnect()
+        pairing = nil
+        Keychain.save("pairing", Pairing?.none)
+    }
+
+    func wake() {
+        if background != .invalid { UIApplication.shared.endBackgroundTask(background); background = .invalid }
+        Task { await link.wake() }
+    }
+
+    /// iOS chỉ cho chạy nền thêm vài chục giây: đủ để xong nốt tệp nhỏ hoặc nhận kết quả lệnh ngắn.
+    func enterBackground() {
+        guard online, background == .invalid else { return }
+        background = UIApplication.shared.beginBackgroundTask { [weak self] in
+            guard let self else { return }
+            UIApplication.shared.endBackgroundTask(background)
+            background = .invalid
+        }
+    }
+
+    /// Chờ có kết nối, dùng khi Siri hoặc Phím tắt mở app ở nền.
+    func waitOnline(seconds: Double) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while !online && Date() < end && pairing != nil { try? await Task.sleep(for: .milliseconds(200)) }
+        return online
+    }
+
+    private func handle(_ e: LinkEvent) {
+        switch e {
+        case .state(let s):
+            state = s
+            if !s.isOnline {
+                peers = []
+                playbooks = []
+                skills = [:]
+                latency = 0
+                if keyAsked != nil { keyNote = "Mất kết nối giữa chừng."; keyAsked = nil }
+            }
+        case .pairing(let p):
+            pairing = p
+            Keychain.save("pairing", p)
+        case .latency(let ms): latency = ms
+        case .message(let m): handle(m)
+        }
+    }
+
+    private func handle(_ m: BridgeMessage) {
+        switch m {
+        case .peers(let list):
+            peers = list
+            for p in list where p.caps.contains("skills") && skills[p.id] == nil { Task { await link.send("skill_list_request", to: p.id) } }
+        case .playbooks(let list): playbooks = list
+        case .skills(let from, let list): skills[from] = list
+        case .skillRequest(let from): Task { await link.send("skill_list", to: from, ["skills": [Any]()]) }
+        case .status(let id, let state, let message): update(id, state, message)
+        case .routeError(let type, let id, let message):
+            if !id.isEmpty { update(id, .rejected, message) } else if type.hasPrefix("key_sync") { keyAsked = nil; keyNote = message } else { notice = message }
+        case .clipboard(let text, _): clipboard = text
+        case .command(let id, let prompt, let from, let name): runCommand(id, prompt, from, name)
+        case .keyRequest(let from): answerKeys(from)
+        case .keys(let from, let list, let refused):
+            // Chỉ nhận khi chính iPhone vừa hỏi máy đó.
+            guard keyAsked == from else { return }
+            keyAsked = nil
+            if let refused { keyNote = refused; return }
+            let plan = KeySync.plan(list, existing: app.keys)
+            plan.add.forEach { app.addKey($0.key, provider: $0.provider) }
+            keyNote = plan.summary
+        case .filePush(let f): receive(f)
+        case .fileCancel(let id): cancel(id, tellPC: false)
+        case .fileStatus(let id, let to, let state, let message):
+            edit(id) { $0.state = state == "done" ? .done : state == "canceled" ? .canceled : .failed("\(to): \(message)") }
+        case .ping, .pong, .ignored: break
+        }
+    }
+
+    // MARK: Ra lệnh
+
+    /// Gửi lệnh và ghi vào cuộc trò chuyện "Máy tính". Trả về mã lệnh.
+    @discardableResult
+    func command(_ prompt: String, to id: String, playbook: Playbook? = nil, skill: RemoteSkill? = nil) -> String {
+        if app.current.mode != .device { app.start(.device) }
+        let cmd = "ios-" + UUID().uuidString
+        let shown = playbook?.title ?? skill?.name ?? prompt
+        let device = name(of: id)
+        app.edit(app.current.id) {
+            $0.messages.append(Message(fromUser: true, text: shown))
+            $0.messages.append(Message(fromUser: false, text: "", commandId: cmd, commandState: .sent, device: device))
+        }
+        Task {
+            var payload: JSONObject = ["cmdId": cmd]
+            if let playbook { payload["playbookId"] = playbook.id } else if let skill { payload["skillId"] = skill.id } else { payload["prompt"] = prompt }
+            let ok: Bool
+            if await link.modern {
+                ok = await link.send("agent_dispatch", to: id, payload)
+            } else {
+                // PC bản cũ: chạy được nhưng không báo kết quả về.
+                let text = playbook.map { "[Chạy quy trình đã lưu: \($0.title)]" } ?? prompt
+                ok = await link.send("remote_voice_cmd", ["transcript": text, "target": "agent"])
+                if ok { update(cmd, .done, "Đã gửi cho \(device). Bản GlassAgent trên PC chưa báo được kết quả về, hãy cập nhật PC.") }
+            }
+            if !ok { update(cmd, .rejected, "Chưa kết nối với \(device).") }
+        }
+        return cmd
+    }
+
+    private func update(_ id: String, _ state: CommandState, _ message: String) {
+        var changed = false
+        app.editMessage(command: id) { m in
+            // PC có thể gửi lại trạng thái cũ sau khi nối lại.
+            guard m.commandState?.finished != true else { return }
+            m.commandState = state
+            if !message.isEmpty || state.finished { m.text = message.isEmpty ? (state == .done ? "Đã làm xong." : "Không làm được.") : message }
+            m.failed = state == .error || state == .rejected
+            changed = true
+        }
+        if changed { app.assistant.commandChanged(id, state, message) }
+    }
+
+    /// Chờ lệnh có kết quả; nil nếu quá thời gian.
+    func result(of cmd: String, seconds: Double) async -> Message? {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if let m = app.current.messages.first(where: { $0.commandId == cmd }), m.commandState?.finished == true { return m }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return nil
+    }
+
+    private func runCommand(_ id: String, _ prompt: String, _ from: String?, _ name: String) {
+        func reply(_ s: CommandState, _ text: String) {
+            guard !id.isEmpty else { return }
+            Task { await link.send("cmd_status", to: from, ["cmdId": id, "state": s.rawValue, "message": String(text.prefix(4000))]) }
+        }
+        guard app.settings.acceptCommands else { return reply(.rejected, "iPhone đang tắt nhận lệnh từ máy khác.") }
+        guard !prompt.isEmpty else { return reply(.rejected, "Lệnh trống.") }
+        reply(.running, "")
+        notice = "\(name) ra lệnh: \(prompt)"
+        Task {
+            let r = await app.assistant.perform(prompt, allowRemote: false)
+            reply(r.ok ? .done : .error, r.text)
+        }
+    }
+
+    // MARK: Clipboard và key
+
+    func sendClipboard() {
+        guard let text = UIPasteboard.general.string, !text.isEmpty else { notice = "Bộ nhớ tạm đang trống."; return }
+        Task {
+            let ok = await link.send("clipboard_sync", ["text": String(text.prefix(100_000)), "timestamp": Int(Date().timeIntervalSince1970 * 1000), "source": "ios"])
+            notice = ok ? "Đã gửi nội dung vừa sao chép sang các máy khác." : "Chưa kết nối với PC."
+        }
+    }
+
+    var askingKeys: Bool { keyAsked != nil }
+
+    func fetchKeys(from id: String) {
+        guard secure else { keyNote = "Kết nối này chưa mã hóa nên không chuyển key. Hãy cập nhật GlassAgent trên PC rồi nối lại."; return }
+        keyAsked = id
+        keyNote = "Đang lấy key từ \(name(of: id))…"
+        Task {
+            await link.send("key_sync_request", to: id, ["from": "ios"])
+            try? await Task.sleep(for: .seconds(15))
+            if keyAsked == id { keyAsked = nil; keyNote = "\(name(of: id)) không trả lời. Hãy cập nhật app trên máy đó." }
+        }
+    }
+
+    private func answerKeys(_ from: String?) {
+        let payload: JSONObject = secure && app.settings.shareKeys ? KeySync.payload(app.keys)
+            : ["source": "ios", "refused": true, "message": secure ? "iPhone đang tắt chia sẻ API key." : "Kết nối của iPhone chưa mã hóa."]
+        Task { await link.send("key_sync", to: from, payload) }
+        if secure && app.settings.shareKeys { notice = "\(from.map(name(of:)) ?? "PC") vừa lấy API key từ iPhone." }
+    }
+
+    // MARK: Ảnh, video
+
+    private func edit(_ id: String, _ change: (inout Transfer) -> Void) {
+        if let i = transfers.firstIndex(where: { $0.id == id }) { change(&transfers[i]) }
+        UIApplication.shared.isIdleTimerDisabled = transfers.contains(where: \.active)
+    }
+
+    private func add(_ t: Transfer) {
+        transfers.insert(t, at: 0)
+        while transfers.count > 600, let i = transfers.lastIndex(where: { !$0.active }) { transfers.remove(at: i) }
+    }
+
+    func clearFinished() { transfers.removeAll { !$0.active } }
+
+    func cancel(_ id: String, tellPC: Bool = true) {
+        jobs.removeValue(forKey: id)?.cancel()
+        guard transfers.first(where: { $0.id == id })?.active == true else { return }
+        edit(id) { $0.state = .canceled }
+        if tellPC { Task { await fileLink()?.status(id, "canceled") } }
+    }
+
+    func cancelAll() { transfers.filter(\.active).forEach { cancel($0.id) } }
+
+    private func fileLink() async -> FileLink? {
+        guard let base = await link.baseURL, let p = await link.pairing else { return nil }
+        return FileLink(base: base, token: p.token, deviceId: await link.deviceId, fingerprint: p.secure ? p.fp : nil)
+    }
+
+    /// Mỗi chiều chạy lần lượt từng tệp; hai chiều chạy song song.
+    private func enqueue(_ id: String, after tail: Task<Void, Never>?, _ work: @escaping @MainActor () async throws -> Void) -> Task<Void, Never> {
+        let t = Task {
+            await tail?.value
+            guard !Task.isCancelled else { return }
+            edit(id) { $0.state = .running }
+            do {
+                try await work()
+            } catch {
+                if !Task.isCancelled { edit(id) { $0.state = .failed(friendly(error)) } }
+            }
+            jobs[id] = nil
+        }
+        jobs[id] = t
+        return t
+    }
+
+    func send(_ items: [PhotosPickerItem], to target: String) {
+        for item in items.prefix(Self.maxFiles) {
+            let id = UUID().uuidString
+            add(Transfer(id: id, sending: true, name: "Đang đọc…", peer: name(of: target)))
+            sendTail = enqueue(id, after: sendTail) { [self] in
+                guard let file = try await item.loadTransferable(type: PickedFile.self) else { throw ApiError(code: 0, detail: "Không đọc được tệp này.") }
+                defer { file.delete() }
+                let size = Int64((try? file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+                edit(id) { $0.name = file.url.lastPathComponent; $0.size = size }
+                guard let http = await fileLink() else { throw ApiError(code: 0, detail: "Chưa kết nối với PC.") }
+                try await http.upload(file.url, id: id, name: file.url.lastPathComponent, to: [target], progress: progress(id))
+                // Gửi sang máy khác thì PC báo lại khi máy đó nhận xong.
+                edit(id) { t in
+                    t.moved = size
+                    if t.state == .running { t.state = target == "pc" ? .done : .relaying }
+                }
+            }
+        }
+    }
+
+    private func progress(_ id: String) -> FileLink.Progress {
+        let gate = Throttle()
+        return { n in if gate.pass() { Task { @MainActor in self.edit(id) { $0.moved = max($0.moved, n) } } } }
+    }
+
+    private func receive(_ f: FilePush) {
+        guard !transfers.contains(where: { $0.id == f.id }) else { return }
+        guard app.settings.receiveFiles else {
+            Task { await fileLink()?.status(f.id, "error", message: "iPhone đang tắt nhận ảnh, video.") }
+            return
+        }
+        add(Transfer(id: f.id, sending: false, name: f.name, size: f.size, peer: f.from))
+        Task { await fileLink()?.status(f.id, "waiting") }
+        receiveTail = enqueue(f.id, after: receiveTail) { [self] in
+            // Tên thư mục là id do PC đặt nên chỉ giữ ký tự an toàn.
+            let dir = URL.temporaryDirectory.appending(path: "nhan-" + f.id.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let name = f.name.components(separatedBy: CharacterSet(charactersIn: "/\\:")).last ?? "tep"
+            let file = dir.appending(path: name.isEmpty || name.hasPrefix(".") ? "tep" + name : name)
+            do {
+                guard let http = await fileLink() else { throw ApiError(code: 0, detail: "Mất kết nối với PC.") }
+                try await http.download(id: f.id, size: f.size, to: file, progress: progress(f.id))
+                try await save(file, video: f.mime.hasPrefix("video/"))
+                await http.status(f.id, "done")
+                edit(f.id) { $0.moved = f.size; $0.state = .done }
+            } catch {
+                if !Task.isCancelled { await fileLink()?.status(f.id, "error", message: friendly(error)) }
+                throw error
+            }
+        }
+    }
+
+    /// Lưu vào thư viện Ảnh. Thư viện không nhận định dạng (mkv, avi…) hoặc chưa cấp quyền thì lưu vào ứng dụng Tệp.
+    private func save(_ file: URL, video: Bool) async throws {
+        if await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized {
+            do {
+                try await PHPhotoLibrary.shared().performChanges {
+                    _ = video ? PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: file)
+                        : PHAssetChangeRequest.creationRequestForAssetFromImage(atFileURL: file)
+                }
+                return
+            } catch {}
+        }
+        let base = file.deletingPathExtension().lastPathComponent, ext = file.pathExtension
+        var to = URL.documentsDirectory.appending(path: file.lastPathComponent)
+        var n = 1
+        while FileManager.default.fileExists(atPath: to.path) {
+            to = URL.documentsDirectory.appending(path: "\(base) (\(n)).\(ext)")
+            n += 1
+        }
+        try FileManager.default.moveItem(at: file, to: to)
+        notice = "Đã lưu \(to.lastPathComponent) vào ứng dụng Tệp, mục GlassAgent."
+    }
+}
+
+/// Chỉ cập nhật tiến độ vài lần mỗi giây.
+private final class Throttle: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = Date.distantPast
+    func pass() -> Bool {
+        lock.withLock {
+            guard Date().timeIntervalSince(last) > 0.25 else { return false }
+            last = Date()
+            return true
+        }
+    }
+}

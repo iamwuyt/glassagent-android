@@ -1,0 +1,60 @@
+name: GlassAgent
+options:
+  bundleIdPrefix: com.glassagent
+  developmentLanguage: vi
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  GlassCore:
+    path: GlassCore
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  GlassAgent:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: GlassCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.glassagent.ios
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_PREVIEWS: NO
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: GlassAgent
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.glassagent.ios
+            CFBundleURLSchemes: [glassagent]
+        # Tên gọi khác để Siri nghe được dễ hơn.
+        INAlternativeAppNames:
+          - INAlternativeAppName: Glass Agent
+          - INAlternativeAppName: Trợ lý Glass
+        # PC dùng chứng chỉ tự tạo; app tự so dấu chứng chỉ trong mã QR (GlassCore/FileLink.swift, PinDelegate).
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        NSLocalNetworkUsageDescription: GlassAgent nối với máy tính của bạn trong cùng mạng Wi-Fi để ra lệnh và chuyển ảnh, video.
+        NSCameraUsageDescription: Dùng máy ảnh để quét mã QR ghép nối trên máy tính.
+        NSMicrophoneUsageDescription: Dùng micro để nghe yêu cầu bạn nói với trợ lý.
+        NSSpeechRecognitionUsageDescription: Chuyển lời nói của bạn thành chữ để trợ lý hiểu yêu cầu.
+        NSPhotoLibraryAddUsageDescription: Lưu ảnh, video nhận từ máy khác vào thư viện Ảnh.
+        NSRemindersFullAccessUsageDescription: Tạo lời nhắc khi bạn yêu cầu trợ lý.
+        NSCalendarsWriteOnlyAccessUsageDescription: Thêm sự kiện vào lịch khi bạn yêu cầu trợ lý.
+schemes:
+  GlassAgent:
+    build:
+      targets:
+        GlassAgent: all
