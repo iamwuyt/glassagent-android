@@ -3,7 +3,10 @@ name: Build GlassAgent Android APK
 on:
   push:
     branches: [main]
+    # Chỉ đổi app iPhone thì không phát hành lại bản Android.
+    paths-ignore: ["ios/**", ".github/workflows/build-ios.yml"]
   pull_request:
+    paths-ignore: ["ios/**", ".github/workflows/build-ios.yml"]
   workflow_dispatch: {}
 
 permissions:

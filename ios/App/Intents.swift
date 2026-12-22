@@ -1,0 +1,81 @@
+import AppIntents
+import GlassCore
+
+/// Mở khung trợ lý và nghe ngay. Gán được cho nút Tác vụ, Chạm mặt sau, Phím tắt.
+struct OpenAssistantIntent: AppIntent {
+    static let title: LocalizedStringResource = "Mở trợ lý GlassAgent"
+    static let description = IntentDescription("Mở GlassAgent và nghe yêu cầu của bạn ngay.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppModel.shared.showAssistant = true
+        return .result()
+    }
+}
+
+/// Hỏi hoặc nhờ việc ngay trong Siri, không mở app.
+struct AskIntent: AppIntent {
+    static let title: LocalizedStringResource = "Hỏi GlassAgent"
+    static let description = IntentDescription("Trả lời câu hỏi, tạo lời nhắc, thêm lịch hoặc giao việc cho máy tính.")
+
+    @Parameter(title: "Yêu cầu", requestValueDialog: "Bạn cần gì?")
+    var request: String
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
+        let app = AppModel.shared
+        if case .remote = VoiceRouter.local(request) { _ = await app.link.waitOnline(seconds: 8) }
+        let o = await app.assistant.perform(request, allowRemote: true)
+        let text = await finalText(o)
+        return .result(value: text, dialog: "\(text)")
+    }
+}
+
+/// Giao thẳng một việc cho máy tính.
+struct SendToPCIntent: AppIntent {
+    static let title: LocalizedStringResource = "Bảo máy tính làm"
+    static let description = IntentDescription("Gửi lệnh cho GlassAgent trên máy tính và đọc kết quả.")
+
+    @Parameter(title: "Việc cần làm", requestValueDialog: "Bạn muốn máy tính làm gì?")
+    var request: String
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog & ReturnsValue<String> {
+        let link = AppModel.shared.link
+        guard await link.waitOnline(seconds: 8) else {
+            let text = "Chưa kết nối được với máy tính."
+            return .result(value: text, dialog: "\(text)")
+        }
+        let text = await finalText(.init(text: "", command: link.command(request, to: "pc")))
+        return .result(value: text, dialog: "\(text)")
+    }
+}
+
+/// Siri chỉ chờ khoảng 30 giây, nên việc dài thì báo đang làm và xem kết quả trong app.
+@MainActor
+private func finalText(_ o: AssistantModel.Outcome) async -> String {
+    guard let c = o.command else { return o.text.isEmpty ? "Đã dừng." : VoiceRouter.speakable(o.text) }
+    if let m = await AppModel.shared.link.result(of: c, seconds: 15) { return VoiceRouter.speakable(m.text) }
+    return "Đã giao việc, máy đang làm. Mở GlassAgent để xem kết quả."
+}
+
+struct GlassShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: OpenAssistantIntent(),
+            phrases: ["Mở trợ lý \(.applicationName)", "Gọi \(.applicationName)", "Nói chuyện với \(.applicationName)", "Open \(.applicationName) assistant"],
+            shortTitle: "Mở trợ lý", systemImageName: "waveform"
+        )
+        AppShortcut(
+            intent: AskIntent(),
+            phrases: ["Hỏi \(.applicationName)", "Nhờ \(.applicationName)", "Ask \(.applicationName)"],
+            shortTitle: "Hỏi GlassAgent", systemImageName: "bubble.left.and.text.bubble.right"
+        )
+        AppShortcut(
+            intent: SendToPCIntent(),
+            phrases: ["Bảo máy tính bằng \(.applicationName)", "Ra lệnh máy tính bằng \(.applicationName)", "Control my PC with \(.applicationName)"],
+            shortTitle: "Bảo máy tính làm", systemImageName: "desktopcomputer"
+        )
+    }
+}

@@ -1,0 +1,21 @@
+#!/bin/bash
+# Chụp từng màn hình với dữ liệu mẫu (App/Demo.swift) và in ảnh JPEG nhỏ (base64) vào log CI để xem không cần tải tệp.
+set -e
+app=$1
+xcrun simctl boot "iPhone 17" || true
+xcrun simctl bootstatus "iPhone 17" -b >/dev/null
+xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100 || true
+xcrun simctl install booted "$app"
+mkdir -p shots
+for name in empty chat agent device device-empty assistant settings files history light; do
+  xcrun simctl terminate booted com.glassagent.ios 2>/dev/null || true
+  xcrun simctl launch booted com.glassagent.ios -demo "$name" >/dev/null
+  sleep 4
+  xcrun simctl io booted screenshot "shots/$name.png" >/dev/null 2>&1
+  sips -Z 1000 -s format jpeg -s formatOptions 60 "shots/$name.png" --out "shots/$name.jpg" >/dev/null
+  # App bị sập thì không còn trong danh sách tiến trình.
+  xcrun simctl spawn booted launchctl list | grep -q com.glassagent.ios || { echo "::error::App sập ở màn hình $name"; exit 1; }
+  echo "SHOT_BEGIN $name"
+  base64 -i "shots/$name.jpg" | fold -w 4000
+  echo "SHOT_END $name"
+done

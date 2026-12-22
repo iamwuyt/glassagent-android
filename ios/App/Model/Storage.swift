@@ -1,0 +1,55 @@
+import Foundation
+import Security
+
+/// API key và mã ghép nối nằm trong Keychain của iPhone, không ghi ra tệp thường.
+enum Keychain {
+    private static func query(_ account: String) -> [CFString: Any] {
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.glassagent.ios", kSecAttrAccount: account]
+    }
+
+    static func load<T: Decodable>(_ account: String, as type: T.Type) -> T? {
+        var q = query(account)
+        q[kSecReturnData] = true
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return try? JSONDecoder().decode(type, from: d)
+    }
+
+    @discardableResult
+    static func save<T: Encodable>(_ account: String, _ value: T?) -> Bool {
+        guard let value, let d = try? JSONEncoder().encode(value) else {
+            return SecItemDelete(query(account) as CFDictionary) == errSecSuccess
+        }
+        let change = [kSecValueData: d] as CFDictionary
+        if SecItemUpdate(query(account) as CFDictionary, change) == errSecSuccess { return true }
+        var q = query(account)
+        q[kSecValueData] = d
+        // Siri và Phím tắt có thể chạy app khi máy đang khóa.
+        q[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
+    }
+}
+
+/// Lưu JSON trong thư mục riêng của app.
+enum Disk {
+    private static func url(_ name: String) -> URL {
+        let dir = URL.applicationSupportDirectory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appending(path: name + ".json")
+    }
+
+    static func load<T: Decodable>(_ name: String, as type: T.Type) -> T? {
+        (try? Data(contentsOf: url(name))).flatMap { try? JSONDecoder().decode(type, from: $0) }
+    }
+
+    /// Đọc cài đặt cũ đè lên giá trị mặc định, để thêm mục mới ở bản sau không làm mất cài đặt đã lưu.
+    static func load<T: Codable>(_ name: String, over defaults: T) -> T {
+        func object(_ d: Data?) -> [String: Any] { d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:] }
+        let merged = object(try? JSONEncoder().encode(defaults)).merging(object(try? Data(contentsOf: url(name)))) { $1 }
+        return (try? JSONSerialization.data(withJSONObject: merged)).flatMap { try? JSONDecoder().decode(T.self, from: $0) } ?? defaults
+    }
+
+    static func save<T: Encodable>(_ name: String, _ value: T) {
+        try? JSONEncoder().encode(value).write(to: url(name), options: .atomic)
+    }
+}
