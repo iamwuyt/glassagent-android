@@ -14,8 +14,13 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
-/** Địa chỉ cầu nối PC của lần ghép nối hiện tại; deviceId do PC cấp trong auth_ok. */
-data class PcEndpoint(val host: String, val port: Int, val token: String, val deviceId: String = "")
+/**
+ * Địa chỉ cầu nối PC của lần ghép nối hiện tại; deviceId do PC cấp trong auth_ok.
+ * [fp] khác rỗng: [port] là cổng mã hóa, chỉ tin chứng chỉ có dấu vân tay này.
+ */
+data class PcEndpoint(val host: String, val port: Int, val token: String, val deviceId: String = "", val fp: String = "") {
+    val secure: Boolean get() = fp.isNotEmpty()
+}
 
 /** PC trả lời từ chối (sai mã, đã hủy, hết chỗ...): không thử lại, hiện thẳng [message]. */
 class PcRefusedException(val code: Int, message: String) : Exception(message)
@@ -39,6 +44,8 @@ class FileTransferHttp(
         mime: String,
         size: Long,
         open: () -> InputStream,
+        /** Máy nhận: id trong peer_list, "all", hoặc rỗng = PC. */
+        to: String = "",
         onCall: (Call) -> Unit = {},
         onProgress: (Long) -> Unit = {},
     ): String {
@@ -64,9 +71,10 @@ class FileTransferHttp(
             .addQueryParameter("id", id)
             .addQueryParameter("name", name)
             .addQueryParameter("size", size.coerceAtLeast(0).toString())
+            .apply { if (to.isNotEmpty() && to != Peer.PC) addQueryParameter("to", to) }
             .build()
         // Expect: PC từ chối (sai mã, hết chỗ, đang tắt nhận) trước khi điện thoại đẩy cả video lên.
-        val call = client.newCall(request(ep, url).header("Expect", "100-continue").post(body).build())
+        val call = http(ep).newCall(request(ep, url).header("Expect", "100-continue").post(body).build())
         onCall(call)
         return call.execute().use { res ->
             val o = parse(res.body?.string())
@@ -94,7 +102,7 @@ class FileTransferHttp(
             try {
                 val req = request(ep, url(ep, "download", id))
                 if (done > 0) req.header("Range", "bytes=$done-")
-                val call = client.newCall(req.build())
+                val call = http(ep).newCall(req.build())
                 onCall(call)
                 call.execute().use { res ->
                     if (!res.isSuccessful) throw refused(res.code, parse(res.body?.string()))
@@ -127,11 +135,13 @@ class FileTransferHttp(
     /** Báo PC trạng thái tệp: waiting (đã nhận lời mời), done, error, canceled. */
     fun report(ep: PcEndpoint, id: String, state: String, message: String = "") {
         val body = JSONObject().put("state", state).put("message", message).toString().toRequestBody("application/json".toMediaType())
-        client.newCall(request(ep, url(ep, "status", id)).post(body).build()).execute().close()
+        http(ep).newCall(request(ep, url(ep, "status", id)).post(body).build()).execute().close()
     }
 
+    private fun http(ep: PcEndpoint) = if (ep.secure) PinnedTls.client(client, ep.fp) else client
+
     private fun url(ep: PcEndpoint, vararg path: String): HttpUrl {
-        val b = HttpUrl.Builder().scheme("http").host(ep.host).port(ep.port).addPathSegment("files")
+        val b = HttpUrl.Builder().scheme(if (ep.secure) "https" else "http").host(ep.host).port(ep.port).addPathSegment("files")
         path.forEach { b.addPathSegment(it) }
         return b.build()
     }

@@ -11,7 +11,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import com.glassagent.android.bridge.FileItem
 import com.glassagent.android.bridge.FileState
+import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bridge.PcFiles
+import com.glassagent.android.bridge.Peer
+import com.glassagent.android.bridge.RemoteCommand
 import com.glassagent.android.ai.KeyRef
 import com.glassagent.android.ai.KeySlots
 import com.glassagent.android.ai.SubAgentSlot
@@ -89,7 +92,20 @@ object PreviewData {
         )
         AppState.sessions = demo
         PcFiles.items.clear()
+        PcBridge.preview(emptyList(), emptyList())
         if (settingsTab == 2) {
+            val caps = setOf("agent", "files", "keys", "clipboard")
+            PcBridge.preview(
+                listOf(
+                    Peer("pc", "MAY-TINH-NHA", "pc", caps, 2, true),
+                    Peer("i1", "iPhone 17", "ios", caps, 2, true),
+                    Peer("a2", "Galaxy Tab", "android", emptySet(), 1, false),
+                ),
+                listOf(
+                    RemoteCommand("c2", "i1", "iPhone 17", "Tóm tắt tin công nghệ hôm nay", "running"),
+                    RemoteCommand("c1", "pc", "MAY-TINH-NHA", "Tìm giá vàng SJC", "done", "Giá vàng SJC đã được ghi vào tệp gia-vang.txt trên màn hình."),
+                ),
+            )
             PcFiles.items.addAll(
                 listOf(
                     FileItem("preview-1", true, "Kỳ nghỉ Đà Lạt.mp4", "video/mp4", 84_000_000, 51_000_000, FileState.RUNNING),

@@ -1,6 +1,7 @@
 package com.glassagent.android
 
 import com.glassagent.android.bridge.PairingCodec
+import com.glassagent.android.bridge.PcFound
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -45,7 +46,7 @@ class PairingCodecTest {
             """{"type":"discover_reply","pcName":"PC","port":3777,"hosts":["192.168.43.10"],"needsToken":true}""",
             "192.168.43.10",
         )
-        assertEquals(3777 to listOf("192.168.43.10"), r)
+        assertEquals(PcFound(3777, listOf("192.168.43.10")), r)
         assertNull(PairingCodec.parseDiscoverReply("""{"type":"other"}""", null))
     }
 

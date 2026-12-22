@@ -16,6 +16,7 @@ import com.glassagent.android.ai.Http
 import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.NoKeyException
 import com.glassagent.android.bridge.PcBridge
+import com.glassagent.android.bridge.Peer
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.DailySkills
 import com.glassagent.android.data.Msg
@@ -26,7 +27,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -187,8 +187,12 @@ object Assistant {
                 close()
             }
             is VoiceIntent.Pc -> {
-                val sent = PcBridge.connected &&
-                    PcBridge.send("remote_voice_cmd", JSONObject().put("transcript", intent.command).put("target", "agent"))
+                val sent = PcBridge.connected && PcBridge.command(Peer.PC, intent.command) { r ->
+                    // PC làm xong thì đọc kết quả, dù khung trợ lý đã đóng.
+                    val t = if (r.state == "done") r.message.ifBlank { "Máy tính đã làm xong." } else "Máy tính chưa làm được. ${r.message}"
+                    AppState.addMsg(Msg("ai", t), sessionId(), "agent")
+                    if (!AgentRuntime.ui.value.running) Speaker.speak(ctx.applicationContext, t)
+                }
                 if (sent) answer(ctx, "Đã nhờ máy tính làm.") else problem("Chưa kết nối với máy tính. Mở Cài đặt, tab Kết nối PC.")
             }
             is VoiceIntent.OpenApp -> Unit // đã xử lý trong handle()
