@@ -155,7 +155,7 @@ final class LinkModel {
         guard online, background == .invalid else { return }
         background = UIApplication.shared.beginBackgroundTask { [weak self] in
             guard let self else { return }
-            runs.forEach { lockScreen.show($0, online: true, asleep: true) }
+            for run in self.runs { self.lockScreen.show(run, online: true, asleep: true) }
             Task {
                 await self.lockScreen.flush()
                 self.endBackground()
