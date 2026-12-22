@@ -70,6 +70,8 @@ data class RunRequest(
     /** Quy trình có sẵn: thông tin người dùng cung cấp và nguyên câu họ nói. */
     val detail: String = "",
     val heard: String = "",
+    /** Lệnh từ máy khác: báo lại diễn biến (state, message) theo gói cmd_status. */
+    val onStatus: ((String, String) -> Unit)? = null,
 ) {
     /** Đếm theo lượt thì không cắt ngang vì hết giờ. */
     val noDeadline: Boolean get() = infinite || (rounds > 0 && runMode != "ai")
@@ -112,6 +114,10 @@ object AgentRuntime {
 
     @Volatile
     private var runVoice = false
+
+    /** Nơi nhận diễn biến của lượt đang chạy khi lệnh đến từ máy khác. */
+    @Volatile
+    private var runStatus: ((String, String) -> Unit)? = null
 
     @Volatile
     private var deadline: Long = Long.MAX_VALUE
@@ -185,12 +191,12 @@ object AgentRuntime {
     fun overlayOk(ctx: Context): Boolean = Settings.canDrawOverlays(ctx)
 
     // ---------------- Điểm vào ----------------
-    fun startPrompt(ctx: Context, prompt: String, sessionId: String? = null, voice: Boolean = false, label: String = prompt) {
+    fun startPrompt(ctx: Context, prompt: String, sessionId: String? = null, voice: Boolean = false, label: String = prompt, onStatus: ((String, String) -> Unit)? = null) {
         val req = RunRequest(
             label = label.take(60), prompt = prompt, skill = null, runMode = "ai",
             humanize = AppState.humanize.value, infinite = false,
             durationSec = AppState.durationSec.value.coerceAtLeast(if (voice) 300 else 120), targetLimit = null,
-            sessionId = sessionId, voice = voice,
+            sessionId = sessionId, voice = voice, onStatus = onStatus,
         )
         begin(ctx, req)
     }
@@ -205,6 +211,7 @@ object AgentRuntime {
         voice: Boolean = false,
         detail: String = "",
         heard: String = "",
+        onStatus: ((String, String) -> Unit)? = null,
     ) {
         val guided = skill.guide.isNotEmpty()
         val loop = rounds <= Rounds.LOOP && !guided
@@ -215,7 +222,7 @@ object AgentRuntime {
             durationSec = if (loop) AppState.durationSec.value else AppState.durationSec.value.coerceAtLeast(600),
             targetLimit = if (loop && AppState.targetLimitOn.value) AppState.targetLimit.value else null,
             startStep = startStep, startRound = startRound, rounds = if (guided) Rounds.clamp(rounds).coerceAtLeast(1) else Rounds.clamp(rounds),
-            sessionId = sessionId, voice = voice, detail = detail, heard = heard,
+            sessionId = sessionId, voice = voice, detail = detail, heard = heard, onStatus = onStatus,
         )
         begin(ctx, req)
     }
@@ -256,9 +263,12 @@ object AgentRuntime {
         dryAll = true
     }
 
-    fun startFromPc(ctx: Context, prompt: String?, skillId: String?, rounds: Int? = null) {
+    /** Lệnh từ PC hoặc điện thoại khác. */
+    fun startFromPc(ctx: Context, prompt: String?, skillId: String?, rounds: Int? = null, onStatus: ((String, String) -> Unit)? = null) {
         val skill = skillId?.let { AppState.findSkill(it) }
-        if (skill != null) startSkill(ctx, skill, rounds = rounds ?: skill.rounds) else if (!prompt.isNullOrBlank()) startPrompt(ctx, prompt)
+        if (skill != null) startSkill(ctx, skill, rounds = rounds ?: skill.rounds, onStatus = onStatus)
+        else if (!prompt.isNullOrBlank()) startPrompt(ctx, prompt, onStatus = onStatus)
+        else onStatus?.invoke("rejected", if (skillId != null) "Không tìm thấy Kĩ Năng này trên điện thoại." else "Lệnh không có nội dung.")
     }
 
     /** Auto Click: lặp theo thời lượng và mục tiêu đặt ở bảng điều khiển. */
@@ -272,13 +282,15 @@ object AgentRuntime {
         val now = ui.value
         if (!now.running && !now.recording) return false
         val doing = if (now.recording) "Đang ghi thao tác" else "Đang chạy việc khác"
-        val text = when (queue.add(req)) {
+        val added = queue.add(req)
+        val text = when (added) {
             RunQueue.Added.QUEUED -> "$doing nên \"${req.label}\" được xếp vào hàng chờ (thứ ${queue.size}), sẽ tự chạy sau. Bấm Dừng sẽ bỏ cả hàng chờ."
             RunQueue.Added.DUPLICATE -> "\"${req.label}\" đã có trong hàng chờ, không xếp thêm."
             RunQueue.Added.FULL -> "Hàng chờ đã đầy nên bỏ qua \"${req.label}\"."
         }
         say(req.sessionId, text)
         AppState.log("Agent", text)
+        req.onStatus?.invoke(if (added == RunQueue.Added.QUEUED) "queued" else "rejected", text)
         return true
     }
 
@@ -311,6 +323,7 @@ object AgentRuntime {
     /** Bỏ hàng chờ; trả về câu báo cho người dùng (rỗng nếu không có gì). */
     private fun dropQueue(): String {
         val left = queue.clear()
+        left.forEach { it.onStatus?.invoke("error", "Hàng chờ trên điện thoại đã bị hủy.") }
         return if (left.isEmpty()) "" else ". Đã bỏ ${left.size} việc đang chờ: " + left.joinToString(", ") { it.label }
     }
 
@@ -321,6 +334,7 @@ object AgentRuntime {
         if (err != null) {
             say(sessionId, err)
             AppState.log("Agent", err)
+            req.onStatus?.invoke("rejected", err)
             startNextLater()
             return
         }
@@ -333,6 +347,8 @@ object AgentRuntime {
         runGoal = req.skill?.takeIf { it.guide.isNotEmpty() }?.let { SkillGuide.goal(it, req.detail, req.heard) } ?: ""
         runRounds = req.rounds
         runVoice = req.voice
+        runStatus = req.onStatus
+        req.onStatus?.invoke("running", req.label)
         roundsDone = req.startRound
         curStep = req.startStep
         dryAll = false
@@ -481,6 +497,8 @@ object AgentRuntime {
             runVoice = false
             onVoiceRun?.invoke(VoiceRunEvent.Done(summary, success, question))
         }
+        runStatus?.invoke(if (success) "done" else "error", summary)
+        runStatus = null
         if (skill != null) updateSkillStats(skill, success)
         // Quy trình có sẵn trả về nội dung đọc được (tin nhắn, thông báo), không đưa vào bộ nhớ AI.
         if (AppState.autoLearn.value && skill != null && skill.guide.isEmpty() && roundsDone > 0) {
@@ -605,7 +623,7 @@ object AgentRuntime {
                     break
                 } else if (req.infinite && queue.size > 0) {
                     // Lặp vô hạn thì không bao giờ tới lượt việc đang chờ: nhường, rồi tự chạy tiếp sau cùng.
-                    queue.add(req.copy(startStep = 0, startRound = roundsDone))
+                    queue.add(req.copy(startStep = 0, startRound = roundsDone, onStatus = null))
                     throw RunStop("Tạm nhường cho việc đang chờ sau $roundsDone lượt, xong sẽ lặp tiếp", true)
                 }
             }
@@ -688,7 +706,9 @@ object AgentRuntime {
         approval = d
         ui.update { it.copy(approvalText = text, approvalKind = kind) }
         if (runVoice) onVoiceRun?.invoke(VoiceRunEvent.Approval(text))
+        runStatus?.invoke("approval", text)
         val r = withTimeoutOrNull(timeoutMs) { d.await() } ?: false
+        runStatus?.invoke("running", "")
         ui.update { it.copy(approvalText = null, approvalKind = "risk") }
         approval = null
         return r

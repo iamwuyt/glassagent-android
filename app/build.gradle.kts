@@ -99,6 +99,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("com.squareup.okhttp3:okhttp-tls:4.12.0")
     // Ảnh chụp màn hình xem trước chạy trên JVM (không cần điện thoại): gradle recordRoborazziDebug
     testImplementation(composeBom)
     testImplementation("androidx.compose.ui:ui-test-junit4")

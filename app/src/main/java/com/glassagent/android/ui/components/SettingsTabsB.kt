@@ -35,6 +35,7 @@ import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.agent.SkillAi
 import com.glassagent.android.bridge.ClipboardSyncManager
 import com.glassagent.android.bridge.PcBridge
+import com.glassagent.android.bridge.Peer
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.DailySkills
 import com.glassagent.android.data.ScheduleItem
@@ -400,15 +401,21 @@ fun PcTab() {
         val s = RoundedCornerShape(50)
         val on = PcBridge.connected
         Box(Modifier.background((if (on) EmeraldC else Color(0xFF94A3B8)).copy(alpha = 0.2f), s).padding(horizontal = 7.dp, vertical = 1.dp)) {
-            GText(if (on) "LAN" + (if (PcBridge.latencyMs >= 0) " · " + PcBridge.latencyMs + " ms" else "") else "Đã ngắt", size = 9f, weight = FontWeight.Bold, color = if (on) EmeraldC else null, sub = !on, maxLines = 1)
+            GText(if (on) "LAN" + (if (PcBridge.latencyMs >= 0) " · " + PcBridge.latencyMs + " ms" else "") else if (PcBridge.wanted) "Đang nối" else "Đã ngắt", size = 9f, weight = FontWeight.Bold, color = if (on) EmeraldC else null, sub = !on, maxLines = 1)
         }
     }) {
-        GText(if (PcBridge.connected) PcBridge.pcName else if (PcBridge.connecting) "Đang kết nối..." else "Chưa ghép với PC", size = 12f, weight = FontWeight.SemiBold, maxLines = 1)
-        if (PcBridge.connected) GText(PcBridge.address, size = 10f, mono = true, alpha = 0.7f, maxLines = 1)
+        GText(if (PcBridge.connected) PcBridge.pcName else if (PcBridge.connecting) "Đang kết nối..." else if (PcBridge.wanted) "Mất kết nối, đang tự nối lại" else "Chưa ghép với PC", size = 12f, weight = FontWeight.SemiBold, maxLines = 1)
+        if (PcBridge.connected) {
+            GText(PcBridge.address + (if (PcBridge.secure) " · Đã mã hóa" else ""), size = 10f, mono = true, alpha = 0.7f, maxLines = 1)
+            if (!PcBridge.secure) GText("PC đang dùng bản cũ, kết nối chưa mã hóa. Hãy cập nhật GlassAgent trên PC.", size = 10f, sub = true)
+            PcBridge.peers.filter { it.id != Peer.PC }.forEach { d ->
+                GText("${d.name} (${d.kind})" + (if (d.proto < 2) " · cần cập nhật app" else ""), size = 10.5f, maxLines = 1)
+            }
+        } else if (PcBridge.statusMsg.isNotEmpty()) GText(PcBridge.statusMsg, size = 10f, sub = true)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GBtn("Quét QR", { Pickers.scanQr { json -> if (json != null) PcBridge.connect(ctx, json) } }, Modifier.weight(1f), warm = true, size = 10.5f, v = 7.dp)
             GBtn("Nhận lệnh", { AppState.acceptAgent.set(!AppState.acceptAgent.value) }, Modifier.weight(1f), warm = AppState.acceptAgent.value, size = 10.5f, v = 7.dp)
-            if (PcBridge.connected) GBtn("Ngắt", { PcBridge.disconnect() }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
+            if (PcBridge.wanted) GBtn("Ngắt", { PcBridge.disconnect() }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
             else GBtn("Kết nối", {
                 if (AppState.lastPairing.value.isNotBlank()) PcBridge.connect(ctx, AppState.lastPairing.value)
                 else if (manual.isNotBlank()) PcBridge.connect(ctx, manual)
@@ -417,10 +424,15 @@ fun PcTab() {
         }
         GlassField(manual, { manual = it }, "Dán mã QR dạng JSON {host, port, token, pcName}", Modifier.fillMaxWidth(), mono = true)
     }
+    RemoteCommandCard()
     PcFilesCard()
+    val keyFrom = Peer.options(PcBridge.peers, "keys", all = false)
+    var keyPeer by remember { mutableStateOf(Peer.PC) }
+    val keySource = if (keyFrom.any { it.first == keyPeer }) keyPeer else Peer.PC
     SCard("Đồng bộ API key") {
-        GText("Lấy API key của PC về điện thoại: chỉ thêm key chưa có, key trùng bỏ qua, key đã có giữ nguyên. Muốn PC lấy key của điện thoại thì bấm \"Lấy key từ điện thoại\" trên PC.", size = 10f, alpha = 0.7f)
-        GBtn(if (PcBridge.keySyncBusy) "Đang đồng bộ..." else "Lấy key từ PC", { PcBridge.requestKeysFromPc() }, Modifier.fillMaxWidth(), enabled = PcBridge.connected && !PcBridge.keySyncBusy, warm = true, size = 10.5f, v = 7.dp)
+        GText("Lấy API key của máy khác về điện thoại này: chỉ thêm key chưa có, key trùng bỏ qua, key đã có giữ nguyên. Muốn PC lấy key của điện thoại thì bấm \"Lấy key từ điện thoại\" trên PC.", size = 10f, alpha = 0.7f)
+        if (keyFrom.size > 1) SelectBox(keySource, keyFrom, { keyPeer = it }, Modifier.fillMaxWidth())
+        GBtn(if (PcBridge.keySyncBusy) "Đang đồng bộ..." else if (keySource == Peer.PC) "Lấy key từ PC" else "Lấy key từ máy đã chọn", { PcBridge.requestKeys(keySource) }, Modifier.fillMaxWidth(), enabled = PcBridge.connected && !PcBridge.keySyncBusy, warm = true, size = 10.5f, v = 7.dp)
         if (PcBridge.keySyncMsg.isNotEmpty()) GText(PcBridge.keySyncMsg, size = 10.5f, sub = true)
     }
     SCard("Clipboard và Micro / Camera phụ") {
@@ -457,7 +469,7 @@ fun PcTab() {
             ToggleRow("Lịch sử hội thoại", AppState.syncHistory.value) { AppState.syncHistory.set(it) }
             ToggleRow("Chuyển video và tệp qua Wi-Fi", AppState.syncFiles.value) { AppState.syncFiles.set(it) }
             ToggleRow("Gửi lệnh chạy Agent sang PC", AppState.lanControl.value) { AppState.lanControl.set(it) }
-            ToggleRow("Nhận lệnh chạy Agent từ PC", AppState.acceptAgent.value) { AppState.acceptAgent.set(it) }
+            ToggleRow("Nhận lệnh chạy Agent từ máy khác", AppState.acceptAgent.value) { AppState.acceptAgent.set(it) }
             ToggleRow("Clipboard 2 chiều tức thì", AppState.syncClipboard.value) { AppState.syncClipboard.set(it) }
             ToggleRow("Micro và Camera phụ cho PC", AppState.micCam.value) {
                 AppState.micCam.set(it)
@@ -466,7 +478,7 @@ fun PcTab() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 GBtn("Đồng bộ ngay", {
                     msg = if (!PcBridge.connected) "Chưa kết nối PC"
-                    else if (AppState.syncKeys.value && PcBridge.requestKeysFromPc()) "Đang lấy API key từ PC (xem thẻ Đồng bộ API key)"
+                    else if (AppState.syncKeys.value && PcBridge.requestKeys()) "Đang lấy API key từ PC (xem thẻ Đồng bộ API key)"
                     else "Đã yêu cầu đồng bộ"
                 }, Modifier.weight(1f), warm = true, size = 10.5f, v = 7.dp)
                 GBtn("Kiểm tra LAN", { msg = if (PcBridge.connected) "LAN ổn định" else "Chưa kết nối PC" }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
