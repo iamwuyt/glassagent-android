@@ -73,13 +73,9 @@ struct AssistantView: View {
             if assistant.phase == .listening { assistant.finishListening() } else if !busy { assistant.listen() }
         } label: {
             TimelineView(.animation(paused: still)) { t in
-                let time = t.date.timeIntervalSinceReferenceDate
                 ZStack {
                     ForEach(0..<3) { i in
-                        Circle()
-                            .stroke(AngularGradient(colors: [.cyan, .purple, .orange, .pink, .cyan], center: .center, angle: .degrees(time * (busy ? 140 : 40) + Double(i) * 60)), lineWidth: 3 - CGFloat(i) * 0.8)
-                            .scaleEffect(1 + CGFloat(i) * 0.13 + CGFloat(assistant.level) * CGFloat(i + 1) * 0.12)
-                            .opacity(1 - Double(i) * 0.28)
+                        ring(i, time: t.date.timeIntervalSinceReferenceDate, speed: busy ? 140 : 40)
                     }
                     Image(systemName: busy ? "ellipsis" : assistant.phase == .listening ? "waveform" : "mic.fill").font(.system(size: 34, weight: .medium)).foregroundStyle(.white)
                 }
@@ -88,5 +84,16 @@ struct AssistantView: View {
         }
         .buttonStyle(.plain).padding(28).animation(.easeOut(duration: 0.12), value: assistant.level)
         .accessibilityLabel(status)
+    }
+
+    private func ring(_ i: Int, time: Double, speed: Double) -> some View {
+        let n = CGFloat(i)
+        let level = CGFloat(assistant.level)
+        let turn = Angle.degrees(time * speed + Double(i) * 60)
+        let colors: [Color] = [.cyan, .purple, .orange, .pink, .cyan]
+        return Circle()
+            .stroke(AngularGradient(colors: colors, center: .center, angle: turn), lineWidth: 3 - n * 0.8)
+            .scaleEffect(1 + n * 0.13 + level * (n + 1) * 0.12)
+            .opacity(1 - Double(i) * 0.28)
     }
 }

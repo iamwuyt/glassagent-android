@@ -49,7 +49,7 @@ async def android(bridge, ready):
                 await send("cmd_status", {"cmdId": p["cmdId"], "state": "done", "message": "Android xong: " + (p.get("skillId") or p["prompt"])}, back)
             elif m["type"] == "cmd_status":
                 # Kể lại cho iPhone biết Android đã nhận được kết quả của nó.
-                await send("clipboard_sync", {"text": "iPhone báo " + p["state"] + ": " + p["message"], "source": "android"})
+                await send("clipboard_sync", {"text": "iPhone báo " + p["state"] + ": " + p["message"], "source": "android"}, back)
 
 
 async def main():
