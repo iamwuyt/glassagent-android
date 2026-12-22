@@ -399,6 +399,7 @@ fun PcTab() {
         }
         GlassField(manual, { manual = it }, "Dán mã QR dạng JSON {host, port, token, pcName}", Modifier.fillMaxWidth(), mono = true)
     }
+    PcFilesCard()
     SCard("Đồng bộ API key") {
         GText("Lấy API key của PC về điện thoại: chỉ thêm key chưa có, key trùng bỏ qua, key đã có giữ nguyên. Muốn PC lấy key của điện thoại thì bấm \"Lấy key từ điện thoại\" trên PC.", size = 10f, alpha = 0.7f)
         GBtn(if (PcBridge.keySyncBusy) "Đang đồng bộ..." else "Lấy key từ PC", { PcBridge.requestKeysFromPc() }, Modifier.fillMaxWidth(), enabled = PcBridge.connected && !PcBridge.keySyncBusy, warm = true, size = 10.5f, v = 7.dp)

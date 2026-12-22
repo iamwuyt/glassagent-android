@@ -9,6 +9,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
+import com.glassagent.android.bridge.FileItem
+import com.glassagent.android.bridge.FileState
+import com.glassagent.android.bridge.PcFiles
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
 import com.glassagent.android.data.Msg
@@ -68,6 +71,16 @@ object PreviewData {
             Session("preview-code", Mode.CODE.key, "Trang giới thiệu", false, now - 7_200_000, listOf(Msg("user", "Làm trang giới thiệu 1 trang")), codeHtml = "<h1>Xin chào</h1>"),
         )
         AppState.sessions = demo
+        PcFiles.items.clear()
+        if (settingsTab == 2) {
+            PcFiles.items.addAll(
+                listOf(
+                    FileItem("preview-1", true, "Kỳ nghỉ Đà Lạt.mp4", "video/mp4", 84_000_000, 51_000_000, FileState.RUNNING),
+                    FileItem("preview-2", false, "Bữa tiệc.jpg", "image/jpeg", 4_200_000, 4_200_000, FileState.DONE),
+                    FileItem("preview-3", true, "IMG_2041.heic", "image/heic", 2_900_000, 0, FileState.ERROR, "Mất kết nối với PC"),
+                ),
+            )
+        }
         AppState.currentSessionId = demo.firstOrNull { it.mode == mode.key }?.id ?: demo.first().id
     }
 }
