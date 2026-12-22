@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: iamwuyt/GlassAgent-Workspace
-          ref: ${{ inputs.pc_ref || 'claude/project-thread-vw0mox' }}
+          ref: ${{ inputs.pc_ref || 'main' }}
           path: pc
           persist-credentials: false
       - uses: actions/setup-python@v5
