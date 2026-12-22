@@ -67,6 +67,11 @@ android {
         unitTests.isReturnDefaultValues = true
         // Robolectric cần tài nguyên Android để chụp ảnh màn hình xem trước (ScreenshotTest).
         unitTests.isIncludeAndroidResources = true
+        // Maven Central hay chặn máy CI (HTTP 429), nên tải Android giả lập từ bản sao chính thức của Google.
+        unitTests.all {
+            it.systemProperty("robolectric.dependency.repo.id", "maven-central-google")
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+        }
     }
 }
 
