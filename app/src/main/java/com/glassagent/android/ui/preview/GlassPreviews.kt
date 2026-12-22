@@ -15,6 +15,8 @@ import com.glassagent.android.bridge.PcFiles
 import com.glassagent.android.ai.KeyRef
 import com.glassagent.android.ai.KeySlots
 import com.glassagent.android.ai.SubAgentSlot
+import com.glassagent.android.assist.AssistPanel
+import com.glassagent.android.assist.Assistant
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
 import com.glassagent.android.data.Msg
@@ -184,3 +186,40 @@ fun PreviewSettingsPerm() = GlassPreviewScreen(Mode.CHAT, settingsTab = 5)
 @Preview(name = "13 Cài đặt · Chế độ Key API", widthDp = 393, heightDp = 1500)
 @Composable
 fun PreviewSettingsKeyMode() = GlassPreviewScreen(Mode.CHAT, settingsTab = 0, keyMode = true)
+
+@Preview(name = "14 Cài đặt · Trợ lý", device = PHONE)
+@Composable
+fun PreviewSettingsAssist() = GlassPreviewScreen(Mode.CHAT, settingsTab = 7)
+
+/** Khung trợ lý giọng nói khi đang nghe và khi trả lời. */
+@Composable
+private fun AssistPreview(phase: Assistant.Phase, heard: String, reply: String, fix: Assistant.Fix? = null) {
+    val ctx = LocalContext.current
+    remember(phase) {
+        PreviewData.ensureInit(ctx)
+        PreviewData.apply(Mode.CHAT)
+        Assistant.phase = phase
+        Assistant.heard = heard
+        Assistant.reply = reply
+        Assistant.fix = fix
+        Assistant.level = 0.6f
+        true
+    }
+    GlassTheme {
+        Box(Modifier.fillMaxSize()) {
+            StaticBackground(AppState.effectiveTheme())
+            AssistPanel({}, {}, {}, {})
+        }
+    }
+}
+
+@Preview(name = "15 Trợ lý · Đang nghe", device = PHONE)
+@Composable
+fun PreviewAssistListening() = AssistPreview(Assistant.Phase.LISTENING, "Mở YouTube tìm nhạc Trịnh", "")
+
+@Preview(name = "16 Trợ lý · Thiếu quyền", device = PHONE)
+@Composable
+fun PreviewAssistProblem() = AssistPreview(
+    Assistant.Phase.PROBLEM, "Nhắn mẹ là con về muộn",
+    "Cần bật Dịch vụ Trợ năng để trợ lý tự bấm trên màn hình.", Assistant.Fix.ACCESSIBILITY,
+)

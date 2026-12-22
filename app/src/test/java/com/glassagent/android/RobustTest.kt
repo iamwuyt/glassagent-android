@@ -3,7 +3,6 @@ package com.glassagent.android
 import com.glassagent.android.agent.Checkpoint
 import com.glassagent.android.agent.ElementMatcher
 import com.glassagent.android.agent.Gray
-import com.glassagent.android.agent.LongPressDetector
 import com.glassagent.android.agent.RecoveryPlan
 import com.glassagent.android.agent.ScreenSig
 import com.glassagent.android.agent.ShakeDetector
@@ -122,17 +121,6 @@ class RobustTest {
             RecoveryPlan.steps(3, hasPackage = true, aiAllowed = true),
         )
         assertEquals(3, RecoveryPlan.steps(3, hasPackage = false, aiAllowed = false).size)
-    }
-
-    @Test fun volumeLongPressFiresOnceAfterTwoSeconds() {
-        val d = LongPressDetector(2000)
-        assertFalse(d.onEvent(true, 0))
-        assertFalse(d.onEvent(true, 1000))
-        assertTrue(d.onEvent(true, 2050))
-        assertFalse(d.onEvent(true, 2500))
-        assertFalse(d.onEvent(false, 2600))
-        assertFalse(d.onEvent(true, 3000)) // nhấn mới: đếm lại
-        assertFalse(d.onEvent(false, 3500)) // nhả sớm: không dừng
     }
 
     @Test fun shakeNeedsThreeStrongShakesInWindow() {

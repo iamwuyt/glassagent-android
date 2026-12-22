@@ -38,7 +38,7 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.ui.theme.backdropBlur
 import com.glassagent.android.ui.theme.LocalGlass
 
-private val TABS = listOf("Model AI", "Kĩ Năng", "Kết nối PC", "Giao diện", "Nhật ký", "Quyền", "Cập nhật")
+private val TABS = listOf("Model AI", "Kĩ Năng", "Kết nối PC", "Giao diện", "Nhật ký", "Quyền", "Cập nhật", "Trợ lý")
 
 @Composable
 fun SettingsSheet() {
@@ -109,6 +109,7 @@ private fun SheetBody() {
                 3 -> LookTab()
                 4 -> LogTab()
                 6 -> UpdateTab()
+                7 -> AssistTab()
                 else -> PermTab()
             }
         }

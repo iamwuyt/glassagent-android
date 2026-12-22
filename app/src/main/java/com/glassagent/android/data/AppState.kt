@@ -117,6 +117,10 @@ object AppState {
     lateinit var tapMin: FloatPref
     lateinit var tapMax: FloatPref
 
+    // ----- Trợ lý giọng nói -----
+    lateinit var assistVolume: BoolPref
+    lateinit var assistSpeak: BoolPref
+
     // ----- An toàn -----
     lateinit var riskGreen: BoolPref
     lateinit var riskOrange: BoolPref
@@ -230,6 +234,9 @@ object AppState {
         tapFixed = FloatPref(sp, "tapFixed", 1.2f)
         tapMin = FloatPref(sp, "tapMin", 0.8f)
         tapMax = FloatPref(sp, "tapMax", 2.4f)
+
+        assistVolume = BoolPref(sp, "assistVolume", true)
+        assistSpeak = BoolPref(sp, "assistSpeak", true)
 
         riskGreen = BoolPref(sp, "riskGreen", true)
         riskOrange = BoolPref(sp, "riskOrange", true)
