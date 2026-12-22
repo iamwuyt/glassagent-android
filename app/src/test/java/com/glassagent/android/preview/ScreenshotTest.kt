@@ -35,6 +35,11 @@ import com.glassagent.android.ui.preview.PreviewSettingsPc
 import com.glassagent.android.ui.preview.PreviewSettingsPerm
 import com.glassagent.android.ui.preview.PreviewSettingsSkills
 import com.glassagent.android.ui.preview.PreviewTour
+import com.glassagent.android.data.GlassMode
+import com.glassagent.android.ui.preview.PreviewMiniBar
+import com.glassagent.android.ui.preview.PreviewSettingsUpdate
+import com.glassagent.android.ui.preview.PreviewSplash
+import com.glassagent.android.ui.preview.PreviewWidgets
 import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
@@ -89,6 +94,7 @@ class ScreenshotTest(private val name: String) {
             "22-mo-dau-minimal", "23-mo-dau-dynamic", "24-mo-dau-cute", "25-mo-dau-cinematic", "26-mo-dau-interactive",
             "27-huong-dan-1", "28-huong-dan-3", "29-huong-dan-5", "30-huong-dan-8-toi",
             "31-het-luot-ai", "32-mat-quyen-tro-nang", "33-nhieu-phien", "34-nhat-ky-agent", "35-mat-mang-toi", "36-sai-key-kinh-long", "37-ghep-bang-pin",
+            "38-mini-bar", "39-mini-bar-toi", "40-mini-bar-kinh-long", "41-widget", "42-widget-kinh-long", "43-widget-toi", "44-man-chao-1", "45-man-chao-2", "46-man-chao-toi", "47-cai-dat-cap-nhat",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -129,6 +135,16 @@ private fun Screen(name: String) {
         "35-mat-mang-toi" -> PreviewProblem(AiProblem.Kind.NETWORK, "dark" to "black")
         "36-sai-key-kinh-long" -> PreviewProblem(AiProblem.Kind.AUTH, "liquid" to "sunset")
         "37-ghep-bang-pin" -> PreviewPin()
+        "38-mini-bar" -> PreviewMiniBar(GlassMode.LIGHT, true)
+        "39-mini-bar-toi" -> PreviewMiniBar(GlassMode.DARK, false)
+        "40-mini-bar-kinh-long" -> PreviewMiniBar(GlassMode.LIQUID, false)
+        "41-widget" -> PreviewWidgets("light")
+        "42-widget-kinh-long" -> PreviewWidgets("liquid")
+        "43-widget-toi" -> PreviewWidgets("dark")
+        "44-man-chao-1" -> PreviewSplash(260f, true)
+        "45-man-chao-2" -> PreviewSplash(640f, true)
+        "46-man-chao-toi" -> PreviewSplash(640f, false)
+        "47-cai-dat-cap-nhat" -> PreviewSettingsUpdate()
         else -> PreviewSettingsPerm()
     }
 }

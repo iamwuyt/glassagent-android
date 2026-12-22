@@ -1,6 +1,22 @@
 package com.glassagent.android.ui.preview
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import android.widget.FrameLayout
+import com.glassagent.android.data.GlassMode
+import com.glassagent.android.data.ScheduleItem
+import com.glassagent.android.overlay.MiniBarView
+import com.glassagent.android.ui.lumi.SplashFrame
+import com.glassagent.android.widget.LumiWidgets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -370,3 +386,79 @@ fun PreviewRunLog() {
         }
     }
 }
+
+private object NoActions : MiniBarView.Actions {
+    override fun read() = Unit
+    override fun togglePause() = Unit
+    override fun nextGlass() = Unit
+    override fun stop() = Unit
+    override fun allow() = Unit
+    override fun always() = Unit
+    override fun deny() = Unit
+}
+
+/** Mini-Bar đang chạy, đang xin duyệt và ba kiểu bong bóng. */
+@Composable
+fun PreviewMiniBar(mode: GlassMode, light: Boolean) {
+    val run = RunUi(visible = true, running = true, title = "Bước 4/12: Chạm Gia đình", desc = "Tìm theo tên nút, nhịp 0,8 đến 2,4 giây", remainingSec = 167)
+    @Composable
+    fun bar(s: RunUi, small: Boolean = false) = AndroidView({ c ->
+        MiniBarView(c, NoActions).apply { theme(mode, light); bubble = small; bind(s, canRead = true) }
+    }, if (small) Modifier else Modifier.width(MiniBarView.WIDTH_DP.dp))
+    Column(
+        Modifier.fillMaxSize().background(if (light) Color(0xFFDCE7F2) else Color(0xFF27407A)).padding(top = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(22.dp),
+    ) {
+        bar(run)
+        bar(run.copy(paused = true, totalRounds = 5, rounds = 1))
+        bar(run.copy(approvalText = "Gửi tin nhắn \"Con về muộn, cả nhà ăn trước nhé\" vào nhóm Gia đình"))
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            bar(run, small = true)
+            bar(run.copy(totalRounds = 5), small = true)
+            bar(RunUi(visible = true, recording = true, dotCount = 3, swipeCount = 1), small = true)
+            bar(run.copy(infinite = true), small = true)
+        }
+    }
+}
+
+/** Sáu widget màn hình chính, đúng tỉ lệ ô. */
+@Composable
+fun PreviewWidgets(glass: String) {
+    val ctx = LocalContext.current
+    remember {
+        PreviewData.apply(Mode.CHAT, 2)
+        AppState.settingsOpen = false
+        AppState.glassMode.set(glass)
+        AppState.schedules.clear()
+        AppState.schedules.add(ScheduleItem("w1", "x", "Lướt TikTok 5 phút", 18, 0, "daily", true))
+        AppState.pcClipboard = "Báo cáo tuần: doanh thu tăng 12%, cần chốt lịch họp thứ Năm"
+        true
+    }
+    @Composable
+    fun tile(k: LumiWidgets.Kind, w: Int, h: Int) = AndroidView({ c ->
+        FrameLayout(c).apply { addView(LumiWidgets.build(ctx, k).apply(ctx, this)) }
+    }, Modifier.size(w.dp, h.dp))
+    Column(
+        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF93C5FD), Color(0xFF6D5BD0), Color(0xFFF59E6B)))).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                tile(LumiWidgets.Kind.LUMI, 176, 176)
+                tile(LumiWidgets.Kind.TALK, 176, 176)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                tile(LumiWidgets.Kind.TALL, 176, 260)
+                tile(LumiWidgets.Kind.NEXT, 176, 80)
+            }
+        }
+        tile(LumiWidgets.Kind.SCHEDULE, 176, 176)
+        tile(LumiWidgets.Kind.PC, 364, 176)
+    }
+}
+
+@Composable
+fun PreviewSplash(ms: Float, light: Boolean) = SplashFrame(ms, "Quýt", light)
+
+@Composable
+fun PreviewSettingsUpdate() = GlassPreviewScreen(Mode.CHAT, settingsTab = 6)

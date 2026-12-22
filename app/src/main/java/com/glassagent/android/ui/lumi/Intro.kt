@@ -66,6 +66,8 @@ object Welcome {
         private set
     var touring by mutableStateOf(false)
         private set
+    var splash by mutableStateOf(false)
+        private set
     /** Mỗi lần app được mở mới hoàn toàn chỉ xét một lần. */
     private var asked = false
 
@@ -82,6 +84,7 @@ object Welcome {
         if (AppState.introOnOpen.value && !still(ctx)) {
             intro = LumiScript.pick(intros(ctx), AppState.lastIntro.value).also { AppState.lastIntro.set(it.id) }
         } else {
+            splash = true
             Sounds.sfx("boot")
             touring = !AppState.tourDone.value
         }
@@ -90,6 +93,10 @@ object Welcome {
     fun closeIntro() {
         intro = null
         touring = !AppState.tourDone.value
+    }
+
+    fun closeSplash() {
+        splash = false
     }
 
     fun closeTour() {
@@ -106,6 +113,7 @@ object Welcome {
     /** Có việc chạy (ví dụ PC ra lệnh) thì nhường chỗ ngay để thấy tiến độ. */
     fun stepAside() {
         intro = null
+        splash = false
         touring = false
     }
 }

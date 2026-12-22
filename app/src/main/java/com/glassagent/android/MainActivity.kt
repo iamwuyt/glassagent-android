@@ -2,6 +2,8 @@ package com.glassagent.android
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -48,6 +50,7 @@ import com.glassagent.android.ui.components.Perms
 import com.glassagent.android.ui.components.SettingsSheet
 import com.glassagent.android.ui.components.TopBar
 import com.glassagent.android.ui.lumi.IntroScreen
+import com.glassagent.android.ui.lumi.Splash
 import com.glassagent.android.ui.lumi.Tour
 import com.glassagent.android.ui.lumi.Welcome
 import com.glassagent.android.ui.screens.AgentWorkspace
@@ -118,6 +121,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            // Màn chờ của hệ thống hiện trước khi app chạy, nên màu được nhớ sẵn cho lần mở sau.
+            snapshotFlow { AppState.isLightGlass() }.collect { light ->
+                window.setBackgroundDrawable(ColorDrawable(if (light) Color.WHITE else 0xFF07090E.toInt()))
+                if (Build.VERSION.SDK_INT >= 31) splashScreen.setSplashScreenTheme(if (light) R.style.Theme_GlassAgent_Splash_Light else R.style.Theme_GlassAgent_Splash_Dark)
+            }
+        }
         streamer = RemoteMicCamStreamer(this)
 
         Pickers.pickImage = { cb -> imageCb = cb; imageLauncher.launch("image/*") }
@@ -211,6 +221,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         AppState.permTick++
         com.glassagent.android.overlay.AppForeground.inApp.value = true
+        if (AppState.micAsked) {
+            AppState.micAsked = false
+            if (AppState.micToPc) AppState.micToPc = false
+            else Perms.ask?.invoke(android.Manifest.permission.RECORD_AUDIO) { AppState.micCam.set(true); AppState.micToPc = true }
+        }
     }
 
     override fun onPause() {
@@ -283,6 +298,7 @@ class MainActivity : ComponentActivity() {
             val steps = remember { Welcome.steps(this@MainActivity) }
             if (Welcome.touring) Tour(steps, AppState.isLightGlass(), onDone = Welcome::closeTour)
             Welcome.intro?.let { IntroScreen(it, Welcome::closeIntro) }
+            if (Welcome.splash) Splash(AppState.userName.value.trim(), AppState.isLightGlass(), Welcome::closeSplash)
         }
     }
 }

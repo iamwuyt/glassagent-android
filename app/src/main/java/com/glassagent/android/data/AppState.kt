@@ -198,6 +198,8 @@ object AppState {
     var keysTick by mutableIntStateOf(0)
     var pcClipboard: String by mutableStateOf("")
     var micToPc: Boolean by mutableStateOf(false)
+    /** Widget nhờ bật hoặc tắt micro cho PC; app mở lên mới xin quyền được. */
+    var micAsked: Boolean by mutableStateOf(false)
     var camToPc: Boolean by mutableStateOf(false)
 
     // ----- Điều hướng giao diện -----

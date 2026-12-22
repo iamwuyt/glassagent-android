@@ -38,7 +38,10 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.ui.theme.backdropBlur
 import com.glassagent.android.ui.theme.LocalGlass
 
-private val TABS = listOf("Model AI", "Kĩ Năng", "Kết nối PC", "Giao diện", "Nhật ký", "Quyền", "Cập nhật", "Trợ lý")
+private val TABS = listOf("Model AI", "Kĩ Năng", "Kết nối PC LAN", "Giao diện", "Nhật ký", "Quyền hệ thống")
+
+/** Các trang trong mục Quyền hệ thống: số trang (AppState.settingsTab) và tên. */
+private val SYSTEM_PAGES = listOf(5 to "Quyền", 7 to "Trợ lý", 6 to "Cập nhật")
 
 @Composable
 fun SettingsSheet() {
@@ -85,17 +88,19 @@ private fun SheetBody() {
             Modifier.fillMaxWidth().background(p.cardFill, cs).border(1.dp, p.cardBorder, cs).padding(4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            for (r in 0 until (TABS.size + 2) / 3) {
+            val group = AppState.settingsTab.coerceAtMost(5)
+            for (r in 0 until TABS.size / 3) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     for (c in 0 until 3) {
                         val i = r * 3 + c
-                        if (i < TABS.size) {
-                            TabBtn(TABS[i], AppState.settingsTab == i, Modifier.weight(1f)) { AppState.settingsTab = i }
-                        } else {
-                            Box(Modifier.weight(1f))
-                        }
+                        TabBtn(TABS[i], group == i, Modifier.weight(1f)) { AppState.settingsTab = i }
                     }
                 }
+            }
+        }
+        if (AppState.settingsTab >= 5) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((page, name) in SYSTEM_PAGES) TabBtn(name, AppState.settingsTab == page, Modifier.weight(1f)) { AppState.settingsTab = page }
             }
         }
         Column(

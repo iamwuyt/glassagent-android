@@ -33,10 +33,10 @@ class LumiRenderer {
     private val face = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val screen = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
 
-    fun draw(canvas: Canvas, size: Float, t: Float, mood: LumiMood, light: Boolean, speed: Float, blink: Float = 0f, symbols: Boolean = true) {
+    fun draw(canvas: Canvas, size: Float, t: Float, mood: LumiMood, light: Boolean, speed: Float, blink: Float = 0f, symbols: Boolean = true, eyes: Boolean = true) {
         val glow = if (mood == LumiMood.AGENT_TIMER) 1.15f else 1f
         drawRing(canvas, size, t, mood.tone, light, speed, glow, STILL)
-        drawFace(canvas, size, t, mood, light, blink, glow, symbols)
+        if (eyes) drawFace(canvas, size, t, mood, light, blink, glow, symbols)
     }
 
     /** Vẽ trong đoạn mở đầu, luôn trên nền trắng. [gazeX], [gazeY] từ -1 đến 1. */
