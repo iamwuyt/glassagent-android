@@ -12,6 +12,7 @@ import com.glassagent.android.ui.preview.PreviewCode
 import com.glassagent.android.ui.preview.PreviewDrawer
 import com.glassagent.android.ui.preview.PreviewImage
 import com.glassagent.android.ui.preview.PreviewModeMenu
+import com.glassagent.android.ui.preview.PreviewSettingsKeyMode
 import com.glassagent.android.ui.preview.PreviewSettingsLog
 import com.glassagent.android.ui.preview.PreviewSettingsLook
 import com.glassagent.android.ui.preview.PreviewSettingsModel
@@ -19,8 +20,10 @@ import com.glassagent.android.ui.preview.PreviewSettingsPc
 import com.glassagent.android.ui.preview.PreviewSettingsPerm
 import com.glassagent.android.ui.preview.PreviewSettingsSkills
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowEnvironment
@@ -35,7 +38,15 @@ import org.robolectric.shadows.ShadowEnvironment
 @Config(sdk = [34], qualifiers = "w393dp-h873dp-hdpi")
 class ScreenshotTest(private val name: String) {
 
-    @get:Rule
+    /** Tab Chế độ Key API dài hơn 1 màn hình: dùng màn hình cao để ảnh chụp thấy đủ 5 ô Sub-Agent. */
+    @get:Rule(order = 0)
+    val tallScreen = object : ExternalResource() {
+        override fun before() {
+            if (name.startsWith("13")) RuntimeEnvironment.setQualifiers("+h2200dp")
+        }
+    }
+
+    @get:Rule(order = 1)
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
@@ -56,7 +67,7 @@ class ScreenshotTest(private val name: String) {
         fun screens(): List<Array<Any>> = listOf(
             "01-chat", "02-tao-anh", "03-agent", "04-code-web", "05-menu-che-do", "06-lich-su",
             "07-cai-dat-model", "08-cai-dat-ki-nang", "09-cai-dat-ket-noi-pc", "10-cai-dat-giao-dien",
-            "11-cai-dat-nhat-ky", "12-cai-dat-quyen",
+            "11-cai-dat-nhat-ky", "12-cai-dat-quyen", "13-che-do-key-api",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -75,6 +86,7 @@ private fun Screen(name: String) {
         "09-cai-dat-ket-noi-pc" -> PreviewSettingsPc()
         "10-cai-dat-giao-dien" -> PreviewSettingsLook()
         "11-cai-dat-nhat-ky" -> PreviewSettingsLog()
+        "13-che-do-key-api" -> PreviewSettingsKeyMode()
         else -> PreviewSettingsPerm()
     }
 }

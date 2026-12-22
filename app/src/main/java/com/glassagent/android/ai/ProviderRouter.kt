@@ -1,6 +1,8 @@
 package com.glassagent.android.ai
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 data class ModelInfo(val id: String, val free: Boolean)
@@ -166,6 +168,41 @@ object LlmGateway {
     @Volatile
     var lastUsed: Attempt? = null
 
+    /** Bộ đếm số lần gọi mỗi phút của từng key, dùng chung cho mọi tính năng. */
+    val limiter = RateLimiter { clock() }
+
+    /**
+     * Chọn key đầu tiên (trong nhóm khỏe nhất) còn lượt gọi và giữ 1 lượt; trả về vị trí của key.
+     * Mọi key trong nhóm đều đủ số lần thì chờ từng nhịp ngắn, để bấm Dừng hoặc đổi giới hạn có tác dụng ngay.
+     */
+    private fun acquire(keys: List<KeyRef>, src: KeySource, checkActive: () -> Unit, onWait: (RateWait?) -> Unit): Int {
+        var waiting = false
+        try {
+            while (true) {
+                checkActive()
+                val now = clock()
+                val ranks = keys.map { src.health(it.id).rank(now) }
+                val best = keys.indices.filter { ranks[it] == ranks.min() }
+                best.firstOrNull { limiter.tryTake(keys[it].id, KeySlots.rpmFor(src, keys[it])) }?.let { return it }
+                val waits = best.associateWith { limiter.waitMs(keys[it].id, KeySlots.rpmFor(src, keys[it])) }
+                val (soonest, ms) = waits.minBy { it.value }
+                if (!waiting) {
+                    waiting = true
+                    onWait(RateWait(keys[soonest], KeySlots.rpmFor(src, keys[soonest]), ms))
+                }
+                sleeper(ms.coerceIn(50L, 500L))
+            }
+        } finally {
+            if (waiting) onWait(null)
+        }
+    }
+
+    /** Giữ 1 lượt gọi cho [key] (chờ nếu đã đủ số lần trong phút); dùng cho tạo ảnh. */
+    suspend fun takeTurn(key: KeyRef, src: KeySource) {
+        val ctx = currentCoroutineContext()
+        withContext(Dispatchers.IO) { acquire(listOf(key), src, { ctx.ensureActive() }, { ctx[RateWaitHook]?.onWait?.invoke(it) }) }
+    }
+
     private fun callOnce(r: Resolved, turns: List<ChatTurn>, system: String?, web: Boolean, think: Boolean): Reply =
         when (r.provider) {
             "gemini" -> GeminiClient.chat(r.key, r.model, turns, system, web)
@@ -184,6 +221,7 @@ object LlmGateway {
         } catch (e: ApiException) {
             if (!e.isModelMissing()) throw e
             val alt = LiveModels.replacement(r.provider, r.key, r.model) ?: throw e
+            Http.beforeResend.get()?.invoke()
             callOnce(r.copy(model = alt), turns, system, web, think).copy(model = alt)
         }
     }
@@ -200,7 +238,11 @@ object LlmGateway {
     ): Reply = withContext(Dispatchers.IO) {
         val src = source ?: keyFor?.let { MemoryKeySource.fromKeyFor(it) } ?: KeySources.default
             ?: throw NoKeyException()
-        completeBlocking(preferredModel, turns, system, web, think, src, vision)
+        val ctx = currentCoroutineContext()
+        completeBlocking(
+            preferredModel, turns, system, web, think, src, vision,
+            checkActive = { ctx.ensureActive() }, onWait = { ctx[RateWaitHook]?.onWait?.invoke(it) },
+        )
     }
 
     /** Hãng đọc được ảnh (Gemini, Claude). */
@@ -216,7 +258,8 @@ object LlmGateway {
     /**
      * Thử lần lượt theo [KeyRouter.plan]. Key lỗi được ghi trạng thái (sai key, chờ hạn mức) để lần sau
      * xếp xuống cuối. Nếu mọi key chỉ đang hết hạn mức ngắn (≤ 20 giây) thì chờ rồi thử lại 1 vòng,
-     * để vòng lặp dài không chết giữa chừng.
+     * để vòng lặp dài không chết giữa chừng. Key đã đủ số lần gọi mỗi phút thì nhường key còn lượt;
+     * không còn key nào thì chờ.
      */
     fun completeBlocking(
         preferredModel: String,
@@ -226,6 +269,8 @@ object LlmGateway {
         think: Boolean,
         src: KeySource,
         vision: Boolean = false,
+        checkActive: () -> Unit = {},
+        onWait: (RateWait?) -> Unit = {},
     ): Reply {
         var errors = LinkedHashMap<String, String>()
         for (round in 0..1) {
@@ -234,9 +279,12 @@ object LlmGateway {
             if (plan.isEmpty()) throw NoKeyException()
             errors = LinkedHashMap()
             var onlyTransient = true
-            for (a in plan) {
+            val pending = plan.toMutableList()
+            while (pending.isNotEmpty()) {
+                val a = pending.removeAt(acquire(pending.map { it.key }, src, checkActive, onWait))
                 val t0 = clock()
                 try {
+                    Http.beforeResend.set { acquire(listOf(a.key), src, checkActive, onWait) }
                     val reply = callProvider(Resolved(a.provider, a.model, a.key.key), turns, system, web, think)
                     val used = reply.model.ifBlank { a.model }
                     src.setHealth(a.key.id, KeyHealthPolicy.onSuccess(src.health(a.key.id), used, clock() - t0, clock()))
@@ -250,6 +298,8 @@ object LlmGateway {
                     val tag = ProviderRouter.providerLabel(a.provider) + " " + a.key.masked +
                         (if (a.role != KeyRouter.ROLE_KEY) " (" + a.role + ")" else "")
                     errors[tag] = Http.friendly(e)
+                } finally {
+                    Http.beforeResend.remove()
                 }
             }
             if (round == 1 || !onlyTransient) break

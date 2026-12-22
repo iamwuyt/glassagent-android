@@ -54,7 +54,8 @@ object ImageFallbackClient {
         ratio: String,
         style: String,
         refBase64: String?,
-        geminiKey: String?,
+        geminiKey: KeyRef?,
+        beforeGemini: suspend (KeyRef) -> Unit = {},
     ): ImageResult = withContext(Dispatchers.IO) {
         val full = stylePrefix(style) + prompt
         val (w, h) = ProviderRouter.imageSize(ratio)
@@ -64,10 +65,15 @@ object ImageFallbackClient {
                 val bytes: ByteArray? = when (m) {
                     "pollinations-flux" -> pollinations(full, w, h)
                     "ai-horde-sdxl" -> horde(full, w, h)
-                    else -> if (geminiKey == null) null else GeminiClient.generateImage(geminiKey, m, full, refBase64, ratio)
+                    else -> if (geminiKey == null) null else {
+                        beforeGemini(geminiKey)
+                        GeminiClient.generateImage(geminiKey.key, m, full, refBase64, ratio)
+                    }
                 }
                 if (bytes != null && bytes.size > 500) return@withContext ImageResult(bytes, m, notes)
                 notes.add("$m không trả ảnh")
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 notes.add("$m lỗi: ${e.message?.take(80)}")
             }

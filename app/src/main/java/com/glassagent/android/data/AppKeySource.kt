@@ -4,10 +4,12 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.glassagent.android.ai.KeyHealth
 import com.glassagent.android.ai.KeySource
+import com.glassagent.android.ai.KeySlots
 import com.glassagent.android.ai.KeySources
 import com.glassagent.android.ai.LiveModels
 import com.glassagent.android.ai.ModelCatalog
 import com.glassagent.android.ai.ProviderRouter
+import com.glassagent.android.ai.SubAgentSlot
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -47,6 +49,9 @@ class AppKeySource(private val sp: SharedPreferences) : KeySource {
     override val roleMode: Boolean get() = AppState.keyRolesEnabled.value
     override val coordinatorRef: String? get() = AppState.coordinatorKey.value.ifBlank { null }
     override val autoRotate: Boolean get() = AppState.autoRotate.value
+    override val coordinatorRpm: Int get() = AppState.coordinatorRpm.value
+    override val reserveRpm: Int get() = AppState.reserveRpm.value
+    override val subAgents: List<SubAgentSlot> get() = KeySlots.decode(AppState.subAgents.value)
 
     override fun testedModel(provider: String): String? = sp.getString("tested_$provider", null)
 

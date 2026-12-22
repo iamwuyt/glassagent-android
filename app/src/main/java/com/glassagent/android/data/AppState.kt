@@ -85,6 +85,9 @@ object AppState {
     lateinit var keyRolesEnabled: BoolPref
     lateinit var coordinatorKey: StrPref
     lateinit var autoRotate: BoolPref
+    lateinit var coordinatorRpm: IntPref // số lần gọi mỗi phút, 0 = không giới hạn
+    lateinit var reserveRpm: IntPref
+    lateinit var subAgents: StrPref // JSON 5 ô, xem KeySlots
     var keyHealthTick by mutableIntStateOf(0)
     var modelSub by mutableIntStateOf(0)
 
@@ -199,6 +202,9 @@ object AppState {
         keyRolesEnabled = BoolPref(sp, "keyRolesEnabled", false)
         coordinatorKey = StrPref(sp, "coordinatorKey", "")
         autoRotate = BoolPref(sp, "autoRotate", true)
+        coordinatorRpm = IntPref(sp, "coordinatorRpm", 0)
+        reserveRpm = IntPref(sp, "reserveRpm", 0)
+        subAgents = StrPref(sp, "subAgents", "[]")
         AppKeySource.install(app)
 
         waitSmart = BoolPref(sp, "waitSmart", true)

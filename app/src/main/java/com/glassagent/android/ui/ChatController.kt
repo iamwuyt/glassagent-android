@@ -5,9 +5,11 @@ import androidx.compose.runtime.mutableStateListOf
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.ai.ChatTurn
 import com.glassagent.android.ai.ImageFallbackClient
+import com.glassagent.android.ai.KeyRouter
 import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.NoKeyException
 import com.glassagent.android.ai.ProviderRouter
+import com.glassagent.android.data.AppKeySource
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Msg
 import kotlinx.coroutines.CoroutineScope
@@ -113,9 +115,12 @@ object ChatController {
         AppState.busy = true
         job = scope.launch {
             try {
-                val gk = AppState.keys.activeKey("gemini")
+                val src = AppKeySource.instance
+                val gk = src?.let { KeyRouter.imageKey(it, LlmGateway.limiter) }
                 val chain = ProviderRouter.imageChain(AppState.roleImage.value, gk != null)
-                val res = ImageFallbackClient.generate(chain, text, AppState.imgRatio.value, AppState.imgStyle.value, ref, gk)
+                val res = ImageFallbackClient.generate(chain, text, AppState.imgRatio.value, AppState.imgStyle.value, ref, gk) { k ->
+                    if (src != null) LlmGateway.takeTurn(k, src)
+                }
                 val dir = File(ctx.filesDir, "images").apply { mkdirs() }
                 val f = File(dir, "img_" + System.currentTimeMillis() + ".png")
                 kotlinx.coroutines.withContext(Dispatchers.IO) { f.writeBytes(res.bytes) }
