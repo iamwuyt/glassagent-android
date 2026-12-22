@@ -12,17 +12,17 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
 import com.glassagent.android.ui.theme.modeDot
 
-/** Menu 4 chế độ (rộng 208) thả xuống ngay dưới pill; nền trong suốt, chạm ra ngoài để đóng. */
+/** Menu 4 chế độ (rộng 208) thả xuống dưới tên chế độ; nền trong suốt, chạm ra ngoài để đóng. */
 @Composable
 fun ModeMenu() {
     if (AppState.modeMenuOpen) {
         Box(Modifier.fillMaxSize().tap { AppState.modeMenuOpen = false })
     }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopStart) {
         PopMenu(
             visible = AppState.modeMenuOpen,
-            origin = TransformOrigin(0.5f, 0f),
-            modifier = Modifier.padding(top = 48.dp),
+            origin = TransformOrigin(0.15f, 0f),
+            modifier = Modifier.padding(top = 50.dp, start = 12.dp),
             width = 208.dp, durationMs = 230,
         ) {
             Mode.values().forEach { m ->

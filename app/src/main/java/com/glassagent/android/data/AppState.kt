@@ -157,6 +157,8 @@ object AppState {
     var currentSessionId: String by mutableStateOf(newId())
     var sessions: List<Session> by mutableStateOf(emptyList())
     var busy: Boolean by mutableStateOf(false)
+    /** Lượt trả lời vừa rồi bị lỗi hoặc bị dừng, để Lumi không cười khi việc chưa xong. */
+    var lastRunFailed: Boolean by mutableStateOf(false)
     val logs = mutableStateListOf<LogEntry>()
     val skills = mutableStateListOf<Skill>()
     val memories = mutableStateListOf<MemoryItem>()
@@ -185,9 +187,10 @@ object AppState {
         keys = EncryptedKeyStore(app)
 
         userName = StrPref(sp, "userName", "Quýt")
-        glassMode = StrPref(sp, "glassMode", "liquid")
-        theme = StrPref(sp, "theme", "classic")
-        autoTheme = BoolPref(sp, "autoTheme", true)
+        glassMode = StrPref(sp, "glassMode", "light")
+        theme = StrPref(sp, "theme", "white")
+        autoTheme = BoolPref(sp, "autoTheme", false)
+        switchToLumiOnce()
         ripple = BoolPref(sp, "ripple", true)
         greetSlot = StrPref(sp, "greetSlot", "auto")
         greetSeed = IntPref(sp, "greetSeed", (System.currentTimeMillis() % 1000).toInt())
@@ -237,7 +240,7 @@ object AppState {
         tapMax = FloatPref(sp, "tapMax", 2.4f)
 
         assistVolume = BoolPref(sp, "assistVolume", true)
-        assistSpeak = BoolPref(sp, "assistSpeak", true)
+        assistSpeak = BoolPref(sp, "assistSpeak", false)
 
         riskGreen = BoolPref(sp, "riskGreen", true)
         riskOrange = BoolPref(sp, "riskOrange", true)
@@ -273,6 +276,15 @@ object AppState {
         log("Hệ thống", "GlassAgent Android khởi động")
     }
 
+    /** Lần đầu mở bản có Lumi thì đổi sang màu Sáng, nền trắng; sau đó giữ nguyên lựa chọn của người dùng. */
+    private fun switchToLumiOnce() {
+        if (sp.getBoolean("lumiLook", false)) return
+        glassMode.set("light")
+        theme.set("white")
+        autoTheme.set(false)
+        sp.edit().putBoolean("lumiLook", true).apply()
+    }
+
     // ---------------- Tiện ích ----------------
     fun newId(): String = "s" + System.currentTimeMillis() + (Math.random() * 1000).toInt()
 
@@ -301,7 +313,7 @@ object AppState {
     fun glass(): GlassMode = GlassMode.fromKey(glassMode.value)
 
     fun isLightGlass(): Boolean =
-        glass() == GlassMode.LIGHT || (glass() == GlassMode.LIQUID && effectiveTheme().key == "terranova")
+        glass() == GlassMode.LIGHT || (glass() == GlassMode.LIQUID && effectiveTheme().light)
 
     fun hasKey(provider: String): Boolean = keys.activeKey(provider) != null
 

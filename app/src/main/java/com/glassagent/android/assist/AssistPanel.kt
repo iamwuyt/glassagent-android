@@ -1,13 +1,7 @@
 package com.glassagent.android.assist
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -20,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -32,10 +25,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -45,9 +36,11 @@ import com.glassagent.android.ui.components.GBtn
 import com.glassagent.android.ui.components.GText
 import com.glassagent.android.ui.components.GlassField
 import com.glassagent.android.ui.components.tap
+import com.glassagent.android.ui.lumi.Lumi
+import com.glassagent.android.ui.lumi.LumiMood
 import com.glassagent.android.ui.theme.LocalGlass
 
-/** Khung trợ lý ở cuối màn hình: vòng tròn nghe, câu đang nói, câu trả lời và ô gõ chữ dự phòng. */
+/** Khung trợ lý ở cuối màn hình: Lumi nghe, câu đang nói, câu trả lời và ô gõ chữ dự phòng. */
 @Composable
 fun AssistPanel(onOrb: () -> Unit, onSubmit: (String) -> Unit, onFix: (Assistant.Fix) -> Unit, onClose: () -> Unit) {
     val p = LocalGlass.current
@@ -67,7 +60,7 @@ fun AssistPanel(onOrb: () -> Unit, onSubmit: (String) -> Unit, onFix: (Assistant
                 when (Assistant.phase) {
                     Assistant.Phase.LISTENING -> "Đang nghe..."
                     Assistant.Phase.THINKING -> "Đang hiểu yêu cầu..."
-                    Assistant.Phase.ANSWER -> "Chạm vòng tròn để nói tiếp"
+                    Assistant.Phase.ANSWER -> "Chạm vào Lumi để nói tiếp"
                     Assistant.Phase.PROBLEM -> "Chưa thực hiện được"
                 },
                 size = 11f, weight = FontWeight.SemiBold, color = p.label, maxLines = 1,
@@ -107,25 +100,22 @@ fun AssistPanel(onOrb: () -> Unit, onSubmit: (String) -> Unit, onFix: (Assistant
     }
 }
 
+/** Lumi thay cho nút nói: nghe thì hiện sóng âm, nghĩ thì đảo mắt, gặp lỗi thì hỏi. */
 @Composable
 private fun Orb(onTap: () -> Unit) {
     val phase = Assistant.phase
     val listening = phase == Assistant.Phase.LISTENING
     val thinking = phase == Assistant.Phase.THINKING
     val level by animateFloatAsState(if (listening) Assistant.level else 0f, tween(120), label = "level")
-    val turn by rememberInfiniteTransition(label = "orb").animateFloat(
-        0f, 360f, infiniteRepeatable(tween(if (thinking) 1400 else 6000, easing = LinearEasing), RepeatMode.Restart), label = "turn",
-    )
-    val colors = listOf(Color(0xFFF97316), Color(0xFFFBBF24), Color(0xFFFFEDD5), Color(0xFFFB923C), Color(0xFFF97316))
     val label = if (thinking) "Hủy" else if (listening) "Đang nghe" else "Nói"
-    Box(Modifier.size(92.dp).semantics { contentDescription = label }.tap(onTap), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val r = size.minDimension / 2f
-            val core = r * (0.58f + 0.16f * level)
-            drawCircle(Brush.radialGradient(listOf(Color(0x80F97316), Color(0x00F97316)), radius = r), radius = r * (0.8f + 0.2f * level))
-            drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF7ED), Color(0xFFFDBA74), Color(0xFFEA580C)), radius = core), radius = core)
-            rotate(turn, center) { drawCircle(Brush.sweepGradient(colors), radius = core + 5f, style = Stroke(6f)) }
-        }
-        GText(if (thinking) "Hủy" else if (listening) "" else "Nói", size = 12f, weight = FontWeight.Bold, color = Color(0xFF7C2D12), maxLines = 1)
+    val mood = when (phase) {
+        Assistant.Phase.LISTENING -> LumiMood.VOICE
+        Assistant.Phase.THINKING -> LumiMood.THINK
+        Assistant.Phase.PROBLEM -> LumiMood.ASK
+        Assistant.Phase.ANSWER -> null
+    }
+    Column(Modifier.semantics { contentDescription = label }.tap(onTap), horizontalAlignment = Alignment.CenterHorizontally) {
+        Lumi(104.dp, LocalGlass.current.light, Modifier.graphicsLayer { scaleX = 1f + 0.12f * level; scaleY = scaleX }, mood)
+        if (!listening) GText(label, size = 12f, weight = FontWeight.SemiBold, color = LocalGlass.current.label, maxLines = 1)
     }
 }

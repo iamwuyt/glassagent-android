@@ -50,7 +50,9 @@ struct Conversation: Codable, Identifiable, Equatable {
 
 struct Settings: Codable, Equatable {
     var userName = "Quýt"
-    var theme = Theme.sunset
+    var theme = Theme.white
+    /// Màu giao diện. Bản trước Lumi chưa có mục này.
+    var look = Look.light
     var chatModel = "gemini-4-hydrogen"
     var agentModel = "gemini-4-hydrogen"
     var web = false
@@ -61,7 +63,7 @@ struct Settings: Codable, Equatable {
     var coordinatorRpm = 0
     var reserveRpm = 0
     var slots = Array(repeating: SubAgentSlot(), count: KeyConfig.slotCount)
-    var speakReplies = true
+    var speakReplies = false
     var acceptCommands = true
     var shareKeys = true
     var receiveFiles = true
@@ -85,6 +87,8 @@ final class AppModel {
     /// Ảnh JPEG chờ gửi kèm.
     var pendingImages: [Data] = []
     private(set) var busy = false
+    /// Lumi cười 3 giây sau khi làm xong việc.
+    private(set) var justDone = false
     var showAssistant = false
 
     @ObservationIgnored let gateway = LlmGateway()
@@ -92,9 +96,16 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var assistant = AssistantModel(app: self)
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
+    @ObservationIgnored private var cheer: Task<Void, Never>?
 
     private init() {
-        settings = Disk.load("settings", over: Settings())
+        var loaded = Disk.load("settings", over: Settings())
+        if !Disk.has("settings", key: "look") {
+            // Lần đầu lên giao diện Lumi: nền trắng, không tự đọc câu trả lời. Sau đó giữ đúng lựa chọn của người dùng.
+            loaded.theme = .white
+            loaded.speakReplies = false
+        }
+        settings = loaded
         keys = Keychain.load("keys", as: [String: [String]].self) ?? [:]
         liveModels = Disk.load("models", as: [String: [String]].self) ?? [:]
         let saved = Disk.load("conversations", as: [Conversation].self) ?? []
@@ -212,7 +223,7 @@ final class AppModel {
         busy = false
     }
 
-    static let chatSystem = "Bạn là GlassAgent, trợ lý AI trả lời bằng tiếng Việt, ngắn gọn, rõ ràng, thân thiện. Không dùng emoji."
+    static let chatSystem = "Bạn là Lumi, trợ lý AI của app GlassAgent, trả lời bằng tiếng Việt, ngắn gọn, rõ ràng, thân thiện. Không dùng emoji."
 
     static func turns(_ messages: [Message]) -> [ChatTurn] {
         messages.filter { !$0.failed && !$0.text.isEmpty }.suffix(12).map { ChatTurn($0.fromUser ? .user : .assistant, $0.text) }
@@ -265,8 +276,27 @@ final class AppModel {
                     c.messages.append(answer)
                 }
             }
-            if !Task.isCancelled { busy = false }
+            if !Task.isCancelled {
+                busy = false
+                if !answer.failed { celebrate() }
+            }
         }
+    }
+
+    func celebrate() {
+        cheer?.cancel()
+        justDone = true
+        cheer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { self?.justDone = false }
+        }
+    }
+
+    /// Nét mặt của Lumi theo việc đang làm; nil khi rảnh.
+    var lumiMood: LumiMood? {
+        if busy { return .think }
+        if let s = current.messages.last?.commandState, !s.finished, link.online { return s == .approval ? .ask : .think }
+        return justDone ? .done : nil
     }
 
     private func showParts(_ tasks: [SubTask], in id: UUID, message: UUID) {

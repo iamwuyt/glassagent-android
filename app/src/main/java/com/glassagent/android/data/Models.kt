@@ -12,37 +12,46 @@ enum class Mode(val key: String, val label: String, val subtitle: String) {
 }
 
 enum class GlassMode(val key: String, val label: String) {
-    LIQUID("liquid", "Kính Lỏng"),
-    LIGHT("light", "Kính Sáng"),
-    DARK("dark", "Kính Tối");
+    LIGHT("light", "Sáng"),
+    LIQUID("liquid", "Kính lỏng"),
+    DARK("dark", "Tối");
 
     companion object {
-        fun fromKey(k: String): GlassMode = values().firstOrNull { it.key == k } ?: LIQUID
+        fun fromKey(k: String): GlassMode = values().firstOrNull { it.key == k } ?: LIGHT
     }
 }
 
+/** Hình nền. [videoUrl] trống là nền tĩnh vẽ bằng màu; [light] cho biết chữ nằm thẳng trên nền phải tối hay sáng. */
 data class ThemeInfo(
     val key: String,
     val label: String,
-    val note: String,
-    val videoUrl: String,
-    val posterUrl: String?,
-    val mode: Mode?,
+    val light: Boolean = false,
+    val videoUrl: String = "",
 )
 
 object Themes {
     private const val BASE = "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/"
     val all = listOf(
-        ThemeInfo("classic", "Hoàng hôn", "Mặc định", BASE + "hf_20260826_124724_bc041163-d651-425f-aea3-2acc1efc2c96.mp4", null, null),
-        ThemeInfo("terranova", "Terranova", "Chat sáng", BASE + "hf_20260816_125506_3a597378-ec85-4ebd-bd22-03b45508ac62.mp4", null, Mode.CHAT),
-        ThemeInfo("consentinel", "ConSentinel", "Tạo ảnh", BASE + "hf_20260912_105953_21ad8049-9088-4a00-bad3-aee6b5575a2b.mp4", BASE + "hf_20260912_105822_bf7c2d53-9957-4521-bbbf-7c1ab7a70130.png", Mode.IMAGE),
-        ThemeInfo("equilibrium", "Equilibrium", "Code Web", BASE + "hf_20260511_230229_7c9bc431-46cf-489a-948d-e8144d8eb5d4.mp4", null, Mode.CODE),
-        ThemeInfo("lumen", "LŪMEN", "Agent tối", BASE + "hf_20260813_115057_94c3699b-0fd1-4124-bcf3-3626bb8c1f77.mp4", null, Mode.AGENT),
+        ThemeInfo("white", "Trắng", light = true),
+        ThemeInfo("black", "Đen"),
+        ThemeInfo("peach", "Đào", light = true),
+        ThemeInfo("mist", "Sương", light = true),
+        ThemeInfo("blue", "Chiều xanh"),
+        ThemeInfo("amber", "Hổ phách"),
+        ThemeInfo("sunset", "Hoàng hôn"),
+        ThemeInfo("tea", "Trà ấm"),
+        ThemeInfo("lumen_night", "Đêm LŪMEN"),
+        ThemeInfo("obsidian", "Obsidian"),
+        ThemeInfo("classic", "Video hồ", videoUrl = BASE + "hf_20260826_124724_bc041163-d651-425f-aea3-2acc1efc2c96.mp4"),
+        ThemeInfo("terranova", "Terranova", light = true, videoUrl = BASE + "hf_20260816_125506_3a597378-ec85-4ebd-bd22-03b45508ac62.mp4"),
+        ThemeInfo("consentinel", "ConSentinel", videoUrl = BASE + "hf_20260912_105953_21ad8049-9088-4a00-bad3-aee6b5575a2b.mp4"),
+        ThemeInfo("equilibrium", "Equilibrium", videoUrl = BASE + "hf_20260511_230229_7c9bc431-46cf-489a-948d-e8144d8eb5d4.mp4"),
+        ThemeInfo("lumen", "LŪMEN", videoUrl = BASE + "hf_20260813_115057_94c3699b-0fd1-4124-bcf3-3626bb8c1f77.mp4"),
     )
 
     fun byKey(key: String): ThemeInfo = all.firstOrNull { it.key == key } ?: all[0]
 
-    /** Nền tự đổi theo chế độ làm việc (giống maket: Chat dùng Hoàng hôn). */
+    /** Nền tự đổi theo chế độ làm việc khi người dùng bật Đổi nền theo chế độ. */
     fun keyForMode(mode: Mode): String = when (mode) {
         Mode.CHAT -> "classic"
         Mode.IMAGE -> "consentinel"

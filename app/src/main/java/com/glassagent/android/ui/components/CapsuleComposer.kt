@@ -41,18 +41,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.glassagent.android.data.AppState
+import com.glassagent.android.ui.lumi.Lumi
+import com.glassagent.android.ui.lumi.rememberLumiMood
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
 import com.glassagent.android.ui.theme.OrangeDark
@@ -150,29 +156,35 @@ fun CapsuleComposer(
     val p = LocalGlass.current
     val sendCb by rememberUpdatedState(onSend)
     val pill = RoundedCornerShape(50)
+    var focused by remember { mutableStateOf(false) }
+    val lift = if (p.light && !p.liquid) Modifier.shadow(10.dp, pill, ambientColor = Color(0x1F0F172A), spotColor = Color(0x330F172A)) else Modifier
+    val ring = if (focused) Modifier.border(1.5.dp, Color(0xB8FB923C), pill) else Modifier
     Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp)) {
         if (chips != null) {
             Row(Modifier.padding(bottom = 6.dp, start = 4.dp)) { chips() }
         }
         Row(
-            Modifier.fillMaxWidth().height(46.dp).glassPanel(pill).clip(pill).padding(start = 8.dp, end = 6.dp),
+            Modifier.fillMaxWidth().height(48.dp).then(lift).glassPanel(pill).then(ring).clip(pill).padding(start = 8.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (AppState.currentMessages().isNotEmpty()) {
+                Lumi(28.dp, p.light, mood = rememberLumiMood(voice.holding))
+            }
             if (onPlus != null) {
                 Box(
-                    Modifier.size(32.dp).clip(CircleShape).background(p.chip).tap(onPlus),
+                    Modifier.size(32.dp).clip(CircleShape).semantics { contentDescription = "Thêm công cụ" }.tap(onPlus),
                     contentAlignment = Alignment.Center,
-                ) { GText("+", size = 16f, weight = FontWeight.Bold, maxLines = 1) }
+                ) { GText("+", size = 20f, weight = FontWeight.Normal, color = p.sub, maxLines = 1) }
             }
-            Box(Modifier.weight(1f).padding(horizontal = if (onPlus != null) 10.dp else 6.dp), contentAlignment = Alignment.CenterStart) {
-                if (AppState.composerDraft.isEmpty()) GText(hint, size = 12f, color = p.text.copy(alpha = 0.55f), maxLines = 1)
+            Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
+                if (AppState.composerDraft.isEmpty()) GText(hint, size = 13f, color = p.sub, maxLines = 1)
                 BasicTextField(
                     value = AppState.composerDraft,
                     onValueChange = { AppState.composerDraft = it },
                     maxLines = 2,
-                    textStyle = TextStyle(color = p.text, fontSize = 12.sp, fontFamily = BeVietnam),
+                    textStyle = TextStyle(color = p.text, fontSize = 13.sp, fontFamily = BeVietnam),
                     cursorBrush = SolidColor(Orange),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
                 )
             }
             if (trailingText != null) {
@@ -194,7 +206,6 @@ fun CapsuleComposer(
 
 @Composable
 private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
-    val p = LocalGlass.current
     val tapCb by rememberUpdatedState(onTapSend)
     val transition = rememberInfiniteTransition(label = "pulse")
     val ringScale by transition.animateFloat(
@@ -217,7 +228,7 @@ private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
         }
         Box(
             Modifier.size(32.dp).scale(if (voice.holding) 1.06f else 1f)
-                .background(p.warmFill, CircleShape).border(1.dp, p.warmBorder, CircleShape).clip(CircleShape)
+                .background(Orange, CircleShape).clip(CircleShape).semantics { contentDescription = "Gửi, giữ để nói" }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         awaitFirstDown()
@@ -232,6 +243,6 @@ private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
                     }
                 },
             contentAlignment = Alignment.Center,
-        ) { GText("↑", size = 15f, weight = FontWeight.Bold, color = p.warmText, maxLines = 1) }
+        ) { GText("↑", size = 16f, weight = FontWeight.Bold, color = Color.White, maxLines = 1) }
     }
 }

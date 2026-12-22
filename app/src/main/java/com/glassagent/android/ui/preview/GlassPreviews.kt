@@ -63,7 +63,11 @@ object PreviewData {
     }
 
     /** Đặt trạng thái giao diện + một phiên chat mẫu cho mỗi chế độ. */
-    fun apply(mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false, keyMode: Boolean = false) {
+    fun apply(mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false, keyMode: Boolean = false, home: Boolean = false, look: Pair<String, String> = "light" to "white") {
+        AppState.glassMode.set(look.first)
+        AppState.theme.set(look.second)
+        AppState.greetSeed.set(0)
+        AppState.composerDraft = ""
         AppState.mode = mode
         AppState.settingsOpen = settingsTab != null
         AppState.settingsTab = settingsTab ?: 0
@@ -115,17 +119,20 @@ object PreviewData {
                 ),
             )
         }
-        AppState.currentSessionId = demo.firstOrNull { it.mode == mode.key }?.id ?: demo.first().id
+        AppState.currentSessionId = if (home) "" else demo.firstOrNull { it.mode == mode.key }?.id ?: demo.first().id
     }
 }
 
 /** Màn hình đầy đủ như trong app (thanh trên, vùng làm việc, menu chế độ, ngăn Lịch sử, tờ Cài đặt). */
 @Composable
-fun GlassPreviewScreen(mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false, keyMode: Boolean = false) {
+fun GlassPreviewScreen(
+    mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false, keyMode: Boolean = false,
+    home: Boolean = false, look: Pair<String, String> = "light" to "white",
+) {
     val ctx = LocalContext.current
-    remember(mode, settingsTab, drawer, modeMenu, keyMode) {
+    remember(mode, settingsTab, drawer, modeMenu, keyMode, home, look) {
         PreviewData.ensureInit(ctx)
-        PreviewData.apply(mode, settingsTab, drawer, modeMenu, keyMode)
+        PreviewData.apply(mode, settingsTab, drawer, modeMenu, keyMode, home, look)
         true
     }
     GlassTheme {
@@ -206,6 +213,26 @@ fun PreviewSettingsKeyMode() = GlassPreviewScreen(Mode.CHAT, settingsTab = 0, ke
 @Preview(name = "14 Cài đặt · Trợ lý", device = PHONE)
 @Composable
 fun PreviewSettingsAssist() = GlassPreviewScreen(Mode.CHAT, settingsTab = 7)
+
+@Preview(name = "17 Màn hình chính", device = PHONE)
+@Composable
+fun PreviewHome() = GlassPreviewScreen(Mode.CHAT, home = true)
+
+@Preview(name = "18 Màn hình chính · Kính lỏng", device = PHONE)
+@Composable
+fun PreviewHomeLiquid() = GlassPreviewScreen(Mode.AGENT, home = true, look = "liquid" to "sunset")
+
+@Preview(name = "19 Màn hình chính · Tối", device = PHONE)
+@Composable
+fun PreviewHomeDark() = GlassPreviewScreen(Mode.IMAGE, home = true, look = "dark" to "black")
+
+@Preview(name = "20 Chat · Tối", device = PHONE)
+@Composable
+fun PreviewChatDark() = GlassPreviewScreen(Mode.CHAT, look = "dark" to "black")
+
+@Preview(name = "21 Chat · Kính lỏng", device = PHONE)
+@Composable
+fun PreviewChatLiquid() = GlassPreviewScreen(Mode.CHAT, look = "liquid" to "peach")
 
 /** Khung trợ lý giọng nói khi đang nghe và khi trả lời. */
 @Composable

@@ -3,6 +3,7 @@ package com.glassagent.android.assist
 import android.content.Context
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.widget.Toast
 import com.glassagent.android.data.AppState
 import java.util.Locale
 
@@ -18,7 +19,12 @@ object Speaker {
     fun speak(ctx: Context, text: String, done: () -> Unit = {}) {
         stop()
         val t = VoiceRouter.forSpeech(text).take(600)
-        if (!AppState.assistSpeak.value || t.isEmpty()) return done()
+        if (t.isEmpty()) return done()
+        if (!AppState.assistSpeak.value) {
+            // Tắt đọc thành tiếng: khung trợ lý đã đóng thì hiện chữ để người dùng vẫn biết kết quả.
+            if (!Assistant.shown) Toast.makeText(ctx.applicationContext, t.take(160), Toast.LENGTH_LONG).show()
+            return done()
+        }
         if (tts == null) {
             queued = t to done
             tts = TextToSpeech(ctx.applicationContext) { status -> AppState.onMain { onInit(status) } }

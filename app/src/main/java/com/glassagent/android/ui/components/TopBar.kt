@@ -1,11 +1,10 @@
 package com.glassagent.android.ui.components
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,25 +14,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.data.AppState
+import com.glassagent.android.ui.lumi.Lumi
+import com.glassagent.android.ui.lumi.rememberLumiMood
 import com.glassagent.android.ui.theme.LocalGlass
-import com.glassagent.android.ui.theme.modeDot
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 @Composable
-fun WhisperButton(onClick: () -> Unit, content: @Composable () -> Unit) {
-    val p = LocalGlass.current
+private fun WhisperButton(label: String, onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
-        Modifier.size(34.dp).background(p.whisperFill, CircleShape).border(1.dp, p.whisperBorder, CircleShape).clip(CircleShape).tap(onClick),
+        Modifier.size(38.dp).clip(CircleShape).semantics { contentDescription = label }.tap(onClick),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -65,37 +67,42 @@ private fun DrawScope.gear(c: Color) {
     drawCircle(c, r * 0.22f, Offset(cx, cy), style = Stroke(sw))
 }
 
+private fun DrawScope.plus(c: Color) {
+    val sw = 1.6.dp.toPx()
+    drawLine(c, Offset(size.width / 2, size.height * 0.08f), Offset(size.width / 2, size.height * 0.92f), sw, StrokeCap.Round)
+    drawLine(c, Offset(size.width * 0.08f, size.height / 2), Offset(size.width * 0.92f, size.height / 2), sw, StrokeCap.Round)
+}
+
+/** Thanh đầu: Lịch sử và chế độ đang dùng bên trái, cuộc trò chuyện mới và Cài đặt bên phải. */
 @Composable
 fun TopBar() {
     val p = LocalGlass.current
-    Box(Modifier.fillMaxWidth().height(44.dp).padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp)) {
-        Box(Modifier.align(Alignment.CenterStart)) {
-            WhisperButton({
-                AppState.modeMenuOpen = false
+    fun closeMenus() {
+        AppState.modeMenuOpen = false
+        AppState.plusMenuOpen = false
+    }
+    Row(
+        Modifier.fillMaxWidth().height(48.dp)
+            .drawBehind { drawLine(p.onWp.copy(alpha = 0.10f), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WhisperButton("Lịch sử", { closeMenus(); AppState.drawerOpen = true }) { Canvas(Modifier.size(15.dp)) { hamburger(p.onWp) } }
+        if (AppState.currentMessages().isNotEmpty()) {
+            Lumi(24.dp, p.wpLight, Modifier.padding(start = 2.dp), mood = rememberLumiMood())
+        }
+        Row(
+            Modifier.clip(RoundedCornerShape(10.dp)).tap {
                 AppState.plusMenuOpen = false
-                AppState.drawerOpen = true
-            }) { Canvas(Modifier.size(15.dp)) { hamburger(p.text) } }
+                AppState.modeMenuOpen = !AppState.modeMenuOpen
+            }.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GText(AppState.mode.label, modifier = Modifier.padding(end = 5.dp), size = 14f, weight = FontWeight.SemiBold, color = p.onWp, maxLines = 1)
+            GText("▾", size = 11f, color = p.onWpSub, maxLines = 1)
         }
-        Box(Modifier.align(Alignment.Center)) {
-            val pill = RoundedCornerShape(50)
-            Row(
-                Modifier.background(p.btnFill, pill).border(1.dp, p.btnBorder, pill).clip(pill).tap {
-                    AppState.plusMenuOpen = false
-                    AppState.modeMenuOpen = !AppState.modeMenuOpen
-                }.padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Dot(modeDot(AppState.mode), 8)
-                GText(AppState.mode.label, modifier = Modifier.padding(start = 6.dp, end = 6.dp), size = 11.5f, weight = FontWeight.SemiBold, color = p.btnText, maxLines = 1)
-                GText("▾", size = 12f, color = p.btnText, maxLines = 1)
-            }
-        }
-        Box(Modifier.align(Alignment.CenterEnd)) {
-            WhisperButton({
-                AppState.modeMenuOpen = false
-                AppState.plusMenuOpen = false
-                AppState.settingsOpen = true
-            }) { Canvas(Modifier.size(15.dp)) { gear(p.text) } }
-        }
+        Spacer(Modifier.weight(1f))
+        WhisperButton("Cuộc trò chuyện mới", { closeMenus(); AppState.newSession() }) { Canvas(Modifier.size(14.dp)) { plus(p.onWp) } }
+        WhisperButton("Cài đặt", { closeMenus(); AppState.settingsOpen = true }) { Canvas(Modifier.size(15.dp)) { gear(p.onWp) } }
     }
 }

@@ -1,3 +1,4 @@
+import GlassCore
 import SwiftUI
 
 /// Khung trợ lý giọng nói: mở là nghe, làm xong đọc kết quả.
@@ -5,22 +6,21 @@ struct AssistantView: View {
     @Environment(AppModel.self) private var app
     @Environment(AssistantModel.self) private var assistant
     @Environment(LinkModel.self) private var link
-    @Environment(\.accessibilityReduceMotion) private var still
     @State private var typed = ""
 
     private var status: String {
         switch assistant.phase {
-        case .idle: return "Chạm vào vòng tròn để nói"
+        case .idle: return "Chạm vào Lumi để nói"
         case .listening: return "Đang nghe…"
         case .thinking: return "Đang nghĩ…"
         case .working: return "Đang chờ máy kia"
-        case .answer, .problem: return "Chạm để nói tiếp"
+        case .answer, .problem: return "Chạm vào Lumi để nói tiếp"
         }
     }
 
     var body: some View {
         ZStack {
-            Backdrop(theme: .lumen)
+            Backdrop(theme: app.settings.theme)
             VStack(spacing: 18) {
                 HStack {
                     Label(link.online ? link.name(of: "pc") : "Chưa nối máy tính", systemImage: "desktopcomputer").font(.footnote).foregroundStyle(.secondary)
@@ -46,8 +46,8 @@ struct AssistantView: View {
                 .padding(.horizontal, 18).frame(height: 50).glass(Capsule())
             }
             .padding(20)
+            .foregroundStyle(app.settings.theme.ink)
         }
-        .preferredColorScheme(.dark)
         .onAppear { if !Self.demo { assistant.listen() } }
         .onDisappear { assistant.close() }
     }
@@ -67,33 +67,25 @@ struct AssistantView: View {
         assistant.finishTyping(t)
     }
 
+    private var mood: LumiMood? {
+        switch assistant.phase {
+        case .listening: return .voice
+        case .thinking, .working: return .think
+        case .problem: return .ask
+        case .idle, .answer: return nil
+        }
+    }
+
     private var orb: some View {
         let busy = assistant.phase == .thinking || assistant.phase == .working
         return Button {
             if assistant.phase == .listening { assistant.finishListening() } else if !busy { assistant.listen() }
         } label: {
-            TimelineView(.animation(paused: still)) { t in
-                ZStack {
-                    ForEach(0..<3) { i in
-                        ring(i, time: t.date.timeIntervalSinceReferenceDate, speed: busy ? 140 : 40)
-                    }
-                    Image(systemName: busy ? "ellipsis" : assistant.phase == .listening ? "waveform" : "mic.fill").font(.system(size: 34, weight: .medium)).foregroundStyle(.white)
-                }
-            }
-            .frame(width: 118, height: 118).contentShape(Circle())
+            LumiView(size: 170, light: app.settings.theme.light, mood: mood)
+                .scaleEffect(1 + CGFloat(assistant.level) * 0.14)
+                .contentShape(Circle())
         }
-        .buttonStyle(.plain).padding(28).animation(.easeOut(duration: 0.12), value: assistant.level)
+        .buttonStyle(.plain).padding(8).animation(.easeOut(duration: 0.12), value: assistant.level)
         .accessibilityLabel(status)
-    }
-
-    private func ring(_ i: Int, time: Double, speed: Double) -> some View {
-        let n = CGFloat(i)
-        let level = CGFloat(assistant.level)
-        let turn = Angle.degrees(time * speed + Double(i) * 60)
-        let colors: [Color] = [.cyan, .purple, .orange, .pink, .cyan]
-        return Circle()
-            .stroke(AngularGradient(colors: colors, center: .center, angle: turn), lineWidth: 3 - n * 0.8)
-            .scaleEffect(1 + n * 0.13 + level * (n + 1) * 0.12)
-            .opacity(1 - Double(i) * 0.28)
     }
 }
