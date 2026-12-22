@@ -18,8 +18,9 @@ struct GlassAgentApp: App {
                 .environment(app)
                 .environment(app.link)
                 .environment(app.assistant)
-                .tint(.orange)
-                .preferredColorScheme(app.settings.theme.light ? .light : .dark)
+                .environment(\.look, app.settings.look)
+                .tint(Color.lumiAccent)
+                .preferredColorScheme(app.settings.look.scheme(over: app.settings.theme))
                 .onOpenURL { url in if url.host() == "assistant" { app.showAssistant = true } }
         }
         .onChange(of: phase) { _, now in

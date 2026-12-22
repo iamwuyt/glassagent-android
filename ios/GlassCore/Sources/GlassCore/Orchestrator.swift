@@ -26,7 +26,7 @@ public struct Orchestrator: Sendable {
     - Không chia: {"parts":[]}
     - Chia: {"parts":[{"title":"tên ngắn dưới 6 từ","task":"yêu cầu đầy đủ, tự hiểu được mà không cần đọc phần khác"}]}
     """
-    static let answerer = "Bạn là GlassAgent, trợ lý AI trả lời bằng tiếng Việt, rõ ràng, đúng trọng tâm. Không dùng emoji."
+    static let answerer = "Bạn là Lumi, trợ lý AI của app GlassAgent, trả lời bằng tiếng Việt, rõ ràng, đúng trọng tâm. Không dùng emoji."
 
     public static func parsePlan(_ text: String) -> [SubTask] {
         let parts = (Json.embedded(in: text) ?? [:]).list("parts").filter { !$0.str("task").trimmed.isEmpty }

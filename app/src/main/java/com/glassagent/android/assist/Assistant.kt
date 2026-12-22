@@ -48,7 +48,8 @@ object Assistant {
     private class FollowUp(val goal: String, val question: String, val skillId: String? = null, val at: Long = System.currentTimeMillis())
 
     private var followUp: FollowUp? = null
-    private var shown = false
+    var shown = false
+        private set
     private var lastGoal = ""
     private var pausedRun = false
     private var job: Job? = null

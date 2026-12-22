@@ -28,7 +28,7 @@ object ChatController {
     val pendingImages = mutableStateListOf<String>()
 
     private const val CHAT_SYSTEM =
-        "Bạn là GlassAgent, trợ lý AI trả lời bằng tiếng Việt, ngắn gọn, rõ ràng, thân thiện. Không dùng emoji."
+        "Bạn là Lumi, trợ lý AI của app GlassAgent, trả lời bằng tiếng Việt, ngắn gọn, rõ ràng, thân thiện. Không dùng emoji."
     private const val CODE_SYSTEM =
         "Bạn là chuyên gia viết website. Trả lời bằng tiếng Việt, kèm đúng một khối mã html đầy đủ dạng ```html ... ``` " +
             "gồm HTML, CSS, JS trong một tệp duy nhất, responsive cho điện thoại, không phụ thuộc tệp ngoài. Không dùng emoji."

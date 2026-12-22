@@ -1,13 +1,48 @@
 import SwiftUI
 
-/// Nền giống bản Android: Hoàng hôn, Terranova, ConSentinel, Equilibrium, LŪMEN.
-enum Theme: String, Codable, CaseIterable, Identifiable {
-    case sunset, terranova, consentinel, equilibrium, lumen
+/// Màu của thẻ, ô nhập và bong bóng.
+enum Look: String, Codable, CaseIterable, Identifiable {
+    case light, liquid, dark
     var id: String { rawValue }
 
     var label: String {
         switch self {
+        case .light: return "Sáng"
+        case .liquid: return "Kính lỏng"
+        case .dark: return "Tối"
+        }
+    }
+
+    /// Kính lỏng trong suốt nên chữ theo hình nền; hai màu còn lại có nền đặc riêng.
+    func scheme(over wallpaper: Theme) -> ColorScheme {
+        switch self {
+        case .light: return .light
+        case .liquid: return wallpaper.light ? .light : .dark
+        case .dark: return .dark
+        }
+    }
+}
+
+/// Hình nền, cùng danh sách với bản PC và Android. Năm nền cuối trên hai bản đó là video, iPhone dùng dải màu tĩnh.
+enum Theme: String, Codable, CaseIterable, Identifiable {
+    case white, black, peach, mist, blue, amber, sunset, tea
+    case lumenNight = "lumen_night"
+    case obsidian, classic, terranova, consentinel, equilibrium, lumen
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .white: return "Trắng"
+        case .black: return "Đen"
+        case .peach: return "Đào"
+        case .mist: return "Sương"
+        case .blue: return "Chiều xanh"
+        case .amber: return "Hổ phách"
         case .sunset: return "Hoàng hôn"
+        case .tea: return "Trà ấm"
+        case .lumenNight: return "Đêm LŪMEN"
+        case .obsidian: return "Obsidian"
+        case .classic: return "Mặt hồ"
         case .terranova: return "Terranova"
         case .consentinel: return "ConSentinel"
         case .equilibrium: return "Equilibrium"
@@ -15,25 +50,62 @@ enum Theme: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    var light: Bool { self == .terranova }
+    var light: Bool { [.white, .peach, .mist, .terranova].contains(self) }
 
-    var base: [Color] {
-        switch self {
-        case .sunset: return [0x1B2A4A, 0x3D4D6E, 0xA67458, 0x1C283E].map(Color.init(hex:))
-        case .terranova: return [0xEEF4FC, 0xF8FAFC, 0xE2EBF7].map(Color.init(hex:))
-        case .consentinel: return [0x130B24, 0x24123D, 0x0E172A].map(Color.init(hex:))
-        case .equilibrium: return [0x07131A, 0x0D2230, 0x09111E].map(Color.init(hex:))
-        case .lumen: return [0x060A14, 0x0F172A, 0x111827].map(Color.init(hex:))
+    /// Màu của chữ nằm thẳng trên hình nền.
+    var ink: Color { light ? Color(hex: 0x0F172A) : .white }
+
+    struct Glow {
+        let color: Color
+        let x, y: Double
+        /// Bán kính, tính theo khoảng cách tới góc xa nhất.
+        let reach: Double
+
+        init(_ hex: UInt32, _ opacity: Double, _ x: Double, _ y: Double, _ reach: Double) {
+            color = Color(hex: hex).opacity(opacity)
+            self.x = x
+            self.y = y
+            self.reach = reach
         }
     }
 
-    var glows: [(color: Color, at: UnitPoint, opacity: Double)] {
+    /// Góc của dải màu theo cách tính của CSS: 0 độ hướng lên, quay theo chiều kim đồng hồ.
+    var slope: (degrees: Double, colors: [UInt32]) {
         switch self {
-        case .sunset: return [(Color(hex: 0xF97316), .init(x: 0.68, y: 0.36), 0.56), (Color(hex: 0x0EA5E9), .init(x: 0.24, y: 0.2), 0.34)]
-        case .terranova: return [(Color(hex: 0x7DB4F0), .init(x: 0.3, y: 0.2), 0.56), (Color(hex: 0xFDBA9C), .init(x: 0.7, y: 0.75), 0.45)]
-        case .consentinel: return [(Color(hex: 0xEC4899), .init(x: 0.3, y: 0.3), 0.48), (Color(hex: 0x6366F1), .init(x: 0.75, y: 0.7), 0.4)]
-        case .equilibrium: return [(Color(hex: 0x10B981), .init(x: 0.25, y: 0.3), 0.4), (Color(hex: 0x0EA5E9), .init(x: 0.8, y: 0.75), 0.33)]
-        case .lumen: return [(Color(hex: 0x0EA5E9), .init(x: 0.3, y: 0.25), 0.33), (Color(hex: 0x8B5CF6), .init(x: 0.75, y: 0.75), 0.36)]
+        case .white: return (180, [0xFFFFFF, 0xFFFFFF])
+        case .black: return (180, [0x000000, 0x000000])
+        case .peach: return (155, [0xFFF7ED, 0xE0F2FE])
+        case .mist: return (150, [0xF0F9FF, 0xFFEDD5])
+        case .blue: return (160, [0x1E3A8A, 0x312E81, 0x7C2D12])
+        case .amber: return (155, [0x3B82F6, 0x6366F1, 0xEA580C])
+        case .sunset: return (165, [0x431407, 0x1E1B4B, 0x090D16])
+        case .tea: return (160, [0x1F1218, 0x2E1509, 0x0F172A])
+        case .lumenNight: return (180, [0x05070C, 0x0F172A, 0x1C1010])
+        case .obsidian: return (180, [0x020307, 0x090B10])
+        case .classic: return (180, [0x1B2A4A, 0x3D4D6E, 0xA67458, 0x1C283E])
+        case .terranova: return (180, [0xEEF4FC, 0xF8FAFC, 0xE2EBF7])
+        case .consentinel: return (180, [0x130B24, 0x24123D, 0x0E172A])
+        case .equilibrium: return (180, [0x07131A, 0x0D2230, 0x09111E])
+        case .lumen: return (180, [0x060A14, 0x0F172A, 0x111827])
+        }
+    }
+
+    var glows: [Glow] {
+        switch self {
+        case .white, .black: return []
+        case .peach: return [Glow(0xFED7AA, 1, 0.20, 0.20, 0.55)]
+        case .mist: return [Glow(0xFDE68A, 1, 0.75, 0.22, 0.50)]
+        case .blue: return [Glow(0xFB923C, 0.75, 0.18, 0.18, 0.48)]
+        case .amber: return [Glow(0xFDBA74, 0.72, 0.78, 0.18, 0.46)]
+        case .sunset: return [Glow(0xF97316, 0.85, 0.26, 0.24, 0.48)]
+        case .tea: return [Glow(0xF43F5E, 0.52, 0.72, 0.24, 0.48)]
+        case .lumenNight: return [Glow(0xF97316, 0.42, 0.50, 0.82, 0.48)]
+        case .obsidian: return [Glow(0x38BDF8, 0.22, 0.80, 0.16, 0.44)]
+        case .classic: return [Glow(0xF97316, 0.56, 0.68, 0.36, 0.55), Glow(0x0EA5E9, 0.34, 0.24, 0.20, 0.42)]
+        case .terranova: return [Glow(0x7DB4F0, 0.56, 0.30, 0.20, 0.46), Glow(0xFDBA9C, 0.45, 0.70, 0.75, 0.50)]
+        case .consentinel: return [Glow(0xEC4899, 0.48, 0.30, 0.30, 0.46), Glow(0x6366F1, 0.40, 0.75, 0.70, 0.50)]
+        case .equilibrium: return [Glow(0x10B981, 0.40, 0.25, 0.30, 0.46), Glow(0x0EA5E9, 0.33, 0.80, 0.75, 0.48)]
+        case .lumen: return [Glow(0x0EA5E9, 0.33, 0.30, 0.25, 0.43), Glow(0x8B5CF6, 0.36, 0.75, 0.75, 0.48)]
         }
     }
 }
@@ -42,36 +114,104 @@ extension Color {
     init(hex: UInt32) {
         self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
     }
+
+    static let lumiOrange = Color(hex: 0xF97316)
+    /// Cam đậm: chữ trắng trên nền này, hoặc chữ cam trên nền trắng, đọc rõ.
+    static let lumiDeep = Color(hex: 0xD4470C)
+
+    /// Chữ và nút màu cam, đậm hơn trên nền sáng.
+    static let lumiAccent = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: 0xFB923C)) : UIColor(Color(hex: 0xC2410C)) })
+}
+
+/// Vẽ hình nền trong khung bất kỳ, dùng cho cả nền app và ô chọn trong Cài đặt.
+struct WallpaperArt: View {
+    let theme: Theme
+
+    var body: some View {
+        Canvas { ctx, size in
+            let all = Path(CGRect(origin: .zero, size: size))
+            let (degrees, hexes) = theme.slope
+            let a = degrees * .pi / 180
+            let dx = sin(a), dy = -cos(a)
+            let half = (abs(size.width * dx) + abs(size.height * dy)) / 2
+            let cx = size.width / 2, cy = size.height / 2
+            let base = Gradient(colors: hexes.map(Color.init(hex:)))
+            ctx.fill(all, with: .linearGradient(
+                base, startPoint: CGPoint(x: cx - dx * half, y: cy - dy * half), endPoint: CGPoint(x: cx + dx * half, y: cy + dy * half)
+            ))
+            for g in theme.glows {
+                let at = CGPoint(x: size.width * g.x, y: size.height * g.y)
+                let far = hypot(max(at.x, size.width - at.x), max(at.y, size.height - at.y))
+                let fade = Gradient(colors: [g.color, g.color.opacity(0)])
+                ctx.fill(all, with: .radialGradient(fade, center: at, startRadius: 0, endRadius: far * g.reach))
+            }
+        }
+    }
 }
 
 struct Backdrop: View {
     let theme: Theme
+    var body: some View { WallpaperArt(theme: theme).ignoresSafeArea() }
+}
 
-    var body: some View {
-        GeometryReader { g in
-            ZStack {
-                LinearGradient(colors: theme.base, startPoint: .top, endPoint: .bottom)
-                ForEach(Array(theme.glows.enumerated()), id: \.offset) { _, glow in
-                    RadialGradient(colors: [glow.color.opacity(glow.opacity), .clear], center: glow.at, startRadius: 0, endRadius: g.size.width * 0.95)
-                }
-                if !theme.light { LinearGradient(colors: [.black.opacity(0.2), .clear, .black.opacity(0.45)], startPoint: .top, endPoint: .bottom) }
-            }
+private struct LookKey: EnvironmentKey { static let defaultValue = Look.light }
+
+extension EnvironmentValues {
+    var look: Look {
+        get { self[LookKey.self] }
+        set { self[LookKey.self] = newValue }
+    }
+}
+
+/// Nền của thẻ và nút: trắng, đen đặc, hoặc kính lỏng.
+private struct Surface<S: Shape>: ViewModifier {
+    @Environment(\.look) private var look
+    let shape: S
+    let interactive: Bool
+
+    func body(content: Content) -> some View {
+        switch look {
+        case .light: content.foregroundStyle(Color.primary).background { solid(.white, line: Color(hex: 0x0F172A).opacity(0.12), shadow: 0.10) }
+        case .dark: content.foregroundStyle(Color.primary).background { solid(Color(hex: 0x0B0F17), line: .white.opacity(0.14), shadow: 0) }
+        case .liquid: liquid(content.foregroundStyle(Color.primary))
         }
-        .ignoresSafeArea()
+    }
+
+    private func solid(_ fill: Color, line: Color, shadow: Double) -> some View {
+        shape.fill(fill)
+            .shadow(color: Color(hex: 0x0F172A).opacity(shadow), radius: 14, y: 6)
+            .overlay(shape.stroke(line, lineWidth: 1))
+    }
+
+    /// Kính lỏng thật từ iOS 26; iOS 17 và 18 dùng lớp mờ có viền sáng.
+    @ViewBuilder
+    private func liquid(_ content: some View) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.interactive(interactive), in: shape)
+        } else {
+            let line = LinearGradient(colors: [.white.opacity(0.65), .white.opacity(0.15)], startPoint: .top, endPoint: .bottom)
+            content.background(.ultraThinMaterial, in: shape).overlay(shape.stroke(line, lineWidth: 1))
+        }
+    }
+}
+
+/// Bong bóng trả lời của Lumi: xám nhạt trên màu Sáng, xám đậm trên màu Tối.
+private struct ReplySurface<S: Shape>: ViewModifier {
+    @Environment(\.look) private var look
+    let shape: S
+
+    func body(content: Content) -> some View {
+        switch look {
+        case .light: content.foregroundStyle(Color.primary).background(Color(hex: 0xF1F5F9), in: shape)
+        case .dark: content.foregroundStyle(Color.primary).background(Color(hex: 0x161C28), in: shape)
+        case .liquid: content.modifier(Surface(shape: shape, interactive: false))
+        }
     }
 }
 
 extension View {
-    /// Kính lỏng thật từ iOS 26; iOS 17 và 18 dùng lớp mờ có viền sáng.
-    @ViewBuilder
-    func glass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View {
-        if #available(iOS 26, *) {
-            glassEffect(.regular.interactive(interactive), in: shape)
-        } else {
-            background(.ultraThinMaterial, in: shape)
-                .overlay(shape.stroke(LinearGradient(colors: [.white.opacity(0.65), .white.opacity(0.15)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
-        }
-    }
+    func glass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View { modifier(Surface(shape: shape, interactive: interactive)) }
+    func replySurface<S: Shape>(_ shape: S) -> some View { modifier(ReplySurface(shape: shape)) }
 }
 
 struct RoundButton: View {

@@ -240,7 +240,10 @@ final class LinkModel {
             m.failed = state == .error || state == .rejected
             changed = true
         }
-        if changed { app.assistant.commandChanged(id, state, message) }
+        if changed {
+            app.assistant.commandChanged(id, state, message)
+            if state == .done { app.celebrate() }
+        }
     }
 
     /// Chờ lệnh có kết quả; nil nếu quá thời gian.

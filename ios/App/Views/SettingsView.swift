@@ -21,7 +21,8 @@ struct SettingsView: View {
                 }
                 Section("Giao diện") {
                     TextField("Tên của bạn", text: $app.settings.userName)
-                    Picker("Nền", selection: $app.settings.theme) { ForEach(Theme.allCases) { Text($0.label).tag($0) } }
+                    Picker("Màu giao diện", selection: $app.settings.look) { ForEach(Look.allCases) { Text($0.label).tag($0) } }
+                    NavigationLink { WallpaperPage() } label: { row("Hình nền", "photo", app.settings.theme.label) }
                 }
                 Section {
                     LabeledContent("Phiên bản", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion").map { "1.0 (\($0))" } ?? "")
@@ -35,6 +36,31 @@ struct SettingsView: View {
 
     private func row(_ title: String, _ icon: String, _ value: String) -> some View {
         LabeledContent { Text(value).lineLimit(1) } label: { Label(title, systemImage: icon) }
+    }
+}
+
+struct WallpaperPage: View {
+    @Environment(AppModel.self) private var app
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 16) { ForEach(Theme.allCases) { tile($0) } }.padding(16)
+        }
+        .navigationTitle("Hình nền").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func tile(_ t: Theme) -> some View {
+        let on = app.settings.theme == t
+        let shape = RoundedRectangle(cornerRadius: 16)
+        return Button { app.settings.theme = t } label: {
+            VStack(spacing: 6) {
+                WallpaperArt(theme: t).frame(height: 128).clipShape(shape)
+                    .overlay(shape.strokeBorder(on ? Color.lumiOrange : Color.primary.opacity(0.14), lineWidth: on ? 3 : 1))
+                Text(t.label).font(.footnote.weight(on ? .semibold : .regular))
+            }
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 

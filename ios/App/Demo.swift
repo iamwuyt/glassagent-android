@@ -38,10 +38,10 @@ enum Demo {
             ]
         case "device-empty": c.mode = .device
         case "assistant": app.showAssistant = true
-        case "light": app.settings.theme = .terranova
         default: break
         }
-        if name != "light" { app.settings.theme = .sunset }
+        app.settings.look = name == "dark" ? .dark : name == "liquid" ? .liquid : .light
+        app.settings.theme = name == "dark" ? .black : name == "liquid" ? .sunset : .white
         app.current = c
         app.conversations = c.messages.isEmpty ? [] : [c]
     }

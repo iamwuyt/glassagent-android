@@ -114,12 +114,23 @@ final class AssistantModel {
     private func show(_ text: String, ok: Bool) {
         reply = text
         phase = ok ? .answer : .problem
-        guard app.settings.speakReplies else { return }
-        // Trợ lý hỏi lại thì tự nghe tiếp.
+        // Trợ lý hỏi lại thì tự nghe tiếp. Không đọc thành tiếng thì chờ đủ lâu để người dùng đọc câu hỏi.
         let asks = ok && text.trimmed.hasSuffix("?")
-        speaker.speak(VoiceRouter.speakable(text)) { [weak self] in
-            if asks, let self, app.showAssistant, phase == .answer { listen() }
+        guard app.settings.speakReplies else {
+            guard asks else { return }
+            job = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(2.5))
+                if !Task.isCancelled { self?.listenAgain() }
+            }
+            return
         }
+        speaker.speak(VoiceRouter.speakable(text)) { [weak self] in
+            if asks { self?.listenAgain() }
+        }
+    }
+
+    private func listenAgain() {
+        if app.showAssistant, phase == .answer { listen() }
     }
 
     func commandChanged(_ id: String, _ state: CommandState, _ message: String) {

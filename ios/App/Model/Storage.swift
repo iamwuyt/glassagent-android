@@ -49,6 +49,12 @@ enum Disk {
         return (try? JSONSerialization.data(withJSONObject: merged)).flatMap { try? JSONDecoder().decode(T.self, from: $0) } ?? defaults
     }
 
+    /// Tệp đã lưu có mục này chưa, để chuyển cài đặt cũ sang bản mới đúng một lần.
+    static func has(_ name: String, key: String) -> Bool {
+        let saved = (try? Data(contentsOf: url(name))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        return saved?[key] != nil
+    }
+
     static func save<T: Encodable>(_ name: String, _ value: T) {
         try? JSONEncoder().encode(value).write(to: url(name), options: .atomic)
     }
