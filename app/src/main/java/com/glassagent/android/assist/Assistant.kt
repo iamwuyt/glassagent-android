@@ -190,7 +190,7 @@ object Assistant {
                 else if (canRun(ctx)) {
                     pausedRun = false
                     lastGoal = "Chạy Kĩ Năng \"${s.name}\""
-                    AgentRuntime.startSkill(ctx.applicationContext, s, sessionId = sessionId(), once = true, voice = true)
+                    AgentRuntime.startSkill(ctx.applicationContext, s, sessionId = sessionId(), rounds = 1, voice = true)
                     close()
                     Speaker.speak(ctx, "Đang chạy ${s.name}")
                 }

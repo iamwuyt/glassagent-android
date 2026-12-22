@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.glassagent.android.agent.AgentRuntime
+import com.glassagent.android.agent.Rounds
 import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.agent.SkillAi
 import com.glassagent.android.bridge.ClipboardSyncManager
@@ -243,6 +244,7 @@ private fun LibrarySub() {
                 Column(Modifier.weight(1f)) {
                     GText(s.name, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
                     GText(s.steps.size.toString() + " bước · Đạt " + s.successRate + "% · Học " + s.memories.size + " lần", size = 9.5f, alpha = 0.7f, maxLines = 1)
+                    RoundsPicker(s.rounds) { n -> AppState.upsertSkill(s.copy(rounds = n)) }
                 }
                 GBtn("Chạy", {
                     AppState.settingsOpen = false
@@ -281,6 +283,16 @@ private fun LibrarySub() {
     }
 }
 
+/** Chọn số lượt chạy; bớt xuống dưới 1 là lặp theo mục Thời lượng chạy. */
+@Composable
+private fun RoundsPicker(value: Int, onChange: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SmallRound("−") { onChange(Rounds.clamp(value - 1)) }
+        GText(Rounds.label(value), modifier = Modifier.weight(1f, fill = false), size = 9.5f, maxLines = 1)
+        SmallRound("+") { onChange(Rounds.clamp(value + 1)) }
+    }
+}
+
 private fun parseTime(t: String): Pair<Int, Int>? {
     val m = Regex("^\\s*(\\d{1,2})\\s*[:hH]\\s*(\\d{1,2})\\s*$").find(t) ?: return null
     val h = m.groupValues[1].toInt()
@@ -295,6 +307,7 @@ private fun ScheduleSub() {
     var time by remember { mutableStateOf("09:00") }
     var freq by remember { mutableStateOf("daily") }
     var src by remember { mutableStateOf("current") }
+    var rounds by remember { mutableStateOf(Rounds.DEFAULT) }
     var err by remember { mutableStateOf("") }
     SCard("Lên lịch chạy tự động (" + AppState.schedules.size + ")") {
         AppState.schedules.toList().forEach { it0 ->
@@ -302,7 +315,7 @@ private fun ScheduleSub() {
             Row(Modifier.fillMaxWidth().background(p.unselFill, rs).border(1.dp, p.unselBorder, rs).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
                     GText("%02d:%02d".format(it0.hour, it0.minute) + " · " + it0.sourceName, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
-                    GText(ScheduleRepository.freqLabel(it0.freq) + " · Tự mở Mini-Bar", size = 9.5f, alpha = 0.7f, maxLines = 1)
+                    GText(ScheduleRepository.freqLabel(it0.freq) + " · " + Rounds.label(it0.rounds), size = 9.5f, alpha = 0.7f, maxLines = 1)
                 }
                 GText("Xóa", modifier = Modifier.tap {
                     ScheduleRepository.cancel(ctx, it0)
@@ -328,13 +341,14 @@ private fun ScheduleSub() {
             GlassField(time, { time = it }, "HH:MM", Modifier.weight(0.8f), mono = true)
             SelectBox(freq, listOf("daily", "weekdays", "once").map { it to ScheduleRepository.freqLabel(it) }, { freq = it }, Modifier.weight(1.2f))
         }
+        RoundsPicker(rounds) { rounds = it }
         if (err.isNotEmpty()) GText(err, size = 10f, color = RoseC)
         GBtn("Hẹn giờ", {
             val t = parseTime(time)
             if (t == null) err = "Giờ chưa đúng, nhập dạng 09:30" else {
                 err = ""
                 val name = if (src == "current") "Kịch bản vừa ghi" else AppState.skills.firstOrNull { it.id == src }?.name ?: "Kĩ Năng"
-                val item = ScheduleItem("sc" + System.currentTimeMillis(), src, name, t.first, t.second, freq, true)
+                val item = ScheduleItem("sc" + System.currentTimeMillis(), src, name, t.first, t.second, freq, true, rounds)
                 AppState.schedules.add(item)
                 AppState.saveSchedules()
                 ScheduleRepository.schedule(ctx, item)
