@@ -134,6 +134,7 @@ public struct LiveRun: Codable, Identifiable, Equatable, Sendable {
         case .paused:
             c.phase = .paused
             c.title = "Đã tạm dừng"
+            if !message.isEmpty { c.line = message }
         case .done, .error, .rejected:
             let ok = state == .done
             c = Card(phase: ok ? .done : .failed, title: ok ? "Đã xong việc" : "Chưa làm được", line: message.isEmpty ? prompt : message, step: step, ask: "", control: false)

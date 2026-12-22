@@ -27,6 +27,8 @@ final class LiveRunTests: XCTestCase {
         let c = r.card()
         XCTAssertNil(c.endsAt)
         XCTAssertEqual([c.title, c.line, c.stepText, c.leftText], ["Đã tạm dừng", "Bấm Tìm", "Bước 2", "3:50"])
+        r.apply(.paused, "Mất mạng. Có mạng lại là Lumi tự làm tiếp.", CommandProgress(step: 2, control: true), now: now)
+        XCTAssertEqual(r.card().line, "Mất mạng. Có mạng lại là Lumi tự làm tiếp.")
     }
 
     /// Khoảng thời gian đảo ngược sẽ làm sập giao diện.
