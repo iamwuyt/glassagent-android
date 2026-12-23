@@ -75,6 +75,8 @@ enum Demo {
         case "ask":
             app.local.memo.demo()
             app.local.ask.demo(.init(text: "Khóa màn hình PC của Quýt ngay bây giờ. Mở lại phải nhập mật khẩu hoặc mã PIN của máy tính."))
+        case "calm-clock": app.calm = .clock
+        case "calm-breathe": app.calm = .breathe
         case "lan": app.link.demo([], online: true, latency: 6)
         case "video": app.settings.wallpaperAuto = .off
         case "talk": app.draft = "Mở Chrome trên máy tính tìm giá vàng"; app.talk.demo()

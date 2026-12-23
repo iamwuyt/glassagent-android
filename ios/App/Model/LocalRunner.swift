@@ -90,6 +90,7 @@ final class LocalRunner {
 
     private func work(_ m: LocalMatch) async -> Reply {
         if let r = await extra(m) { return r }
+        if let r = await twoHundred(m) { return r }
         if let s = AppleShortcut.of(m) { return await shortcut(s, m) }
         switch m.id {
         case "03": return brightness(m)

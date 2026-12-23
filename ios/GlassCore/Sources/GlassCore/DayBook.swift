@@ -38,6 +38,17 @@ public struct DayBook: Codable, Equatable, Sendable {
         }
     }
 
+    /// Trả một mục về như lúc trước khi sửa.
+    public mutating func restore(_ id: String, from old: DayBook) {
+        switch id {
+        case "161": water = old.water
+        case "162": spent = old.spent
+        case "165": drafts = old.drafts
+        case "167": buy = old.buy
+        default: todo = old.todo
+        }
+    }
+
     private mutating func drink(_ op: String, _ day: String) -> String {
         var n = water.day == day ? water.n : 0
         if op != "view" {

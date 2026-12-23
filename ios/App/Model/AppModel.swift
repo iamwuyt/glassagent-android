@@ -202,6 +202,10 @@ final class AppModel {
     var showAssistant = false
     /// Hướng dẫn tạo phím tắt đang mở.
     var guide: ShortcutGuide?
+    /// Đồng hồ, nhịp thở hoặc bài tập đang che màn hình.
+    var calm: CalmView?
+    /// Tăng lên một là mở trang Nhật ký.
+    var showLog = 0
     /// Khung giờ hiện tại, cho hình nền tự đổi.
     private(set) var slot = DaySlot(hour: Calendar.current.component(.hour, from: Date()))
     /// Đoạn mở đầu đang chiếu; nil khi không chiếu.
@@ -611,6 +615,20 @@ final class AppModel {
         }
         if mode == .agent { Notifier.ask() }
         ask(id, q, answerId: UUID(), attempt: 0)
+    }
+
+    /// Các lệnh gần đây, mới nhất trước, để xuất ra tệp. Không gồm nội dung trò chuyện với AI.
+    var logLines: [[String: String]] {
+        let day = ISO8601DateFormatter()
+        let all = conversations.flatMap { c in
+            c.messages.indices.compactMap { i -> (Date, [String: String])? in
+                let m = c.messages[i], at = m.at ?? c.updated
+                guard m.tier != nil || m.commandState != nil else { return nil }
+                let state = m.commandState?.rawValue ?? (m.failed ? "error" : "done")
+                return (at, ["at": day.string(from: at), "device": m.device, "say": i > 0 ? c.messages[i - 1].text : "", "reply": m.text, "state": state, "tier": m.tier ?? ""])
+            }
+        }
+        return all.sorted { $0.0 > $1.0 }.prefix(200).map(\.1)
     }
 
     /// Làm ngay trên iPhone, không gọi AI.

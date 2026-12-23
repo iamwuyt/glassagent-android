@@ -1,5 +1,6 @@
 import GlassCore
 import UIKit
+import UniformTypeIdentifiers
 
 /// Đoạn chữ vừa copy trên iPhone. Nội dung chỉ được đọc khi có lệnh; iPhone tự hỏi người dùng mỗi lần đọc.
 @MainActor
@@ -12,6 +13,12 @@ enum Clips {
 
     static func write(_ text: String) {
         board.string = text
+        mine = board.changeCount
+    }
+
+    /// Mật khẩu: không theo Handoff sang máy khác và tự biến mất sau 10 phút.
+    static func writeSecret(_ text: String) {
+        board.setItems([[UTType.utf8PlainText.identifier: text]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
         mine = board.changeCount
     }
 
@@ -41,9 +48,9 @@ enum Clips {
 
 /// Các tác vụ của Đợt 5: đoạn vừa copy, trang web, ảnh và ghi âm, việc nhiều máy, chuỗi việc.
 extension LocalRunner {
-    private static let noClip = "Clipboard chưa có chữ nào, hoặc bạn chưa cho GlassAgent dán. Bạn copy đoạn cần làm rồi ra lệnh lại nhé."
+    static let noClip = "Clipboard chưa có chữ nào, hoặc bạn chưa cho GlassAgent dán. Bạn copy đoạn cần làm rồi ra lệnh lại nhé."
     private static let noLink = "Đoạn vừa copy không có link nào."
-    private static let offline = "Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối PC LAN để quét mã QR nhé."
+    static let offline = "Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối PC LAN để quét mã QR nhé."
     private static let daily = [("Gmail", "https://mail.google.com"), ("Drive", "https://drive.google.com"), ("YouTube", "https://www.youtube.com"), ("Maps", "https://www.google.com/maps")]
     private static let looks = ["light": "chuyển giao diện sáng", "liquid": "chuyển giao diện kính lỏng", "dark": "chuyển giao diện tối"]
     private static let maxQR = 1200
@@ -166,7 +173,7 @@ extension LocalRunner {
     }
 
     /// Tệp vừa tạo: hoàn tác là xóa đi.
-    private func kept(_ url: URL, _ m: LocalMatch, _ text: String) -> Reply {
+    func kept(_ url: URL, _ m: LocalMatch, _ text: String) -> Reply {
         undo.push(m.name) { try? FileManager.default.removeItem(at: url) }
         return Reply(text: text)
     }

@@ -33,6 +33,7 @@ struct LumiView: View {
         } action: { life.center = $0 }
         .onChange(of: activity) { life.motion.wake(Date().timeIntervalSinceReferenceDate) }
         .onChange(of: pokes) { life.motion.kick() }
+        .onChange(of: LumiAsk.shared.count) { life.motion.jump(Date().timeIntervalSinceReferenceDate, rest: LumiAsk.shared.rest) }
         .accessibilityHidden(true)
     }
 

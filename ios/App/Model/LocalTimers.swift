@@ -45,6 +45,7 @@ enum LocalTimers {
     static func put(_ old: LocalTimer) async -> Sound {
         var t = old
         t.system = false
+        if t.kind == .focus { note(t.id, from: focus[t.id.uuidString]?.first ?? Date(), to: t.at) }
         if t.rings, await ring(t) {
             t.system = true
             list.append(t)
@@ -66,6 +67,7 @@ enum LocalTimers {
     static func cancel(_ which: (LocalTimer) -> Bool) -> Int {
         let gone = list.filter(which)
         for t in gone {
+            if t.kind == .focus, let from = focus[t.id.uuidString]?.first { note(t.id, from: from, to: Date()) }
             center.removePendingNotificationRequests(withIdentifiers: [t.id.uuidString])
             #if canImport(AlarmKit)
             if #available(iOS 26, *), t.system { try? AlarmManager.shared.cancel(id: t.id) }
@@ -100,6 +102,22 @@ enum LocalTimers {
         }
         #endif
         return false
+    }
+
+    // MARK: Tập trung
+
+    /// Lúc bắt đầu và kết thúc của từng phiên tập trung hôm nay.
+    private static var focus: [String: [Date]] {
+        get { (Disk.load("focus", as: [String: [Date]].self) ?? [:]).filter { $0.value.count == 2 && $0.value[1] >= Calendar.local.startOfDay(for: Date()) } }
+        set { Disk.save("focus", newValue) }
+    }
+
+    private static func note(_ id: UUID, from: Date, to: Date) { focus[id.uuidString] = [from, to] }
+
+    /// Số giây tập trung hôm nay, kể cả phần đã qua của phiên đang chạy.
+    static var focusSeconds: Int {
+        let now = Date(), day = Calendar.local.startOfDay(for: now)
+        return Int(focus.values.reduce(0) { $0 + max(0, min(now, $1[1]).timeIntervalSince(max(day, $1[0]))) })
     }
 
     // MARK: Bấm giờ

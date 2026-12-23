@@ -26,6 +26,7 @@ public struct AppleShortcut: Equatable, Sendable, Identifiable {
         ("01", "", ""), ("04", "on", ""), ("04", "off", ""), ("05", "on", "wifi"), ("05", "off", "wifi"), ("05", "on", "bluetooth"), ("05", "off", "bluetooth"),
         ("06", "", ""), ("10", "on", ""), ("10", "off", ""), ("61", "play", ""), ("61", "pause", ""), ("62", "next", ""), ("62", "prev", ""),
         ("87", "on", ""), ("87", "off", ""), ("88", "", ""),
+        ("137", "on", ""), ("137", "off", ""), ("151", "on", ""), ("151", "off", ""), ("154", "on", ""), ("154", "off", ""), ("179", "on", ""), ("179", "off", ""),
     ].compactMap { of(LocalMatch(id: $0.0, name: "", tier: "", op: $0.1, args: ["what": $0.2])) }
 
     public static func of(_ m: LocalMatch) -> AppleShortcut? {
@@ -50,6 +51,11 @@ public struct AppleShortcut: Equatable, Sendable, Identifiable {
             return AppleShortcut(name: next ? "Lumi Bài sau" : "Lumi Bài trước", search: "bỏ qua", action: next ? "Skip Forward" : "Skip Back", choice: "Để nguyên là \(next ? "bài tiếp theo" : "bài trước").")
         case "87": return toggle("Lái xe", "tập trung", "Set Focus", " Lái xe")
         case "88": return AppleShortcut(name: "Lumi Điểm phát", search: "điểm truy cập", action: "Set Personal Hotspot", choice: "Trong tác vụ đó, chọn Bật/Tắt (Toggle).")
+        case "137": return toggle("Máy bay", "máy bay", "Set Airplane Mode")
+        case "151": return toggle("Night Shift", "Night Shift", "Set Night Shift")
+        case "154": return toggle("Đen trắng", "bộ lọc màu", "Set Color Filters", ". Rồi vào Cài đặt iPhone, Trợ năng, Màn hình và Cỡ chữ, Bộ lọc màu, chọn Thang độ xám một lần")
+        case "179": // tự xoay là khi khóa hướng đang tắt
+            return AppleShortcut(name: "Lumi \(turn) Tự xoay", search: "khóa hướng", action: "Set Orientation Lock", choice: "Trong tác vụ đó, chọn \(on ? "Tắt" : "Bật").")
         default: return nil
         }
     }

@@ -147,6 +147,7 @@ final class LocalActionsTests: XCTestCase {
         let limited: [(String, String, [String: String])] = [
             ("01", "set", ["n": "50"]), ("02", "on", [:]), ("04", "on", [:]), ("04", "off", [:]), ("05", "on", ["what": "wifi"]), ("05", "off", ["what": "bluetooth"]),
             ("06", "", [:]), ("10", "on", [:]), ("61", "play", [:]), ("61", "pause", [:]), ("62", "next", [:]), ("62", "prev", [:]), ("87", "on", [:]), ("88", "", [:]),
+            ("137", "on", [:]), ("151", "off", [:]), ("154", "on", [:]), ("179", "on", [:]), ("179", "off", [:]),
         ]
         var names = Set<String>()
         for (id, op, args) in limited {

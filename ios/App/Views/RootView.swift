@@ -7,6 +7,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(LinkModel.self) private var link
     @State private var sheet: Sheet?
+    @State private var page = SettingsGroup.model
 
     init(sheet: Sheet? = nil) { _sheet = State(initialValue: sheet) }
 
@@ -15,7 +16,7 @@ struct RootView: View {
         ZStack {
             Backdrop(theme: app.wallpaper)
             VStack(spacing: 0) {
-                TopBar(openHistory: { open(.history) }, openSettings: { open(.settings) })
+                TopBar(openHistory: { open(.history) }, openSettings: { page = .model; open(.settings) })
                 if let run = LiveRun.front(link.runs) { MiniBar(run: run).transition(.move(edge: .top).combined(with: .opacity)) }
                 MemoBar()
                 if let html = app.current.html { WebPanel(html: html) }
@@ -47,6 +48,10 @@ struct RootView: View {
             }
         }
         .overlay { if let intro = app.intro { IntroView(intro: intro) { app.closeIntro() } } }
+        .overlay {
+            if let calm = app.calm { CalmScreen(view: calm, light: app.settings.look.scheme(over: app.wallpaper) == .light) { app.calm = nil }.transition(.opacity) }
+        }
+        .animation(.default, value: app.calm)
         .overlay { opening }
         .sheet(item: $app.guide) { ShortcutGuideView(guide: $0) }
         .fullScreenCover(isPresented: $app.showAssistant) { AssistantView() }
@@ -61,6 +66,11 @@ struct RootView: View {
             sheet = nil
             app.guide = nil
         }
+        .onChange(of: app.showLog) {
+            page = .log
+            sheet = .settings
+        }
+        .onChange(of: app.calm) { _, now in if now != nil { sheet = nil } }
         .onChange(of: app.touring) { _, on in if on { sheet = nil } }
         .onChange(of: app.busy) { _, on in if on { app.skipWelcome() } }
         .onChange(of: link.online) { _, on in if on { sounds.sfx("lan_sync") } }
@@ -74,9 +84,9 @@ struct RootView: View {
 
     private var settings: SettingsView {
         #if DEBUG
-        SettingsView(group: Demo.group ?? .model)
+        SettingsView(group: Demo.group ?? page)
         #else
-        SettingsView()
+        SettingsView(group: page)
         #endif
     }
 

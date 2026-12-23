@@ -286,15 +286,6 @@ private struct AccessSections: View {
     @Environment(\.openURL) private var openURL
     @State private var rights: [Right] = []
 
-    fileprivate struct Right: Identifiable {
-        enum State { case on, off, unasked }
-        let name: String
-        let icon: String
-        let use: String
-        let state: State
-        var id: String { name }
-    }
-
     var body: some View {
         Section {
             ForEach(rights) { line($0) }
@@ -302,8 +293,8 @@ private struct AccessSections: View {
                 if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) }
             }
         } header: { Text("Quyền") } footer: { Text("Quyền chưa hỏi thì iPhone sẽ hỏi khi cần dùng lần đầu.") }
-        .task { rights = await Self.read() }
-        .onChange(of: phase) { _, now in if now == .active { Task { rights = await Self.read() } } }
+        .task { rights = await Right.read() }
+        .onChange(of: phase) { _, now in if now == .active { Task { rights = await Right.read() } } }
         SafetySection()
         Section { NavigationLink { AssistantPage() } label: { row("Trợ lý và Siri", "waveform", "") } }
         Section { NavigationLink { BugPage() } label: { row("Báo lỗi hoặc góp ý", "ladybug", app.bugs.state.waiting.isEmpty ? "" : "\(app.bugs.state.waiting.count) đang chờ") } }
@@ -325,8 +316,19 @@ private struct AccessSections: View {
             } icon: { Image(systemName: r.icon) }
         }
     }
+}
 
-    private static func read() async -> [Right] {
+/// Một quyền iPhone mà GlassAgent dùng tới.
+struct Right: Identifiable {
+    enum State { case on, off, unasked }
+    let name: String
+    let icon: String
+    let use: String
+    let state: State
+    var id: String { name }
+
+    @MainActor
+    static func read() async -> [Right] {
         let notes = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         let mic = AVAudioApplication.shared.recordPermission
         let speech = SFSpeechRecognizer.authorizationStatus()

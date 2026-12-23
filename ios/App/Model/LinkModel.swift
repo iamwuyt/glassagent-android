@@ -79,7 +79,13 @@ final class LinkModel {
     @ObservationIgnored private let lockScreen = RunActivityCenter()
     @ObservationIgnored private var sendingFrame = false
     /// Lệnh tại máy đang chờ PC trả lời, không hiện trong cuộc trò chuyện.
-    @ObservationIgnored private var asks: [String: (Bool, String) -> Void] = [:]
+    @ObservationIgnored private var asks: [String: Asked] = [:]
+
+    private struct Asked {
+        /// Người dùng đã cho phép đúng việc này trên iPhone.
+        let allowed: Bool
+        let done: (Bool, String, String) -> Void
+    }
 
     init(app: AppModel) {
         self.app = app
@@ -281,21 +287,22 @@ final class LinkModel {
     }
 
     /// Nhờ PC chạy một câu trong bộ lệnh tại máy của nó rồi chờ kết quả. PC không bao giờ chuyển câu này cho AI.
-    func askPC(_ phrase: String) async -> (ok: Bool, text: String) {
-        guard peers.contains(where: { $0.id == "pc" && $0.caps.contains("local") }) else { return (false, "Máy tính đang dùng bản cũ, hãy cập nhật GlassAgent trên máy tính.") }
+    /// `allowed`: iPhone đã hỏi người dùng nên trả lời luôn câu hỏi của PC cho đúng lệnh này. `image` là ảnh PC gửi kèm.
+    func askPC(_ phrase: String, allowed: Bool = false) async -> (ok: Bool, text: String, image: String) {
+        guard peers.contains(where: { $0.id == "pc" && $0.caps.contains("local") }) else { return (false, "Máy tính đang dùng bản cũ, hãy cập nhật GlassAgent trên máy tính.", "") }
         let id = "ios-" + UUID().uuidString
         return await withCheckedContinuation { c in
-            asks[id] = { [weak self] ok, text in
+            asks[id] = Asked(allowed: allowed) { [weak self] ok, text, image in
                 self?.asks[id] = nil
-                c.resume(returning: (ok, text))
+                c.resume(returning: (ok, text, image))
             }
             Task {
                 guard await link.send("agent_dispatch", to: "pc", ["cmdId": id, "prompt": phrase, "local": true]) else {
-                    asks[id]?(false, "Không gửi được, máy tính vừa mất kết nối.")
+                    asks[id]?.done(false, "Không gửi được, máy tính vừa mất kết nối.", "")
                     return
                 }
                 try? await Task.sleep(for: .seconds(20))
-                asks[id]?(false, "Máy tính chưa trả lời. Bạn xem trên máy tính có câu hỏi nào đang chờ không nhé.")
+                asks[id]?.done(false, "Máy tính chưa trả lời. Bạn xem trên máy tính có câu hỏi nào đang chờ không nhé.", "")
             }
         }
     }
@@ -310,8 +317,12 @@ final class LinkModel {
     }
 
     private func update(_ id: String, _ state: CommandState, _ message: String, _ progress: CommandProgress = CommandProgress()) {
-        if let done = asks[id] {
-            if state.finished { done(state == .done, state == .done ? message : "Máy tính chưa làm được. \(message)".trimmed) }
+        if let asked = asks[id] {
+            if state.finished { asked.done(state == .done, state == .done ? message : "Máy tính chưa làm được. \(message)".trimmed, progress.image) }
+            else if state == .approval, asked.allowed, !progress.ask.isEmpty {
+                asks[id] = Asked(allowed: false, done: asked.done) // chỉ trả lời thay đúng một câu hỏi
+                Task { _ = await send(id, .allow, progress.ask) }
+            }
             return
         }
         track(id, state, message, progress)
@@ -505,7 +516,7 @@ final class LinkModel {
 
     private func edit(_ id: String, _ change: (inout Transfer) -> Void) {
         if let i = transfers.firstIndex(where: { $0.id == id }) { change(&transfers[i]) }
-        UIApplication.shared.isIdleTimerDisabled = transfers.contains(where: \.active)
+        Awake.set(.files, transfers.contains(where: \.active))
     }
 
     private func add(_ t: Transfer) {

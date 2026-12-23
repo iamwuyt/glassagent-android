@@ -13,6 +13,14 @@ public struct CalmStep: Equatable, Sendable {
     public let left, round: Int
     public let fill: Double
     public let kind: Kind
+
+    public init(label: String, left: Int, round: Int, fill: Double, kind: Kind) {
+        self.label = label
+        self.left = left
+        self.round = round
+        self.fill = fill
+        self.kind = kind
+    }
 }
 
 /// Chỉ tính xem ở mốc này đang làm gì. Cùng công thức với calm.mjs (PC) và Calm.kt (Android).

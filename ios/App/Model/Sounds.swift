@@ -20,6 +20,8 @@ final class Sounds {
     private var players: [String: AVAudioPlayer] = [:]
     private var music: AVAudioPlayer?
     private var bell: AVAudioPlayer?
+    /// Tiếng mưa hoặc tiếng ồn trắng, phát tiếp cả khi tắt màn hình.
+    private var backdrop: AVAudioPlayer?
     private var lastAt: [String: Date] = [:]
     /// Đang nghe micro, ghi âm, đổ chuông hoặc đọc câu trả lời: không phát gì để khỏi lẫn tiếng.
     private var holders: Set<Holder> = []
@@ -30,10 +32,49 @@ final class Sounds {
 
     func hold(_ h: Holder) {
         stop()
+        backdrop?.pause()
         holders.insert(h)
     }
 
-    func release(_ h: Holder) { holders.remove(h) }
+    func release(_ h: Holder) {
+        holders.remove(h)
+        if holders.isEmpty, let backdrop, openBackdrop() { backdrop.play() }
+    }
+
+    // MARK: Tiếng nền
+
+    private func openBackdrop() -> Bool {
+        let session = AVAudioSession.sharedInstance()
+        return (try? session.setCategory(.playback, options: [.mixWithOthers])) != nil && (try? session.setActive(true)) != nil
+    }
+
+    /// `kind` là "rain" hoặc "white". Trả về false khi loa đang bận.
+    func ambient(_ kind: String) -> Bool {
+        guard holders.isEmpty, openBackdrop(), let p = try? AVAudioPlayer(data: Tones.wav(Tones.noise(kind))) else { return false }
+        backdrop?.stop()
+        p.numberOfLoops = -1
+        p.volume = 0.7
+        backdrop = p
+        return p.play()
+    }
+
+    /// Trả về true nếu tiếng nền đang phát.
+    @discardableResult
+    func stopAmbient() -> Bool {
+        guard let b = backdrop else { return false }
+        b.stop()
+        backdrop = nil
+        return true
+    }
+
+    /// Một tiếng chuông pha lê. Người dùng gọi thẳng nên vẫn kêu khi đã tắt tiếng của Lumi.
+    func chime() -> Bool {
+        guard holders.isEmpty, UIApplication.shared.applicationState != .background, let p = try? AVAudioPlayer(data: Tones.wav(Tones.chime())) else { return false }
+        if backdrop == nil { try? AVAudioSession.sharedInstance().setCategory(.ambient) }
+        music?.stop()
+        music = p
+        return p.play()
+    }
 
     func play(_ cue: Cue?) {
         switch cue {
@@ -104,7 +145,7 @@ final class Sounds {
         #endif
         guard settings.soundOn, volume > 0, holders.isEmpty, UIApplication.shared.applicationState != .background else { return false }
         let session = AVAudioSession.sharedInstance()
-        if session.category != .ambient { try? session.setCategory(.ambient) }
+        if backdrop == nil, session.category != .ambient { try? session.setCategory(.ambient) }
         return true
     }
 }
