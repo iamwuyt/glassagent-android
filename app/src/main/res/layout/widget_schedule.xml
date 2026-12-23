@@ -9,5 +9,5 @@
 <TextView android:id="@+id/w_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textSize="30sp" android:textColor="#0B0F19" android:text="08:00" android:fontFamily="sans-serif-medium" />
 <TextView android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="2" android:ellipsize="end" android:includeFontPadding="false" android:textSize="12.5sp" android:textColor="#0B0F19" android:text="Chưa có lịch" android:fontFamily="sans-serif-medium" android:layout_marginTop="2dp"/>
 <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
-<TextView android:id="@+id/w_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textSize="10.5sp" android:textColor="#475569" android:text="Smart Stop: Pin, Wi-Fi, Captcha"  />
+<TextView android:id="@+id/w_sub" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textSize="10sp" android:textColor="#475569" android:text="Smart Stop: Pin, Wi-Fi, Captcha"  />
 </LinearLayout>

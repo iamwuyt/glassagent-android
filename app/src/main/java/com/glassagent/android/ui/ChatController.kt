@@ -1,6 +1,8 @@
 package com.glassagent.android.ui
 
 import android.content.Context
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.runtime.mutableStateListOf
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.Halted
@@ -8,6 +10,7 @@ import com.glassagent.android.agent.local.LocalActionExecutor
 import com.glassagent.android.ai.AiProblem
 import com.glassagent.android.ai.ChatTurn
 import com.glassagent.android.ai.ContextPacker
+import com.glassagent.android.ai.DocText
 import com.glassagent.android.ai.ImageFallbackClient
 import com.glassagent.android.ai.KeyRouter
 import com.glassagent.android.ai.LlmGateway
@@ -17,10 +20,14 @@ import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bridge.Peer
 import com.glassagent.android.data.AppKeySource
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.AttachReader
+import com.glassagent.android.data.Attached
 import com.glassagent.android.data.DailySkills
 import com.glassagent.android.data.Msg
 import com.glassagent.android.data.PendingProblem
+import com.glassagent.android.data.UnreadableFile
 import com.glassagent.android.sound.Sounds
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +36,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /** Gửi tin nhắn cho 4 chế độ và ghi kết quả vào đúng phiên đã hỏi. Mọi hàm chạy trên luồng giao diện. */
 object ChatController {
@@ -41,6 +47,9 @@ object ChatController {
     /** Ảnh đính kèm chờ gửi (JPEG base64) và đường dẫn xem trước. */
     val pendingImages = mutableStateListOf<String>()
 
+    /** Tệp đính kèm đã đọc xong, chỉ dùng cho Chat. */
+    val pendingFiles = mutableStateListOf<Attached>()
+
     private const val CODE_SYSTEM =
         "Bạn là chuyên gia viết website. Trả lời bằng tiếng Việt, kèm đúng một khối mã html đầy đủ dạng ```html ... ``` " +
             "gồm HTML, CSS, JS trong một tệp duy nhất, responsive cho điện thoại, không phụ thuộc tệp ngoài. Không dùng emoji."
@@ -48,7 +57,7 @@ object ChatController {
     /** Lịch sử của phiên kèm tin nhắn vừa thêm (tin này đã nằm trong phiên nên bỏ ra rồi thêm lại kèm ảnh). */
     private fun turns(sid: String, extraUser: String, images: List<String>): List<ChatTurn> {
         val hist = AppState.session(sid)?.messages.orEmpty().dropLast(1).takeLast(12)
-            .map { ChatTurn(if (it.role == "user") "user" else "assistant", it.text) }
+            .map { ChatTurn(if (it.role == "user") "user" else "assistant", it.text + it.fileText) }
         return hist + ChatTurn("user", extraUser, images)
     }
 
@@ -59,9 +68,24 @@ object ChatController {
         return if (t.startsWith("<!DOCTYPE", true) || t.startsWith("<html", true)) t else null
     }
 
+    /** Đọc tệp vừa chọn. Tệp là ảnh thì vào chung với ảnh đính kèm. */
+    fun attach(ctx: Context, uri: Uri) {
+        scope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) { AttachReader.read(ctx, uri) }
+                if (file.text.isEmpty() && ctx.contentResolver.getType(uri)?.startsWith("image/") == true) pendingImages += file.images else pendingFiles += file
+                Sounds.sfx("file_drop")
+            } catch (e: UnreadableFile) {
+                Sounds.sfx("confused_tilt")
+                Toast.makeText(ctx, e.message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     fun send(ctx: Context) {
         val text = AppState.composerDraft.trim()
-        if (text.isEmpty() && pendingImages.isEmpty()) return
+        val files = AppState.mode == com.glassagent.android.data.Mode.CHAT && pendingFiles.isNotEmpty()
+        if (text.isEmpty() && pendingImages.isEmpty() && !files) return
         if (AppState.busy) return
         AppState.composerDraft = ""
         val sid = AppState.currentSessionId
@@ -84,12 +108,15 @@ object ChatController {
         Sounds.sfx("step")
         if (focus?.isActive != true) focus = scope.launch {
             // Nghĩ lâu thì có một đoạn nhạc tập trung.
-            delay(6_000)
+            delay(2_500)
+            Sounds.sfx("thinking_loop")
+            delay(3_500)
             Sounds.track("focus")
         }
         jobs[sid] = scope.launch {
             try {
                 AppState.addMsg(work(), sid, modeKey)
+                if (attempt > 0) Sounds.sfx("sigh_relief") // vừa có mạng lại sau mấy lần thử
                 settle(sid, failed = false)
             } catch (e: CancellationException) {
                 throw e
@@ -168,15 +195,19 @@ object ChatController {
     }
 
     private fun chat(ctx: Context, text: String, sid: String) {
-        val imgs = pendingImages.toList()
+        val photos = pendingImages.toList()
+        val files = pendingFiles.toList()
         pendingImages.clear()
-        val ask = text.ifBlank { "Mô tả giúp tôi ảnh này" }
-        AppState.addMsg(Msg("user", ask, attachments = imgs.map { "ảnh" }), sid)
-        if (imgs.isEmpty()) local(ctx, ask, sid, "chat") { askChat(ask, imgs, sid) } else askChat(ask, imgs, sid)
+        pendingFiles.clear()
+        val ask = text.ifBlank { if (files.isEmpty()) "Mô tả giúp tôi ảnh này" else "Tóm tắt giúp tôi tệp này" }
+        val fileText = files.filter { it.text.isNotBlank() }.joinToString("") { DocText.block(it.name, it.text) }
+        AppState.addMsg(Msg("user", ask, attachments = photos.map { Msg.PHOTO } + files.map { it.name }, fileText = fileText), sid)
+        val images = photos + files.flatMap { it.images }
+        if (images.isEmpty() && fileText.isEmpty()) local(ctx, ask, sid, "chat") { askChat(ask, images, sid) } else askChat(ask + fileText, images, sid)
     }
 
-    private fun askChat(ask: String, imgs: List<String>, sid: String) {
-        val turns = turns(sid, ask, imgs)
+    private fun askChat(ask: String, images: List<String>, sid: String) {
+        val turns = turns(sid, ask, images)
         launch(sid, "chat") {
             val r = LlmGateway.complete(AppState.roleChat.value, turns, ContextPacker.chatSystem(AppState.userName.value), AppState.webSearch.value, AppState.thinking.value, fit = true)
             Msg("ai", r.text, thinking = r.thinking, sources = r.sources)

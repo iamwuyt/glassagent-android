@@ -42,6 +42,9 @@ final class AssistantModel {
         heard = ""
         needsPermission = false
         phase = .listening
+        // Micro chỉ phục vụ được một nơi.
+        app.link.senses.setMic(false)
+        app.talk.cancel()
         sounds.stopMusic()
         sounds.sfx("voice")
         job = Task {
@@ -55,6 +58,8 @@ final class AssistantModel {
                         if text.isEmpty { phase = .idle } else { handle(text) }
                     }
                 )
+            } catch is CancellationError {
+                // Đã đóng khung trợ lý hoặc nghe lại từ đầu trong lúc chờ xin quyền.
             } catch {
                 listener.stop()
                 let p = error as? Listener.Problem
@@ -111,7 +116,7 @@ final class AssistantModel {
             } else if o.text.isEmpty {
                 app.showAssistant = false
             } else {
-                if !o.ok { sounds.sfx("confused_tilt") } else if !app.settings.speakReplies { sounds.sfx("done") }
+                if !o.ok { sounds.sfx("confused_tilt") } else if !app.settings.speakReplies { sounds.sfx(o.text.trimmed.hasSuffix("?") ? "curious" : "done") }
                 show(o.text, ok: o.ok)
             }
         }

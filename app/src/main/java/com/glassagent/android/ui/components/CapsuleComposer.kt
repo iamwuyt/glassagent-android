@@ -8,23 +8,18 @@ import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -43,10 +38,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
@@ -57,16 +53,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.data.AppState
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.Lumi
+import com.glassagent.android.ui.lumi.lumiSeat
 import com.glassagent.android.ui.lumi.rememberLumiMood
 import com.glassagent.android.ui.lumi.tourSpot
+import com.glassagent.android.ui.theme.Inter
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
-import com.glassagent.android.ui.theme.OrangeDark
-import com.glassagent.android.ui.theme.OrangeLight
-import com.glassagent.android.ui.theme.BeVietnam
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Cầu nối xin quyền runtime do MainActivity gán. */
@@ -163,44 +159,43 @@ fun CapsuleComposer(
     statusDots: List<Color> = emptyList(),
     chips: (@Composable () -> Unit)? = null,
     trailingText: String? = null,
-    sendLabel: String? = null,
 ) {
     val p = LocalGlass.current
     val sendCb by rememberUpdatedState(onSend)
     val pill = RoundedCornerShape(50)
     var focused by remember { mutableStateOf(false) }
     val lift = if (p.light && !p.liquid) Modifier.shadow(10.dp, pill, ambientColor = Color(0x1F0F172A), spotColor = Color(0x330F172A)) else Modifier
+    // Màu Tối: viên thuốc xám trung tính như maket, không ánh xanh như các bảng khác.
+    val panel = if (!p.light && !p.liquid) Modifier.background(Color(0xF219191B), pill).border(1.dp, p.border, pill) else Modifier.glassPanel(pill)
     val ring = if (focused) Modifier.border(1.5.dp, Color(0xB8FB923C), pill) else Modifier
-    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 12.dp)) {
         if (voice.holding) {
             GText(
-                if (voice.locked) "Đang nghe, chạm nút cam để gửi" else "Đang nghe, thả tay để gửi, vuốt lên để khóa",
+                if (voice.locked) "Đang nghe, chạm ↑ để gửi" else "Đang nghe, thả tay để gửi, vuốt lên để khóa",
                 modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), size = 11f, color = p.sub, align = TextAlign.Center, maxLines = 1,
             )
         }
         if (chips != null) {
             Row(Modifier.padding(bottom = 6.dp, start = 4.dp)) { chips() }
         }
+        if (!voice.holding && AppState.composerDraft.isEmpty()) HoldRow()
         Row(
-            Modifier.tourSpot("input").fillMaxWidth().height(48.dp).then(lift).glassPanel(pill).then(ring).clip(pill).padding(start = 8.dp, end = 6.dp),
+            Modifier.tourSpot("input").fillMaxWidth().height(54.dp).then(lift).then(panel).then(ring).clip(pill).padding(end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (AppState.currentMessages().isNotEmpty()) {
-                Lumi(28.dp, p.light, mood = rememberLumiMood(voice.holding))
-            }
             if (onPlus != null) {
                 Box(
-                    Modifier.size(32.dp).clip(CircleShape).semantics { contentDescription = "Thêm công cụ" }.tap(onPlus),
-                    contentAlignment = Alignment.Center,
-                ) { GText("+", size = 20f, weight = FontWeight.Normal, color = p.sub, maxLines = 1) }
+                    Modifier.size(width = 29.dp, height = 54.dp).semantics { contentDescription = "Thêm công cụ" }.tap(onPlus).padding(start = 16.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) { GText("+", size = 13f, weight = FontWeight.Normal, color = p.text.copy(alpha = 0.8f), maxLines = 1) }
             }
-            Box(Modifier.weight(1f).padding(horizontal = 6.dp), contentAlignment = Alignment.CenterStart) {
-                if (AppState.composerDraft.isEmpty()) GText(hint, size = 13f, color = p.sub, maxLines = 1)
+            Box(Modifier.weight(1f).padding(start = if (onPlus == null) 16.dp else 0.dp, end = 6.dp), contentAlignment = Alignment.CenterStart) {
+                if (AppState.composerDraft.isEmpty()) GText(hint, size = 12.5f, color = p.text.copy(alpha = 0.8f), maxLines = 1)
                 BasicTextField(
                     value = AppState.composerDraft,
                     onValueChange = { AppState.composerDraft = it },
                     maxLines = 2,
-                    textStyle = TextStyle(color = p.text, fontSize = 13.sp, fontFamily = BeVietnam),
+                    textStyle = TextStyle(color = p.text, fontSize = 12.5.sp, fontFamily = Inter),
                     cursorBrush = SolidColor(Orange),
                     modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
                 )
@@ -213,43 +208,50 @@ fun CapsuleComposer(
                     statusDots.forEach { Dot(it, 8) }
                 }
             }
-            if (sendLabel != null) {
-                GBtn(sendLabel, sendCb, warm = true, size = 12f, weight = FontWeight.Bold, shape = pill, h = 14.dp, v = 6.dp)
-            } else {
-                SendButton(voice, sendCb)
-            }
+            SendButton(voice, sendCb)
         }
     }
+}
+
+/** Dòng nhắc ngay trên ô nhập: cách nói, và độ trễ khi đang nối PC. Bắt đầu gõ thì ẩn đi. */
+@Composable
+private fun HoldRow() {
+    val sub = LocalGlass.current.onWpSub
+    Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        GText("Nhấn giữ ↑ để nói · Vuốt lên khóa", modifier = Modifier.weight(1f), size = 10.5f, color = sub, maxLines = 1)
+        if (PcBridge.connected) {
+            val ms = PcBridge.latencyMs
+            GText(
+                if (ms > 0) "LAN $ms ms" else "LAN", size = 10.5f, color = sub, maxLines = 1,
+                modifier = Modifier.semantics { contentDescription = "Đang nối ${PcBridge.pcName}" },
+            )
+        }
+    }
+}
+
+private fun DrawScope.arrowUp(ink: Color) {
+    val x = size.width / 2
+    val wing = size.width * 0.36f
+    val top = size.height * 0.08f
+    val w = 1.7.dp.toPx()
+    drawLine(ink, Offset(x, size.height * 0.94f), Offset(x, top), w, StrokeCap.Round)
+    drawLine(ink, Offset(x - wing, top + wing), Offset(x, top), w, StrokeCap.Round)
+    drawLine(ink, Offset(x + wing, top + wing), Offset(x, top), w, StrokeCap.Round)
 }
 
 /** Vuốt lên quá chừng này khi đang giữ nút thì khóa micro. */
 private val LOCK_SLIDE = 56.dp
 
+/** Nút gửi: mũi tên nằm giữa vòng Lumi, như Tab 5 của maket. Đang nghe thì vòng chuyển sang màu cam. */
 @Composable
 private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
     val tapCb by rememberUpdatedState(onTapSend)
-    val transition = rememberInfiniteTransition(label = "pulse")
-    val ringScale by transition.animateFloat(
-        initialValue = 1f, targetValue = 1.5f,
-        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "ringScale",
-    )
-    val ringAlpha by transition.animateFloat(
-        initialValue = 0.5f, targetValue = 0f,
-        animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "ringAlpha",
-    )
-    Box(Modifier.tourSpot("send").size(32.dp), contentAlignment = Alignment.Center) {
-        if (voice.holding) {
-            Box(
-                Modifier.size(32.dp).graphicsLayer {
-                    scaleX = ringScale
-                    scaleY = ringScale
-                    alpha = ringAlpha
-                }.clip(CircleShape).background(Orange)
-            )
-        }
+    val p = LocalGlass.current
+    Box(Modifier.tourSpot("send").size(44.dp), contentAlignment = Alignment.Center) {
+        Lumi(44.dp, p.light, Modifier.lumiSeat(AppState.currentMessages().isNotEmpty()), mood = rememberLumiMood(voice.holding), eyes = false)
         Box(
-            Modifier.size(32.dp).scale(if (voice.holding) 1.06f else 1f)
-                .background(Orange, CircleShape).clip(CircleShape).semantics { contentDescription = "Gửi, giữ để nói" }
+            Modifier.size(44.dp).scale(if (voice.holding) 1.1f else 1f)
+                .clip(CircleShape).semantics { contentDescription = "Gửi, giữ để nói" }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -274,6 +276,6 @@ private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
                     }
                 },
             contentAlignment = Alignment.Center,
-        ) { GText(if (voice.locked) "■" else "↑", size = if (voice.locked) 12f else 16f, weight = FontWeight.Bold, color = Color.White, maxLines = 1) }
+        ) { Canvas(Modifier.size(11.dp)) { arrowUp(p.text) } }
     }
 }

@@ -48,6 +48,12 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # Nút Chia sẻ của Ảnh, Tệp và các app khác: mở ảnh hoặc tài liệu bằng GlassAgent.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Ảnh và tài liệu
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image, com.adobe.pdf, public.text, org.openxmlformats.wordprocessingml.document, org.openxmlformats.spreadsheetml.sheet, org.openxmlformats.presentationml.presentation]
         CFBundleURLTypes:
           - CFBundleURLName: com.glassagent.ios
             CFBundleURLSchemes: [glassagent]
@@ -59,8 +65,9 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         NSLocalNetworkUsageDescription: GlassAgent nối với máy tính của bạn trong cùng mạng Wi-Fi để ra lệnh và chuyển ảnh, video.
-        NSCameraUsageDescription: Dùng máy ảnh để quét mã QR ghép nối trên máy tính.
-        NSMicrophoneUsageDescription: Dùng micro để nghe yêu cầu bạn nói với trợ lý.
+        NSCameraUsageDescription: Dùng máy ảnh để quét mã QR ghép nối và cho máy tính xem hình khi bạn bật.
+        NSMicrophoneUsageDescription: Dùng micro để nghe yêu cầu bạn nói với trợ lý hoặc ra lệnh cho máy tính.
+        NSFaceIDUsageDescription: Xác nhận đúng là bạn trước khi cho phép một việc trên máy tính.
         NSSpeechRecognitionUsageDescription: Chuyển lời nói của bạn thành chữ để trợ lý hiểu yêu cầu.
         NSPhotoLibraryAddUsageDescription: Lưu ảnh, video nhận từ máy khác vào thư viện Ảnh.
         NSRemindersFullAccessUsageDescription: Tạo lời nhắc khi bạn yêu cầu trợ lý.
@@ -72,7 +79,6 @@ targets:
     sources:
       - Widgets
       - Shared
-      - App/Views/LumiView.swift
     dependencies:
       - package: GlassCore
       - sdk: SwiftUI.framework

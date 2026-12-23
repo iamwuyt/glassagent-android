@@ -1,5 +1,6 @@
 package com.glassagent.android
 
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -7,30 +8,29 @@ import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.content.ComponentName
-import com.glassagent.android.agent.GlassAccessibilityService
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -38,21 +38,26 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import com.glassagent.android.agent.GlassAccessibilityService
+import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bridge.QrPairingScanner
 import com.glassagent.android.bridge.RemoteMicCamStreamer
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
 import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.components.HistoryDrawer
-import com.glassagent.android.ui.components.RunLogSheet
 import com.glassagent.android.ui.components.ModeMenu
 import com.glassagent.android.ui.components.Perms
+import com.glassagent.android.ui.components.RunLogSheet
 import com.glassagent.android.ui.components.SettingsSheet
 import com.glassagent.android.ui.components.TopBar
 import com.glassagent.android.ui.lumi.IntroScreen
+import com.glassagent.android.ui.lumi.LanMeet
+import com.glassagent.android.ui.lumi.LumiFlightLayer
 import com.glassagent.android.ui.lumi.Splash
 import com.glassagent.android.ui.lumi.Tour
 import com.glassagent.android.ui.lumi.Welcome
+import com.glassagent.android.ui.lumi.lumiGazeSource
 import com.glassagent.android.ui.screens.AgentWorkspace
 import com.glassagent.android.ui.screens.ChatWorkspace
 import com.glassagent.android.ui.screens.CodeWorkspace
@@ -62,14 +67,15 @@ import com.glassagent.android.ui.theme.BackdropBlurSupported
 import com.glassagent.android.ui.theme.GlassTheme
 import com.glassagent.android.ui.theme.RippleLayer
 import com.journeyapps.barcodescanner.ScanContract
-import kotlinx.coroutines.launch
 import java.io.File
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var streamer: RemoteMicCamStreamer? = null
 
     private var imageCb: ((Uri?) -> Unit)? = null
     private var mediaCb: ((List<Uri>) -> Unit)? = null
+    private var fileCb: ((Uri?) -> Unit)? = null
     private var importCb: ((String?) -> Unit)? = null
     private var qrCb: ((String?) -> Unit)? = null
     private var permCb: (() -> Unit)? = null
@@ -84,6 +90,9 @@ class MainActivity : ComponentActivity() {
     }
     private val manyMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         mediaCb?.invoke(uris); mediaCb = null
+    }
+    private val fileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        fileCb?.invoke(uri); fileCb = null
     }
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val text = try {
@@ -139,6 +148,7 @@ class MainActivity : ComponentActivity() {
             mediaCb = cb
             manyMediaLauncher.launch(arrayOf("image/*", "video/*"))
         }
+        Pickers.pickFile = { cb -> fileCb = cb; fileLauncher.launch(arrayOf("*/*")) }
         Pickers.importText = { cb -> importCb = cb; importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
         Pickers.exportText = { name, content, _ ->
             if (name.startsWith("image:")) {
@@ -229,6 +239,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (isFinishing) com.glassagent.android.sound.Sounds.sfx("app_close")
         com.glassagent.android.overlay.AppForeground.inApp.value = false
         super.onPause()
     }
@@ -270,7 +281,13 @@ class MainActivity : ComponentActivity() {
                 isAppearanceLightNavigationBars = darkIcons
             }
         }
-        Box(Modifier.fillMaxSize()) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                AppState.tickClock()
+                kotlinx.coroutines.delay(60_000)
+            }
+        }
+        Box(Modifier.fillMaxSize().lumiGazeSource()) {
             AppBackground(wallpaper)
             RippleLayer(AppState.ripple.value) {
                 Column(
@@ -287,6 +304,7 @@ class MainActivity : ComponentActivity() {
                             Mode.AGENT -> AgentWorkspace()
                             Mode.CODE -> CodeWorkspace()
                         }
+                        if (Welcome.intro == null && !Welcome.touring) LanMeet(Modifier.align(Alignment.TopCenter))
                     }
                 }
                 Box(Modifier.fillMaxSize().statusBarsPadding()) { ModeMenu() }
@@ -294,11 +312,12 @@ class MainActivity : ComponentActivity() {
                 SettingsSheet()
                 RunLogSheet()
             }
+            LumiFlightLayer(AppState.isLightGlass())
             LaunchedEffect(AppState.busy) { if (AppState.busy) Welcome.stepAside() }
             val steps = remember { Welcome.steps(this@MainActivity) }
             if (Welcome.touring) Tour(steps, AppState.isLightGlass(), onDone = Welcome::closeTour)
             Welcome.intro?.let { IntroScreen(it, Welcome::closeIntro) }
-            if (Welcome.splash) Splash(AppState.userName.value.trim(), AppState.isLightGlass(), Welcome::closeSplash)
+            if (Welcome.splash) Splash(AppState.userName.value.trim(), PcBridge.splashLine(), AppState.isLightGlass(), Welcome::closeSplash)
         }
     }
 }

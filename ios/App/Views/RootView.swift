@@ -1,5 +1,4 @@
 import GlassCore
-import PhotosUI
 import SwiftUI
 
 struct RootView: View {
@@ -14,14 +13,18 @@ struct RootView: View {
     var body: some View {
         @Bindable var app = app
         ZStack {
-            Backdrop(theme: app.settings.theme)
+            Backdrop(theme: app.wallpaper)
             VStack(spacing: 0) {
                 TopBar(openHistory: { open(.history) }, openSettings: { open(.settings) })
                 if let run = LiveRun.front(link.runs) { MiniBar(run: run).transition(.move(edge: .top).combined(with: .opacity)) }
+                if let html = app.current.html { WebPanel(html: html) }
                 if app.current.messages.isEmpty { EmptyState(openFiles: { sheet = .files }) } else { Transcript() }
                 Composer(openFiles: { sheet = .files })
             }
         }
+        .background { FingerSource().allowsHitTesting(false) }
+        .overlay { LumiFlightLayer(light: app.settings.look.scheme(over: app.wallpaper) == .light, mood: app.lumiMood) }
+        .overlay(alignment: .top) { LanMeet(ready: app.settled && LiveRun.front(link.runs) == nil).padding(.top, 52) }
         .overlay(alignment: .top) { if !link.notice.isEmpty { NoticeBanner() } }
         .sheet(item: $sheet) { s in
             switch s {
@@ -53,6 +56,8 @@ struct RootView: View {
         #if DEBUG
         .onAppear { if let s = Demo.sheet { sheet = s } }
         .overlay { if Demo.name == "live" { LockScreenDemo() } }
+        .overlay { if Demo.name == "faces" { FacesDemo() } }
+        .overlay(alignment: .top) { if Demo.name == "lan" { LanMeetCard(names: ["iPhone này", "PC của Quýt"], latency: 6, from: 4) {}.padding(.top, 52) } }
         #endif
     }
 
@@ -66,10 +71,10 @@ struct RootView: View {
 
     @ViewBuilder
     private var opening: some View {
-        let light = app.settings.look.scheme(over: app.settings.theme) == .light
+        let light = app.settings.look.scheme(over: app.wallpaper) == .light
         switch app.opening {
         case .waiting: SplashFrame.ground(light).ignoresSafeArea()
-        case .splash: SplashView(name: app.settings.userName, light: light) { app.closeSplash() }
+        case .splash: SplashView(name: app.settings.userName, lan: link.splashLine, light: light) { app.closeSplash() }
         case .done: EmptyView()
         }
     }
@@ -107,7 +112,7 @@ private struct TopBar: View {
     var body: some View {
         HStack(spacing: 2) {
             button("line.3.horizontal", "Lịch sử", openHistory)
-            if !app.current.messages.isEmpty { LumiView(size: 28, light: lightBar, mood: app.lumiMood).padding(.trailing, 4) }
+            if !app.current.messages.isEmpty { LumiView(size: 30, light: lightBar, mood: app.lumiMood).padding(.trailing, 4) }
             modeMenu.tourSpot("mode")
             Spacer(minLength: 0)
             button("plus", "Cuộc trò chuyện mới") {
@@ -117,17 +122,17 @@ private struct TopBar: View {
             button("gearshape", "Cài đặt", openSettings).tourSpot("settings")
         }
         .padding(.horizontal, 8).frame(height: 52)
-        .foregroundStyle(look == .liquid ? app.settings.theme.ink : Color.primary)
+        .foregroundStyle(look == .liquid ? app.wallpaper.ink : Color.primary)
         .background { fill.ignoresSafeArea(edges: .top) }
-        .overlay(alignment: .bottom) { Divider() }
+        .overlay(alignment: .bottom) { Rectangle().fill((look == .liquid ? app.wallpaper.ink : Color.primary).opacity(0.1)).frame(height: 1).padding(.horizontal, 18) }
     }
 
-    private var lightBar: Bool { look == .liquid ? app.settings.theme.light : look == .light }
+    private var lightBar: Bool { look == .liquid ? app.wallpaper.light : look == .light }
 
     private var fill: Color {
         switch look {
         case .light: return .white
-        case .dark: return Color(hex: 0x0B0F17)
+        case .dark: return .black
         case .liquid: return .clear
         }
     }
@@ -145,8 +150,8 @@ private struct TopBar: View {
             }
         } label: {
             HStack(spacing: 6) {
-                Text(app.current.mode.label).font(.headline)
-                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).opacity(0.6)
+                Text(app.current.mode.label).font(.callout.weight(.semibold))
+                Image(systemName: "arrowtriangle.down.fill").font(.system(size: 8)).opacity(0.6)
                 if app.current.mode == .device { Circle().fill(link.online ? .green : .red).frame(width: 8, height: 8) }
             }
             .padding(.horizontal, 6).frame(height: 44).contentShape(Rectangle())
@@ -157,7 +162,7 @@ private struct TopBar: View {
 
     private func button(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 18, weight: .medium)).frame(width: 44, height: 44).contentShape(Rectangle())
+            Image(systemName: icon).font(.system(size: 15, weight: .regular)).opacity(0.75).frame(width: 40, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel(label)
     }
@@ -191,6 +196,8 @@ private struct EmptyState: View {
     private var suggestions: [(String, String)] {
         switch app.current.mode {
         case .chat: return [("Lên kế hoạch hôm nay", "Giúp mình lên kế hoạch cho hôm nay. Các việc cần làm: "), ("Soạn email", "Soạn giúp mình một email về việc ")]
+        case .image: return [("Ảnh sản phẩm", "Ảnh chụp sản phẩm trên nền sáng: "), ("Phong cảnh", "Hồ nước trên núi lúc bình minh, sương mỏng, ánh nắng ấm")]
+        case .code: return [("Landing Page", "Viết trang giới thiệu cho "), ("Tính Lãi", "Viết trang tính lãi tiết kiệm: nhập số tiền, lãi suất, kỳ hạn rồi hiện số tiền nhận được")]
         case .agent: return [("So sánh sản phẩm", "So sánh giúp mình các sản phẩm: "), ("Tìm hiểu chủ đề", "Tìm hiểu và tóm tắt giúp mình về ")]
         case .device: return []
         }
@@ -199,10 +206,13 @@ private struct EmptyState: View {
     var body: some View {
         GeometryReader { g in
             ScrollView {
-                VStack(spacing: 18) {
-                    LumiView(size: device ? 88 : 120, light: app.settings.theme.light, mood: app.lumiMood ?? (winking ? .wink : nil), activity: app.draft)
+                VStack(spacing: 14) {
+                    LumiView(size: device ? 88 : 142, light: app.wallpaper.light, mood: app.lumiMood ?? (winking ? .wink : nil), activity: app.draft, follow: true, pokes: pokes)
                         .offset(y: up ? -6 : 0)
                         .tourSpot("lumi")
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { LumiFlight.shared.home = $0 }
+                        .onAppear { LumiFlight.shared.enterHome() }
+                        .onDisappear { LumiFlight.shared.leaveHome() }
                         .onTapGesture { poke() }
                         .accessibilityAddTraits(.isButton).accessibilityLabel("Chạm vào Lumi")
                         .task(id: pokes) {
@@ -210,14 +220,14 @@ private struct EmptyState: View {
                             try? await Task.sleep(for: .seconds(1.4))
                             if !Task.isCancelled { winking = false }
                         }
-                    Text(greeting).font(.title3.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
-                    if app.config.allKeys.isEmpty && !device { keyHint }
+                    Text(greeting).font(.callout.weight(.medium)).multilineTextAlignment(.center).padding(.horizontal, 32)
+                    if app.config.allKeys.isEmpty && !device && app.current.mode != .image { keyHint }
                     if !suggestions.isEmpty { chips }
                     if device { DeviceShortcuts(openFiles: openFiles) }
                 }
                 .padding(.vertical, 24)
                 .frame(maxWidth: .infinity, minHeight: device ? nil : g.size.height)
-                .foregroundStyle(app.settings.theme.ink)
+                .foregroundStyle(app.wallpaper.ink)
             }
             .scrollDismissesKeyboard(.interactively)
         }
@@ -229,14 +239,14 @@ private struct EmptyState: View {
 
     private var keyHint: some View {
         Text("Thêm API Key trong Cài đặt để bắt đầu, hoặc ghép nối máy tính rồi lấy key từ đó.")
-            .font(.subheadline).opacity(0.75).multilineTextAlignment(.center).padding(.horizontal, 40)
+            .font(.footnote).opacity(0.7).multilineTextAlignment(.center).padding(.horizontal, 40)
     }
 
     private var chips: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             ForEach(suggestions, id: \.0) { s in
                 Button { app.draft = s.1 } label: {
-                    Text(s.0).font(.footnote.weight(.medium)).lineLimit(1).padding(.horizontal, 14).frame(height: 38).contentShape(Capsule())
+                    Text(s.0).font(.caption.weight(.medium)).lineLimit(1).padding(.horizontal, 12).frame(height: 32).contentShape(Capsule())
                 }
                 .buttonStyle(.plain).replySurface(Capsule())
             }
@@ -305,11 +315,11 @@ private struct Transcript: View {
             ScrollView {
                 LazyVStack(spacing: 14) {
                     ForEach(app.current.messages) { MessageView(message: $0) }
-                    if app.busy && app.current.messages.last?.fromUser == true { ProgressView().tint(app.settings.theme.ink).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 8) }
+                    if app.busy && app.current.messages.last?.fromUser == true { ProgressView().tint(app.wallpaper.ink).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 8) }
                     if let p = app.problems[app.current.id] { ProblemCard(id: app.current.id, pending: p) }
                     Color.clear.frame(height: 1).id("end")
                 }
-                .padding(.horizontal, 16).padding(.vertical, 12)
+                .padding(.horizontal, 18).padding(.vertical, 12)
             }
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
@@ -322,16 +332,19 @@ private struct Transcript: View {
 struct MessageView: View {
     let message: Message
     @State private var showThinking = false
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         if message.fromUser {
             VStack(alignment: .trailing, spacing: 4) {
+                ForEach(message.files ?? [], id: \.self) { Label($0, systemImage: "doc.text").font(.caption).lineLimit(1).truncationMode(.middle) }
                 if message.imageCount > 0 { Label("\(message.imageCount) ảnh", systemImage: "photo").font(.caption) }
                 Text(message.text).textSelection(.enabled)
             }
-            .padding(.horizontal, 16).padding(.vertical, 11)
-            .foregroundStyle(.white)
-            .background(Color.lumiDeep, in: RoundedRectangle(cornerRadius: 22))
+            .font(.subheadline)
+            .padding(.horizontal, 16).padding(.vertical, 9)
+            .foregroundStyle(scheme == .light ? Color(hex: 0x0F172A) : .white)
+            .background(Color.lumiOrange.opacity(0.85), in: RoundedRectangle(cornerRadius: 22))
             .frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 48)
         } else {
             VStack(alignment: .leading, spacing: 10) {
@@ -342,14 +355,19 @@ struct MessageView: View {
                         Text(t).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     }.font(.footnote)
                 }
+                if let image = message.image { PictureView(file: image) }
                 if !message.text.isEmpty { MarkdownText(message.text).foregroundStyle(message.failed ? AnyShapeStyle(Color.lumiAccent) : AnyShapeStyle(.primary)) }
                 if !message.sources.isEmpty { Text("Nguồn: " + message.sources.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary) }
-                if !message.by.isEmpty { Text(message.by).font(.caption2).foregroundStyle(.secondary) }
             }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .font(.subheadline)
+            .padding(.horizontal, 16).padding(.vertical, 11)
             .replySurface(RoundedRectangle(cornerRadius: 22))
-            .contextMenu { if !message.text.isEmpty { Button("Sao chép", systemImage: "doc.on.doc") { copy() } } }
+            // Tên và model nằm trong menu nhấn giữ, bong bóng chỉ còn câu trả lời như maket.
+            .contextMenu {
+                if !message.text.isEmpty { Button("Sao chép", systemImage: "doc.on.doc") { copy() } }
+                if !message.by.isEmpty { Text(message.by) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.trailing, 40)
         }
     }
 
@@ -437,137 +455,5 @@ struct MarkdownText: View {
             out += a
         }
         return out
-    }
-}
-
-private struct Composer: View {
-    @Environment(AppModel.self) private var app
-    @Environment(LinkModel.self) private var link
-    @State private var picks: [PhotosPickerItem] = []
-    @State private var picking = false
-    @FocusState private var focused: Bool
-    let openFiles: () -> Void
-
-    var body: some View {
-        let device = app.current.mode == .device
-        VStack(spacing: 8) {
-            if device && link.targets.count > 1 { targetPicker }
-            if !app.pendingImages.isEmpty { attachments }
-            HStack(alignment: .bottom, spacing: 8) {
-                field(device ? "Ra lệnh cho \(link.name(of: app.settings.target))…" : app.current.mode == .agent ? "Giao việc cho Lumi…" : "Hỏi Lumi…").tourSpot("input")
-                if app.busy {
-                    circle("stop.fill", "Dừng") {
-                        app.stop()
-                        sounds.sfx("reject_cancel")
-                    }
-                } else {
-                    circle("arrow.up", "Gửi") { focused = nothing; app.send() }.tourSpot("send")
-                }
-            }
-        }
-        .padding(.horizontal, 14).padding(.bottom, 8)
-        .photosPicker(isPresented: $picking, selection: $picks, maxSelectionCount: 4, matching: .images)
-        .onChange(of: picks) { _, items in
-            guard !items.isEmpty else { return }
-            picks = []
-            Task {
-                for i in items {
-                    if let d = try? await i.loadTransferable(type: Data.self), let jpeg = Self.shrink(d) { app.pendingImages.append(jpeg) }
-                }
-                sounds.sfx("file_drop")
-            }
-        }
-        .onChange(of: link.targets.map(\.id)) { _, ids in
-            if link.online && !ids.contains(app.settings.target) { app.settings.target = "pc" }
-        }
-    }
-
-    private var nothing: Bool { app.draft.trimmed.isEmpty && app.pendingImages.isEmpty }
-
-    private func field(_ hint: String) -> some View {
-        @Bindable var app = app
-        return HStack(alignment: .bottom, spacing: 2) {
-            if !app.current.messages.isEmpty {
-                LumiView(size: 28, light: app.settings.look.scheme(over: app.settings.theme) == .light, mood: app.lumiMood, activity: app.draft)
-                    .padding(.leading, 8).frame(height: 50)
-            }
-            plusMenu
-            TextField(hint, text: $app.draft, axis: .vertical).lineLimit(1...6).focused($focused).padding(.vertical, 14)
-            if nothing && !app.busy {
-                Button { focused = false; app.showAssistant = true } label: {
-                    Image(systemName: "mic").font(.system(size: 18, weight: .medium)).frame(width: 42, height: 50).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityLabel("Nói với Lumi")
-            }
-        }
-        .padding(.horizontal, 6)
-        .glass(RoundedRectangle(cornerRadius: 25))
-    }
-
-    private func circle(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(width: 50, height: 50).background(Color.lumiOrange, in: Circle())
-        }
-        .buttonStyle(.plain).accessibilityLabel(label)
-    }
-
-    private var plusMenu: some View {
-        Menu {
-            if app.current.mode == .device {
-                Button("Gửi ảnh, video", systemImage: "photo.on.rectangle") { openFiles() }
-                Button("Gửi nội dung vừa sao chép", systemImage: "doc.on.clipboard") { link.sendClipboard() }
-            } else {
-                @Bindable var app = app
-                Button("Đính kèm ảnh", systemImage: "photo") { picking = true }
-                Toggle("Tìm kiếm trên mạng (Gemini)", systemImage: "globe", isOn: $app.settings.web)
-                Toggle("Suy nghĩ kỹ", systemImage: "brain", isOn: $app.settings.think)
-            }
-        } label: {
-            Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).frame(width: 42, height: 50).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain).accessibilityLabel("Thêm")
-    }
-
-    private var targetPicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(link.targets) { p in
-                    let on = p.id == app.settings.target
-                    Button { app.settings.target = p.id } label: {
-                        Label(p.name, systemImage: p.platform == "pc" ? "desktopcomputer" : "iphone.gen2")
-                            .font(.footnote.weight(on ? .semibold : .regular)).padding(.horizontal, 14).frame(height: 36)
-                            .foregroundStyle(on ? Color.lumiAccent : Color.primary)
-                    }
-                    .buttonStyle(.plain).glass(Capsule(), interactive: true)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-        }
-        .scrollClipDisabled()
-    }
-
-    private var attachments: some View {
-        HStack {
-            ForEach(Array(app.pendingImages.enumerated()), id: \.offset) { i, d in
-                if let img = UIImage(data: d) {
-                    Image(uiImage: img).resizable().scaledToFill().frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 12))
-                        .overlay(alignment: .topTrailing) {
-                            Button { app.pendingImages.remove(at: i) } label: { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6)) }
-                                .accessibilityLabel("Bỏ ảnh")
-                        }
-                }
-            }
-            Spacer()
-        }
-    }
-
-    /// Thu nhỏ còn tối đa 1600 điểm ảnh để gửi nhanh và không vượt giới hạn của hãng.
-    private static func shrink(_ d: Data) -> Data? {
-        guard let img = UIImage(data: d) else { return nil }
-        let k = min(1, 1600 / max(img.size.width, img.size.height))
-        let size = CGSize(width: img.size.width * k, height: img.size.height * k)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
     }
 }

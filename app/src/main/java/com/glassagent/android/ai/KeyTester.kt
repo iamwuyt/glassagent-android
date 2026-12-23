@@ -13,7 +13,7 @@ data class KeyTestResult(
 ) {
     fun summary(): String = if (ok) {
         "Kết nối thành công · " + latencyMs + " ms · model " + modelTested + " · key dùng được " + modelsCount + " model" +
-            (if (warning.isNotBlank()) "\n⚠ " + warning else "")
+            (if (warning.isNotBlank()) "\nLưu ý: " + warning else "")
     } else {
         "Không kết nối được: " + error
     }

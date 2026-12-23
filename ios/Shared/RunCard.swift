@@ -8,7 +8,7 @@ struct StillLumi: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        let drawing = LumiDrawing(time: 0.4, mood: mood, light: scheme == .light, speed: 1, blink: 0, symbols: true)
+        let drawing = LumiDrawing(time: 0.4, frame: LumiFrame(mood: mood, flow: 0.4), light: scheme == .light)
         Canvas { ctx, s in drawing.draw(in: ctx, size: min(s.width, s.height)) }
             .aspectRatio(1, contentMode: .fit)
             .accessibilityHidden(true)
@@ -89,20 +89,21 @@ struct RunButtons: View {
     var body: some View {
         if !card.ask.isEmpty {
             button("Từ chối", .deny, main: false)
-            button("Cho phép", .allow, main: true)
+            Button(intent: RunAllowIntent(run, ask: card.ask)) { label("Cho phép", main: true) }.buttonStyle(.plain)
         } else if card.control, card.phase == .working {
             button("Tạm dừng", .pause, main: false)
-        } else if card.control, card.phase == .paused {
+        } else if card.control, card.held {
             button("Tiếp tục", .resume, main: true)
         }
     }
 
     private func button(_ title: String, _ action: RunAction, main: Bool) -> some View {
-        Button(intent: RunControlIntent(run, action, ask: card.ask)) {
-            Text(title).font(.footnote.weight(.semibold)).padding(.horizontal, 14).frame(height: 32)
-                .foregroundStyle(main ? Color.white : Color.primary)
-                .background(main ? AnyShapeStyle(Color.lumiDeep) : AnyShapeStyle(Color.primary.opacity(0.1)), in: Capsule())
-        }
-        .buttonStyle(.plain)
+        Button(intent: RunControlIntent(run, action, ask: card.ask)) { label(title, main: main) }.buttonStyle(.plain)
+    }
+
+    private func label(_ title: String, main: Bool) -> some View {
+        Text(title).font(.footnote.weight(.semibold)).padding(.horizontal, 14).frame(height: 32)
+            .foregroundStyle(main ? Color.white : Color.primary)
+            .background(main ? AnyShapeStyle(Color.lumiAllow) : AnyShapeStyle(Color.primary.opacity(0.1)), in: Capsule())
     }
 }

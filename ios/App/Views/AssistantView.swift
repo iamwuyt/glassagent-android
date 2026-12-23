@@ -20,7 +20,7 @@ struct AssistantView: View {
 
     var body: some View {
         ZStack {
-            Backdrop(theme: app.settings.theme)
+            Backdrop(theme: app.wallpaper)
             VStack(spacing: 18) {
                 HStack {
                     Label(link.online ? link.name(of: "pc") : "Chưa nối máy tính", systemImage: "desktopcomputer").font(.footnote).foregroundStyle(.secondary)
@@ -46,7 +46,7 @@ struct AssistantView: View {
                 .padding(.horizontal, 18).frame(height: 50).glass(Capsule())
             }
             .padding(20)
-            .foregroundStyle(app.settings.theme.ink)
+            .foregroundStyle(app.wallpaper.ink)
         }
         .onAppear { if !Self.demo { assistant.listen() } }
         .onDisappear { assistant.close() }
@@ -81,7 +81,7 @@ struct AssistantView: View {
         return Button {
             if assistant.phase == .listening { assistant.finishListening() } else if !busy { assistant.listen() }
         } label: {
-            LumiView(size: 170, light: app.settings.theme.light, mood: mood)
+            LumiView(size: 170, light: app.wallpaper.light, mood: mood)
                 .scaleEffect(1 + CGFloat(assistant.level) * 0.14)
                 .contentShape(Circle())
         }

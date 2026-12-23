@@ -3,15 +3,48 @@ import Observation
 import SwiftUI
 
 enum Mode: String, Codable, CaseIterable, Identifiable {
-    case chat, agent, device
+    case chat, image, agent, code, device
     var id: String { rawValue }
 
-    var label: String { ["chat": "Chat", "agent": "Agent", "device": "Máy tính"][rawValue]! }
-    var hint: String {
-        ["chat": "Trò chuyện, tìm kiếm, đọc ảnh", "agent": "Điều phối chia việc cho Sub-Agent", "device": "Ra lệnh cho PC hoặc Android"][rawValue]!
+    var label: String {
+        switch self {
+        case .chat: return "Chat"
+        case .image: return "Tạo ảnh"
+        case .agent: return "Agent"
+        case .code: return "Code Web"
+        case .device: return "Máy tính"
+        }
     }
-    var icon: String { ["chat": "bubble.left", "agent": "point.3.connected.trianglepath.dotted", "device": "desktopcomputer"][rawValue]! }
-    var color: Color { [Mode.chat: .orange, .agent: .cyan, .device: .green][self]! }
+
+    var hint: String {
+        switch self {
+        case .chat: return "Trò chuyện, tìm kiếm, đọc ảnh và tệp"
+        case .image: return "Vẽ ảnh từ lời mô tả"
+        case .agent: return "Điều phối chia việc cho Sub-Agent"
+        case .code: return "Viết trang web và xem thử ngay"
+        case .device: return "Ra lệnh cho PC hoặc Android"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .chat: return "bubble.left"
+        case .image: return "photo.artframe"
+        case .agent: return "point.3.connected.trianglepath.dotted"
+        case .code: return "chevron.left.forwardslash.chevron.right"
+        case .device: return "desktopcomputer"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .chat: return .orange
+        case .image: return .pink
+        case .agent: return .cyan
+        case .code: return .indigo
+        case .device: return .green
+        }
+    }
 }
 
 struct Message: Codable, Identifiable, Equatable {
@@ -32,6 +65,9 @@ struct Message: Codable, Identifiable, Equatable {
     var by = ""
     var failed = false
     var imageCount = 0
+    /// Tên và chữ của các tệp gửi kèm. Để trống được vì các cuộc đã lưu từ bản cũ không có.
+    var files: [String]?
+    var fileText: String?
     var parts: [Part] = []
     /// Lệnh gửi sang máy khác.
     var commandId: String?
@@ -39,6 +75,8 @@ struct Message: Codable, Identifiable, Equatable {
     var device = ""
     /// Lúc gửi lệnh; các lệnh đã lưu từ bản cũ không có.
     var at: Date?
+    /// Tên tệp ảnh Lumi đã vẽ, nằm trong `Pictures`.
+    var image: String?
 }
 
 struct Conversation: Codable, Identifiable, Equatable {
@@ -48,6 +86,8 @@ struct Conversation: Codable, Identifiable, Equatable {
     var messages: [Message] = []
     /// Để trống được vì các cuộc đã lưu từ bản cũ không có mục này.
     var pinned: Bool?
+    /// Trang web đang viết trong chế độ Code Web.
+    var html: String?
 
     var title: String { messages.first { $0.fromUser }.map { String($0.text.prefix(60)) } ?? "Cuộc trò chuyện mới" }
 }
@@ -60,13 +100,29 @@ struct PendingProblem {
     let retry: @MainActor () -> Void
 }
 
+/// Một câu hỏi đủ thông tin để hỏi lại khi lỗi.
+private struct Question {
+    let mode: Mode
+    var turns: [ChatTurn]
+    /// Chỉ dùng khi tạo ảnh.
+    var prompt = ""
+    var ratio = ""
+    var style = ""
+    var reference: Data?
+}
+
 struct Settings: Codable, Equatable {
     var userName = "Quýt"
     var theme = Theme.white
+    var wallpaperAuto = WallpaperAuto.off
+    var lumiEyes = LumiEyes.auto
     /// Màu giao diện. Bản trước Lumi chưa có mục này.
     var look = Look.light
     var chatModel = "gemini-4-hydrogen"
     var agentModel = "gemini-4-hydrogen"
+    var imageModel = ImageMaker.models[0]
+    var imageRatio = ImageMaker.ratios[0].0
+    var imageStyle = ImageMaker.styles[0]
     var web = false
     var think = false
     var roleMode = false
@@ -86,8 +142,14 @@ struct Settings: Codable, Equatable {
     var tourDone = false
     var lastIntro = ""
     var acceptCommands = true
+    /// Chữ vừa sao chép trên máy khác vào thẳng bộ nhớ tạm của iPhone.
+    var takeClipboard = true
     var shareKeys = true
     var receiveFiles = true
+    /// Báo khi việc xong hoặc cần duyệt trong lúc app đang ẩn.
+    var notify = true
+    /// Hỏi Face ID trước khi cho phép một việc trên PC.
+    var faceID = true
     var target = "pc"
     var deviceKey = UUID().uuidString
 }
@@ -97,7 +159,14 @@ struct Settings: Codable, Equatable {
 final class AppModel {
     static let shared = AppModel()
 
-    var settings: Settings { didSet { if settings != oldValue { Disk.save("settings", settings); pushConfig() } } }
+    var settings: Settings {
+        didSet {
+            guard settings != oldValue else { return }
+            LumiDrawing.eyes = settings.lumiEyes
+            Disk.save("settings", settings)
+            pushConfig()
+        }
+    }
     private(set) var keys: [String: [String]]
     private(set) var health: [String: KeyHealth] = [:]
     /// Model trò chuyện mà key của từng hãng gọi được (sau khi kiểm tra key).
@@ -107,6 +176,8 @@ final class AppModel {
     var draft = ""
     /// Ảnh JPEG chờ gửi kèm.
     var pendingImages: [Data] = []
+    /// Tài liệu đã đọc xong, chờ gửi kèm.
+    var pendingFiles: [Attached] = []
     /// Các cuộc đang chờ AI trả lời; nhiều cuộc chạy cùng lúc được.
     private(set) var busyIds: Set<UUID> = []
     /// Cuộc đang mở có đang chờ AI trả lời không.
@@ -116,9 +187,11 @@ final class AppModel {
     private(set) var unseen: Set<UUID> = []
     /// Cuộc vừa bấm xóa, còn hoàn tác được trong 5 giây.
     private(set) var trash: Conversation?
-    /// Lumi cười 3 giây sau khi làm xong việc.
+    /// Lumi cười và tỏa sóng cam một lúc sau khi làm xong việc.
     private(set) var justDone = false
     var showAssistant = false
+    /// Khung giờ hiện tại, cho hình nền tự đổi.
+    private(set) var slot = DaySlot(hour: Calendar.current.component(.hour, from: Date()))
     /// Đoạn mở đầu đang chiếu; nil khi không chiếu.
     private(set) var intro: LumiScript.Intro?
     private(set) var touring = false
@@ -129,6 +202,7 @@ final class AppModel {
     @ObservationIgnored let gateway = LlmGateway()
     @ObservationIgnored private(set) lazy var link = LinkModel(app: self)
     @ObservationIgnored private(set) lazy var assistant = AssistantModel(app: self)
+    @ObservationIgnored private(set) lazy var talk = TalkModel(app: self)
     @ObservationIgnored private var jobs: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var retries: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var emptying: Task<Void, Never>?
@@ -150,10 +224,38 @@ final class AppModel {
         conversations = saved
         current = Conversation(mode: .chat)
         Disk.save("settings", settings) // giữ deviceKey cố định từ lần mở đầu tiên
+        LumiDrawing.eyes = settings.lumiEyes
         pushConfig()
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(60))
+                self?.lookAtClock()
+            }
+        }
         Task { [gateway] in
             await gateway.observeHealth { h in Task { @MainActor in AppModel.shared.health = h } }
         }
+    }
+
+    // MARK: Hình nền
+
+    /// Hình nền đang hiện: do người dùng chọn, hoặc tự đổi theo giờ, theo chế độ.
+    var wallpaper: Theme {
+        switch settings.wallpaperAuto {
+        case .off: return settings.theme
+        case .time: return Theme.of(slot)
+        case .mode: return Theme.of(current.mode)
+        }
+    }
+
+    func pickWallpaper(_ t: Theme) {
+        settings.wallpaperAuto = .off
+        settings.theme = t
+    }
+
+    func lookAtClock() {
+        let now = DaySlot(hour: Calendar.current.component(.hour, from: Date()))
+        if now != slot { slot = now }
     }
 
     // MARK: Mở đầu và hướng dẫn
@@ -194,6 +296,9 @@ final class AppModel {
         intro = nil
         touring = !settings.tourDone && !Welcome.steps.isEmpty
     }
+
+    /// Màn chào, mở đầu và hướng dẫn đều đã xong.
+    var settled: Bool { opening == .done && intro == nil && !touring }
 
     func closeTour() {
         touring = false
@@ -281,6 +386,7 @@ final class AppModel {
     func start(_ mode: Mode) {
         current = Conversation(mode: mode)
         pendingImages = []
+        pendingFiles = []
     }
 
     func open(_ c: Conversation) {
@@ -311,7 +417,7 @@ final class AppModel {
     }
 
     func status(_ c: Conversation) -> Status? {
-        if busyIds.contains(c.id) { return Status(text: c.mode == .agent ? "Đang làm" : "Đang trả lời", tone: .live) }
+        if busyIds.contains(c.id) { return Status(text: [.chat, .device].contains(c.mode) ? "Đang trả lời" : "Đang làm", tone: .live) }
         if let p = problems[c.id] { return Status(text: p.problem.title, tone: .bad) }
         if let m = c.messages.last, let s = m.commandState, !s.finished, link.online {
             return s == .approval ? Status(text: "Cần bạn duyệt", tone: .ask) : Status(text: s == .paused ? "Đang tạm dừng" : "\(m.device) đang làm", tone: .live)
@@ -343,6 +449,7 @@ final class AppModel {
         clearProblem(c.id)
         unseen.remove(c.id)
         halt(c.id)
+        Pictures.delete(c.messages.compactMap(\.image))
         conversations.removeAll { $0.id == c.id }
     }
 
@@ -355,7 +462,10 @@ final class AppModel {
         if current.id == id { current = c! }
         conversations.removeAll { $0.id == id }
         conversations.insert(c!, at: 0)
-        if conversations.count > 200 { conversations.removeLast(conversations.count - 200) }
+        if conversations.count > 200 {
+            Pictures.delete(conversations[200...].flatMap { $0.messages.compactMap(\.image) })
+            conversations.removeLast(conversations.count - 200)
+        }
     }
 
     func editMessage(command id: String, _ change: (inout Message) -> Void) {
@@ -415,59 +525,96 @@ final class AppModel {
     static var chatSystem: String { ContextPacker.chatSystem() }
 
     static func turns(_ messages: [Message]) -> [ChatTurn] {
-        messages.filter { !$0.failed && !$0.text.isEmpty }.suffix(12).map { ChatTurn($0.fromUser ? .user : .assistant, $0.text) }
+        messages.filter { !$0.failed && !$0.text.isEmpty }.suffix(12).map { ChatTurn($0.fromUser ? .user : .assistant, $0.text + ($0.fileText ?? "")) }
+    }
+
+    /// Đọc các tệp vừa chọn. Tệp là ảnh thì vào chung với ảnh đính kèm.
+    func attach(_ urls: [URL]) {
+        Task {
+            for url in urls {
+                do { add(try await AttachReader.read(url)) } catch {
+                    sounds.sfx("confused_tilt")
+                    link.notice = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func add(_ f: Attached) {
+        if f.text.isEmpty, f.images.count == 1, !f.name.lowercased().hasSuffix(".pdf") { pendingImages += f.images } else { pendingFiles.append(f) }
+        sounds.sfx("file_drop")
+    }
+
+    /// Ảnh hoặc tệp từ nút Chia sẻ hay Phím tắt: mở cuộc trò chuyện mới, chờ người dùng gõ câu hỏi.
+    func receive(shared url: URL) {
+        skipWelcome()
+        showAssistant = false
+        if current.mode != .chat || !current.messages.isEmpty { start(.chat) }
+        attach([url])
+    }
+
+    func receive(shared name: String, _ data: Data) throws {
+        let f = try AttachReader.read(name, data)
+        skipWelcome()
+        showAssistant = false
+        if current.mode != .chat || !current.messages.isEmpty { start(.chat) }
+        add(f)
     }
 
     func send() {
         let text = draft.trimmed
-        guard !busy, !(text.isEmpty && pendingImages.isEmpty) else { return }
+        guard !busy, !(text.isEmpty && pendingImages.isEmpty && pendingFiles.isEmpty) else { return }
         draft = ""
         if current.mode == .device {
             link.command(text, to: settings.target)
             return
         }
-        let id = current.id, mode = current.mode, images = pendingImages
+        let id = current.id, mode = current.mode, images = pendingImages, files = mode == .image ? [] : pendingFiles
         pendingImages = []
-        let question = text.isEmpty ? "Mô tả giúp tôi ảnh này" : text
+        pendingFiles = []
+        let blank = mode == .image ? "Vẽ lại ảnh này đẹp hơn" : files.isEmpty ? "Mô tả giúp tôi ảnh này" : "Tóm tắt giúp tôi tệp này"
+        let fileText = files.filter { !$0.text.isEmpty }.map { DocText.block($0.name, $0.text) }.joined()
+        let question = text.isEmpty ? blank : text
         var turns = Self.turns(current.messages)
-        turns.append(ChatTurn(.user, question, images: images.map { $0.base64EncodedString() }))
-        edit(id) { $0.messages.append(Message(fromUser: true, text: question, imageCount: images.count)) }
+        turns.append(ChatTurn(.user, question + fileText, images: (images + files.flatMap(\.images)).map { $0.base64EncodedString() }))
+        var q = Question(mode: mode, turns: turns)
+        if mode == .image {
+            q.prompt = question
+            q.ratio = settings.imageRatio
+            q.style = settings.imageStyle
+            q.reference = images.first
+        }
+        var asked = Message(fromUser: true, text: question, imageCount: images.count)
+        if !files.isEmpty {
+            asked.files = files.map(\.name)
+            asked.fileText = fileText
+        }
+        edit(id) { $0.messages.append(asked) }
         clearProblem(id)
-        ask(id, mode, turns, answerId: UUID(), attempt: 0)
+        if mode == .agent { Notifier.ask() }
+        ask(id, q, answerId: UUID(), attempt: 0)
     }
 
     /// Hỏi AI cho một cuộc trò chuyện. Lỗi nguồn AI thì giữ nguyên câu hỏi để hỏi lại, mất mạng thì tự thử lại vài lần.
-    private func ask(_ id: UUID, _ mode: Mode, _ turns: [ChatTurn], answerId: UUID, attempt: Int) {
-        let s = settings
+    private func ask(_ id: UUID, _ q: Question, answerId: UUID, attempt: Int) {
+        let mode = q.mode
         busyIds.insert(id)
         let began = Date()
         sounds.sfx("step")
-        if mode == .agent {
-            sounds.track("cyber")
-        } else {
-            // Nghĩ lâu thì có một đoạn nhạc tập trung.
-            focus?.cancel()
-            focus = Task {
-                try? await Task.sleep(for: .seconds(6))
-                if !Task.isCancelled { sounds.track("focus") }
-            }
+        if mode == .agent { sounds.track("cyber") }
+        focus?.cancel()
+        focus = Task {
+            // Việc dài: sau đoạn nhạc mở màn, một tiếng ngân nhẹ báo Lumi vẫn đang làm. Nghĩ lâu thì có đoạn nhạc tập trung.
+            guard (try? await Task.sleep(for: .seconds(mode == .agent ? 50 : 2.5))) != nil else { return }
+            sounds.sfx(mode == .agent ? "agent_cruise" : "thinking_loop")
+            guard mode != .agent, (try? await Task.sleep(for: .seconds(3.5))) != nil else { return }
+            sounds.track("focus")
         }
         jobs[id] = Task {
             var answer = Message(id: answerId, fromUser: false, text: "")
             var trouble: Error?
             do {
-                let r: Reply
-                if mode == .agent {
-                    r = try await Orchestrator(gateway: gateway).run(preferred: s.agentModel, turns: turns, web: s.web, think: s.think) { tasks in
-                        Task { @MainActor in self.showParts(tasks, in: id, message: answerId) }
-                    }
-                } else {
-                    r = try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: turns, system: Self.chatSystem, web: s.web, think: s.think, fit: true))
-                }
-                answer.text = r.text
-                answer.thinking = r.thinking
-                answer.sources = r.sources
-                answer.by = [Providers.label(r.provider), r.model, r.role == KeyRouter.plain ? "" : r.role].filter { !$0.isEmpty }.joined(separator: " · ")
+                answer = try await (mode == .image ? draw(q, answerId) : reply(q, id, answerId))
             } catch is CancellationError {
                 answer.text = "Đã dừng."
                 answer.failed = true
@@ -475,7 +622,7 @@ final class AppModel {
                 trouble = error
             }
             if let trouble, !Task.isCancelled {
-                fail(id, mode, turns, answerId: answerId, attempt: attempt, trouble)
+                fail(id, q, answerId: answerId, attempt: attempt, trouble)
             } else {
                 edit(id) { c in
                     if let i = c.messages.firstIndex(where: { $0.id == answerId }) {
@@ -491,19 +638,69 @@ final class AppModel {
             busyIds.remove(id)
             if id != current.id { unseen.insert(id) }
             quiet()
-            if trouble != nil { sounds.sfx("confused_tilt") } else { sounds.play(Cue.finished(after: mode == .agent ? Date().timeIntervalSince(began) : 0)) }
+            if trouble != nil {
+                sounds.sfx("confused_tilt")
+            } else if attempt > 0 {
+                sounds.sfx("sigh_relief") // vừa có mạng lại sau mấy lần thử
+            } else {
+                sounds.play(Cue.finished(after: mode == .agent ? Date().timeIntervalSince(began) : 0))
+            }
             if trouble == nil, id == current.id { celebrate() }
+            if settings.notify, let c = conversations.first(where: { $0.id == id }) {
+                let title = trouble != nil ? "Lumi chưa trả lời được" : mode == .image ? "Lumi đã vẽ xong" : "Lumi đã trả lời"
+                Notifier.post(title, trouble == nil && !answer.text.isEmpty ? answer.text : c.title, open: id)
+            }
         }
     }
 
-    private func fail(_ id: UUID, _ mode: Mode, _ turns: [ChatTurn], answerId: UUID, attempt: Int, _ error: Error) {
+    /// Trò chuyện, Agent và Code Web.
+    private func reply(_ q: Question, _ id: UUID, _ answerId: UUID) async throws -> Message {
+        let s = settings
+        let r: Reply
+        switch q.mode {
+        case .agent:
+            r = try await Orchestrator(gateway: gateway).run(preferred: s.agentModel, turns: q.turns, web: s.web, think: s.think) { tasks in
+                Task { @MainActor in self.showParts(tasks, in: id, message: answerId) }
+            }
+        case .code:
+            // Câu trả lời đã lưu không còn mã trang, nên đưa trang đang có vào để AI sửa tiếp.
+            let page = (current.id == id ? current : conversations.first { $0.id == id })?.html
+            let system = WebPage.system + (page.map { "\n\nTrang hiện tại, hãy sửa trên trang này:\n```html\n\($0)\n```" } ?? "")
+            r = try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: q.turns, system: system, web: s.web, think: s.think))
+        default:
+            r = try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: q.turns, system: Self.chatSystem, web: s.web, think: s.think, fit: true))
+        }
+        var answer = Message(id: answerId, fromUser: false, text: r.text)
+        answer.thinking = r.thinking
+        answer.sources = r.sources
+        answer.by = [Providers.label(r.provider), r.model, r.role == KeyRouter.plain ? "" : r.role].filter { !$0.isEmpty }.joined(separator: " · ")
+        if q.mode == .code {
+            let (html, text) = WebPage.split(r.text)
+            answer.text = text.isEmpty ? "Đã viết xong trang, xem ở khung phía trên." : text
+            if let html, !Task.isCancelled { edit(id) { $0.html = html } }
+        }
+        return answer
+    }
+
+    private func draw(_ q: Question, _ answerId: UUID) async throws -> Message {
+        let made = try await gateway.image(selected: settings.imageModel, prompt: q.prompt, ratio: q.ratio, style: q.style, reference: q.reference)
+        try Task.checkCancellation()
+        guard let file = Pictures.save(made.data) else { throw ApiError(code: 0, detail: "Ảnh nhận về bị hỏng hoặc iPhone đã hết chỗ.") }
+        var answer = Message(id: answerId, fromUser: false, text: made.fellBack ? "Nguồn đã chọn không dùng được nên Lumi vẽ bằng nguồn khác." : "")
+        if q.reference != nil, !ImageMaker.isGemini(made.source) { answer.text = "Chỉ Gemini đọc được ảnh kèm theo. Lần này Lumi vẽ theo lời mô tả." }
+        answer.image = file
+        answer.by = [ImageMaker.label(made.source), q.ratio, q.style].joined(separator: " · ")
+        return answer
+    }
+
+    private func fail(_ id: UUID, _ q: Question, answerId: UUID, attempt: Int, _ error: Error) {
         let problem = AiProblem.of(error)
         let waits = AiProblem.networkRetry
         // Cuộc đã bị xóa thì không có gì để thử lại.
         guard current.id == id || conversations.contains(where: { $0.id == id }) else { return }
         let wait = problem.kind == .network && attempt < waits.count ? waits[attempt] : nil
         problems[id] = PendingProblem(problem: problem, autoAt: wait.map { Date().addingTimeInterval($0) }) { [weak self] in
-            self?.ask(id, mode, turns, answerId: answerId, attempt: 0)
+            self?.ask(id, q, answerId: answerId, attempt: 0)
         }
         guard let wait else { return }
         retries[id] = Task { [weak self] in
@@ -511,7 +708,7 @@ final class AppModel {
             guard !Task.isCancelled, let self else { return }
             problems[id] = nil
             retries[id] = nil
-            ask(id, mode, turns, answerId: answerId, attempt: attempt + 1)
+            ask(id, q, answerId: answerId, attempt: attempt + 1)
         }
     }
 
@@ -519,15 +716,19 @@ final class AppModel {
         cheer?.cancel()
         justDone = true
         cheer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(3))
+            try? await Task.sleep(for: .seconds(6))
             if !Task.isCancelled { self?.justDone = false }
         }
     }
 
     /// Nét mặt của Lumi theo việc đang làm; nil khi rảnh.
     var lumiMood: LumiMood? {
+        if talk.active { return .voice }
         if busy { return .think }
-        if let s = current.messages.last?.commandState, !s.finished, link.online { return s == .approval ? .ask : s == .paused ? .pause : .think }
+        // Lệnh đang chạy ở máy khác: cùng nét với Mini-Bar.
+        if let m = current.messages.last, m.commandState?.finished == false, link.online {
+            return link.runs.first { $0.id == m.commandId }?.card().mood ?? .think
+        }
         return justDone ? .done : nil
     }
 

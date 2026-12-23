@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
@@ -49,6 +50,7 @@ import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.components.GText
 import com.glassagent.android.ui.components.tap
 import com.glassagent.android.ui.theme.Orange
+import com.glassagent.android.ui.theme.OrangeLight
 
 /** Vị trí các nút mà hướng dẫn có thể chỉ vào. */
 private val spots = mutableStateMapOf<String, Rect>()
@@ -82,18 +84,19 @@ fun Tour(steps: List<LumiScript.Step>, light: Boolean, start: Int = 0, onDone: (
     }
     BackHandler { if (at > 0) at-- else finish(false) }
 
+    val card = RoundedCornerShape(24.dp)
     val fill = if (light) Color.White else Color(0xFF151B27)
     val ink = if (light) Color(0xFF0F172A) else Color(0xFFF1F5F9)
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.boundsInRoot() }.tap {}) {
         Canvas(Modifier.fillMaxSize()) {
-            val shade = Color(0xFF0F172A).copy(alpha = 0.46f)
+            val shade = if (light) Color.White.copy(alpha = 0.66f) else Color(0xFF05080E).copy(alpha = 0.66f)
             if (target == null) {
                 drawRect(shade)
                 return@Canvas
             }
             val pad = 6.dp.toPx()
             val r = (if (settled) glide else target).inflate(pad)
-            val hole = RoundRect(r, CornerRadius(18.dp.toPx()))
+            val hole = RoundRect(r, CornerRadius(24.dp.toPx()))
             drawPath(Path().apply {
                 fillType = PathFillType.EvenOdd
                 addRect(Rect(0f, 0f, size.width, size.height))
@@ -112,34 +115,35 @@ fun Tour(steps: List<LumiScript.Step>, light: Boolean, start: Int = 0, onDone: (
                 else -> 0.dp
             }
         }
-        Column(
+        Row(
             Modifier.align(if (low) Alignment.TopCenter else if (high) Alignment.BottomCenter else Alignment.Center)
                 .then(if (target == null) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
-                .padding(start = 14.dp, end = 14.dp, top = if (low) gap else 0.dp, bottom = if (high) gap else 0.dp)
-                .fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(fill)
-                .border(1.dp, ink.copy(alpha = 0.12f), RoundedCornerShape(24.dp)).padding(16.dp),
+                .padding(start = 14.dp, end = 14.dp, top = if (low) gap else 0.dp, bottom = if (high) gap else 0.dp).fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Lumi(74.dp, light, mood = step.mood)
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        GText(step.title, modifier = Modifier.weight(1f), size = 14.5f, weight = FontWeight.SemiBold, color = ink)
-                        GText("${at + 1}/${steps.size}", size = 11f, color = ink.copy(alpha = 0.7f))
-                    }
-                    GText(step.body, modifier = Modifier.padding(top = 5.dp), size = 12.5f, color = ink, lineHeight = 19f)
-                    GText(step.tip, modifier = Modifier.padding(top = 5.dp), size = 11f, color = ink.copy(alpha = 0.7f), lineHeight = 16f)
+            // Lumi đứng cạnh thẻ như maket, không nằm trong thẻ.
+            Lumi(68.dp, light, mood = step.mood)
+            Column(
+                Modifier.weight(1f).shadow(14.dp, card, ambientColor = Color(0x290F172A), spotColor = Color(0x3D0F172A)).clip(card).background(fill)
+                    .border(1.dp, OrangeLight.copy(alpha = 0.75f), card).padding(horizontal = 14.dp, vertical = 13.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    GText("${at + 1}. ${step.title}", modifier = Modifier.weight(1f), size = 13.5f, weight = FontWeight.SemiBold, color = if (light) Color(0xFFC2410C) else Color(0xFFFDBA74), lineHeight = 18f)
+                    GText("${at + 1}/${steps.size}", modifier = Modifier.padding(top = 2.dp), size = 10.5f, mono = true, color = ink.copy(alpha = 0.7f))
                 }
-            }
-            val progress by animateFloatAsState((at + 1f) / steps.size, tween(350), label = "progress")
-            Box(Modifier.padding(vertical = 12.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(3.dp)).background(ink.copy(alpha = 0.12f)).drawBehind {
-                drawRect(Orange, size = Size(size.width * progress, size.height))
-            })
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val quiet = ink.copy(alpha = 0.07f)
-                PlainPill("Bỏ qua", quiet, ink, { finish(false) }, v = 10.dp)
-                Spacer(Modifier.weight(1f))
-                PlainPill("Quay lại", quiet, ink, { at-- }, v = 10.dp, enabled = at > 0)
-                PlainPill(if (last) "Hoàn tất" else "Tiếp theo", OrangeDeep, Color.White, { if (last) finish(true) else at++ }, v = 10.dp)
+                GText(step.body, modifier = Modifier.padding(top = 5.dp), size = 12.5f, color = ink, lineHeight = 19f)
+                Box(Modifier.padding(vertical = 8.dp).fillMaxWidth().height(1.dp).background(ink.copy(alpha = 0.10f)))
+                GText("Mẹo: ${step.tip}", size = 11f, color = ink.copy(alpha = 0.7f), lineHeight = 16f)
+                val progress by animateFloatAsState((at + 1f) / steps.size, tween(350), label = "progress")
+                Box(Modifier.padding(vertical = 10.dp).fillMaxWidth().height(3.dp).clip(RoundedCornerShape(3.dp)).background(ink.copy(alpha = 0.12f)).drawBehind {
+                    drawRect(Orange, size = Size(size.width * progress, size.height))
+                })
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PlainPill("Bỏ qua", Color.Transparent, ink.copy(alpha = 0.75f), { finish(false) }, h = 2.dp, v = 9.dp)
+                    Spacer(Modifier.weight(1f))
+                    PlainPill("Quay lại", ink.copy(alpha = 0.07f), ink, { at-- }, h = 10.dp, v = 9.dp, enabled = at > 0)
+                    PlainPill(if (last) "Hoàn tất" else "Tiếp theo", OrangeDeep, Color.White, { if (last) finish(true) else at++ }, h = 11.dp, v = 9.dp)
+                }
             }
         }
     }
