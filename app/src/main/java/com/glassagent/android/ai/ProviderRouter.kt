@@ -49,9 +49,9 @@ object ProviderRouter {
         )
         "deepseek" -> listOf(ModelInfo("deepseek-flash", false), ModelInfo("deepseek-v4-pro", false))
         "anthropic" -> listOf(
-            ModelInfo("claude-sonnet-5-5", false),
+            ModelInfo("claude-sonnet-5-6", false),
             ModelInfo("claude-haiku-5-5", false),
-            ModelInfo("claude-opus-5-5", false),
+            ModelInfo("claude-opus-5-6", false),
         )
         "groq" -> listOf(
             ModelInfo("openai/gpt-oss-120b", true),
@@ -73,8 +73,12 @@ object ProviderRouter {
         "deepseek-chat" to "deepseek-flash",
         "deepseek-reasoner" to "deepseek-flash",
         "deepseek-v4-flash" to "deepseek-flash",
-        "claude-sonnet-4" to "claude-sonnet-5-5",
-        "claude-sonnet-4-0" to "claude-sonnet-5-5",
+        "claude-sonnet-4" to "claude-sonnet-5-6",
+        "claude-sonnet-4-0" to "claude-sonnet-5-6",
+        "claude-sonnet-4-5" to "claude-sonnet-5-6",
+        "claude-sonnet-4-20250514" to "claude-sonnet-5-6",
+        "claude-opus-4-1" to "claude-opus-5-6",
+        "claude-3-5-haiku-20241022" to "claude-haiku-5-5",
         "claude-3.5-haiku" to "claude-haiku-5-5",
         "claude-3-5-haiku-latest" to "claude-haiku-5-5",
         "llama-3.3-70b-versatile" to "openai/gpt-oss-120b",

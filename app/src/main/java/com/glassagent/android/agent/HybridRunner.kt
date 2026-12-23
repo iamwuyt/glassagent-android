@@ -855,7 +855,7 @@ object AgentRuntime {
             if (!req.voice) Checkpoint.save(ctx, Checkpoint.Point(skill.id, i, roundsDone, System.currentTimeMillis(), req.rounds))
             val title = "Bước ${i + 1}/$n"
             setStep(title, describe(step))
-            val label = listOf(step.targetText, step.resourceId.substringAfterLast("/"), step.text).joinToString(" ")
+            val label = listOf(step.targetText, step.resourceId.substringAfterLast("/"), RiskGuard.typed(step.text)).joinToString(" ")
             gate(tierFor(label, svc.currentPackage(), step.riskTier), "Bước ${i + 1}: ${describe(step)}")
             dryRunGate("$title · ${describe(step)}")
             val t0 = System.currentTimeMillis()
@@ -1098,7 +1098,7 @@ object AgentRuntime {
                 }
             } ?: throw RunStop("Chưa làm xong: AI trả lời sai định dạng ${ActionReader.MAX_ASKS} lần liền ở bước $step", false)
             val node = nodes.getOrNull(act.index)
-            val label = listOf(node?.label ?: "", node?.resId?.substringAfterLast("/") ?: "", if (act.action == "input") act.text else "").joinToString(" ")
+            val label = listOf(node?.label ?: "", node?.resId?.substringAfterLast("/") ?: "", if (act.action == "input") RiskGuard.typed(act.text) else "").joinToString(" ")
             val desc = act.action + (if (node != null) " " + node.label else if (act.text.isNotEmpty()) " " + act.text.take(30) else "")
             setStep("Bước $step", desc)
             if (act.action !in setOf("done", "ask")) dryRunGate("Bước $step · $desc")
