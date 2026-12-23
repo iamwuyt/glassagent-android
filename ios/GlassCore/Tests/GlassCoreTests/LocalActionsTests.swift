@@ -7,7 +7,7 @@ final class LocalActionsTests: XCTestCase {
         try! Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../../" + path))
     }
 
-    private static let shared = LocalActions(json: file("local-actions/rules.json"))!
+    static let shared = LocalActions(json: file("local-actions/rules.json"))!
     private static let data = Json.object(file("lumi-doi-chieu/local_phrases.json"))!
     private var actions: LocalActions { Self.shared }
     private var data: JSONObject { Self.data }

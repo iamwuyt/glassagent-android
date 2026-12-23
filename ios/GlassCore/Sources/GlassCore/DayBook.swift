@@ -6,10 +6,21 @@ public struct DayBook: Codable, Equatable, Sendable {
     public struct Water: Codable, Equatable, Sendable { var day = "", n = 0 }
     public struct Todo: Codable, Equatable, Sendable { var text = "", day = "", done = false }
     public struct Spent: Codable, Equatable, Sendable { var day = "", time = "", what = "", vnd = 0 }
+    public struct Rate: Codable, Equatable, Sendable { var vnd = 0.0, day = "" }
+    public struct Packed: Codable, Equatable, Sendable { var text = "", done = false }
+    public struct Night: Codable, Equatable, Sendable { var day = "", sec = 0 }
+    public struct Reps: Codable, Equatable, Sendable { var day = "", names: [String] = [], counts: [Int] = [] }
+    public struct Habit: Codable, Equatable, Sendable { var name = "", days: [String] = [] }
+    public struct Page: Codable, Equatable, Sendable { var page = 0, book = "", day = "" }
+    public struct Pdf: Codable, Equatable, Sendable {
+        public var name: String, page: Int
+        public init(name: String, page: Int) { (self.name, self.page) = (name, page) }
+    }
     /// Lời giải thích vì sao không làm được.
     public struct Problem: Error, Equatable { public let text: String }
 
-    private static let cups = 8, maxList = 200, maxRows = 5000
+    private static let cups = 8
+    static let maxList = 200, maxRows = 5000
     public static let ids: Set<String> = ["161", "162", "165", "167", "168"]
 
     var water = Water()
@@ -17,10 +28,23 @@ public struct DayBook: Codable, Equatable, Sendable {
     var drafts: [String] = []
     var buy: [String] = []
     var todo: [Todo] = []
+    /// Đồ người dùng lưu một lần để dùng lại: chữ ký, link, tên tệp ảnh thẻ, chỗ đỗ xe.
+    public internal(set) var texts: [String: String] = [:]
+    var lists: [String: [String]] = [:]
+    var earned: [Spent] = []
+    var budget = 0
+    var rates: [String: Rate] = [:]
+    var trip: [Packed] = []
+    var nights: [Night] = []
+    var reps = Reps()
+    var habits: [Habit] = []
+    var exam: [String: String] = [:]
+    var page = Page()
+    public var pdf: Pdf?
 
     public init() {}
 
-    private static func listed(_ items: [String]) -> String { items.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n") }
+    static func listed(_ items: [String]) -> String { items.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n") }
     private static func stamp(_ now: Date, _ cal: Calendar) -> (day: String, time: String) {
         let c = cal.dateComponents([.year, .month, .day, .hour, .minute], from: now)
         return (String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!), String(format: "%02d:%02d", c.hour!, c.minute!))
@@ -29,7 +53,7 @@ public struct DayBook: Codable, Equatable, Sendable {
     /// Ghi hoặc xem một mục. Ném `Problem` khi không làm được.
     public mutating func apply(_ m: LocalMatch, now: Date, _ cal: Calendar = .local) throws -> String {
         let at = Self.stamp(now, cal), text = m.args["text"] ?? ""
-        switch m.id {
+        switch m.act {
         case "161": return drink(m.op, at.day)
         case "162": return spend(m, at)
         case "165": return note(m.op, text, at)
@@ -38,15 +62,13 @@ public struct DayBook: Codable, Equatable, Sendable {
         }
     }
 
-    /// Trả một mục về như lúc trước khi sửa.
-    public mutating func restore(_ id: String, from old: DayBook) {
-        switch id {
-        case "161": water = old.water
-        case "162": spent = old.spent
-        case "165": drafts = old.drafts
-        case "167": buy = old.buy
-        default: todo = old.todo
-        }
+    /// Trả các mục đã đổi giữa `old` và `new` về như `old`, không đụng tới mục khác được ghi sau đó.
+    public func giving(back old: DayBook, changedTo new: DayBook) -> DayBook {
+        func object(_ b: DayBook) -> [String: Any] { (try? JSONEncoder().encode(b)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:] }
+        let (was, then) = (object(old), object(new))
+        var now = object(self)
+        for key in Set(was.keys).union(then.keys) where !((was[key] as? NSObject)?.isEqual(then[key]) ?? (then[key] == nil)) { now[key] = was[key] }
+        return (try? JSONSerialization.data(withJSONObject: now)).flatMap { try? JSONDecoder().decode(DayBook.self, from: $0) } ?? old
     }
 
     private mutating func drink(_ op: String, _ day: String) -> String {
@@ -69,10 +91,7 @@ public struct DayBook: Codable, Equatable, Sendable {
             buy += fresh
             return fresh.isEmpty ? "\(text) đã có trong danh sách rồi." : "Đã thêm \(fresh.joined(separator: ", ")). Danh sách cần mua có \(buy.count) món."
         case "done":
-            let want = LocalMath.fold(text), names = buy.map(LocalMath.fold)
-            guard let i = names.firstIndex(of: want) ?? names.firstIndex(where: { $0.contains(want) || want.contains($0) }) else {
-                throw Problem(text: "Danh sách cần mua không có \(text).")
-            }
+            guard let i = Self.find(buy, text) else { throw Problem(text: "Danh sách cần mua không có \(text).") }
             let gone = buy.remove(at: i)
             return "Đã gạch \(gone). " + (buy.isEmpty ? "Bạn đã mua đủ rồi." : "Còn \(buy.count) món.")
         case "clear":
@@ -112,10 +131,21 @@ public struct DayBook: Codable, Equatable, Sendable {
             return total > 0 ? "\(when) bạn đã chi \(LocalMath.vnd(Double(total)))." : "\(when) chưa ghi khoản chi nào."
         }
         if spent.count >= Self.maxRows { spent.removeFirst() }
-        let said = String((m.args["text"] ?? "").drop { "=+-@ ".contains($0) }.prefix(200))
-        let what = said.isEmpty ? "Chi tiêu" : said, amount = Int(m.args["vnd"] ?? "") ?? 0
+        let what = Self.label(m.args["text"], "Chi tiêu"), amount = Int(m.args["vnd"] ?? "") ?? 0
         spent.append(Spent(day: at.day, time: at.time, what: what, vnd: amount))
         return "Đã ghi \(what): \(LocalMath.vnd(Double(amount))). Hôm nay đã chi \(LocalMath.vnd(Double(sum(at.day)))), cả tháng \(LocalMath.vnd(Double(sum(month))))."
+    }
+
+    /// Ghi chú của khoản tiền, bỏ ký tự làm bảng tính hiểu nhầm là công thức.
+    static func label(_ said: String?, _ fallback: String) -> String {
+        let s = String((said ?? "").drop { "=+-@ ".contains($0) }.prefix(200))
+        return s.isEmpty ? fallback : s
+    }
+
+    /// Vị trí của món được nhắc tới: đúng tên trước, rồi tới tên chứa nhau.
+    static func find(_ names: [String], _ said: String) -> Int? {
+        let want = LocalMath.fold(said), all = names.map(LocalMath.fold)
+        return all.firstIndex(of: want) ?? all.firstIndex { $0.contains(want) || want.contains($0) }
     }
 
     private mutating func note(_ op: String, _ text: String, _ at: (day: String, time: String)) -> String {
