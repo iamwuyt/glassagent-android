@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +59,24 @@ fun Modifier.tap(onClick: () -> Unit): Modifier =
 @Composable
 fun GText(
     text: String,
+    modifier: Modifier = Modifier,
+    size: Float = 12f,
+    weight: FontWeight = FontWeight.Normal,
+    sub: Boolean = false,
+    color: Color? = null,
+    maxLines: Int = Int.MAX_VALUE,
+    align: TextAlign? = null,
+    mono: Boolean = false,
+    lineHeight: Float = 0f,
+    spacing: Float = 0f,
+    alpha: Float = 1f,
+) = GText(
+    AnnotatedString(text), modifier, size, weight, sub, color, maxLines, align, mono, lineHeight, spacing, alpha,
+)
+
+@Composable
+fun GText(
+    text: AnnotatedString,
     modifier: Modifier = Modifier,
     size: Float = 12f,
     weight: FontWeight = FontWeight.Normal,
