@@ -273,7 +273,7 @@ private fun sendShot(ctx: Context): LocalReply {
 /** Gửi các tệp vừa chọn tới máy tính, và nhờ máy tính chuyển tới các điện thoại khác đang nối. */
 private suspend fun sendEverywhere(ctx: Context): LocalReply {
     needPc()
-    return PickActivity.use(ctx, Pick.FILES) { uris ->
+    return PickActivity.use(ctx, Pick.FILES, keep = true) { uris ->
         val others = PcBridge.peers.filter { it.id != Peer.PC && it.can("files") }
         PcFiles.send(ctx, uris)
         others.forEach { PcFiles.send(ctx, uris, it.id, it.name) }

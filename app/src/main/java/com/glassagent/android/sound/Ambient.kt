@@ -17,6 +17,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.glassagent.android.MainActivity
 import com.glassagent.android.R
+import com.glassagent.android.agent.local.LocalError
 import com.glassagent.android.data.AppState
 import kotlin.math.PI
 import kotlin.math.exp
@@ -91,6 +92,13 @@ object Tones {
 
     fun ears() = once(sides(), stereo = true)
 
+    /** Quá nhiều ứng dụng đang giữ loa thì hệ thống trả về một máy phát trống, bấm phát là sập. */
+    private fun AudioTrack.usable(): AudioTrack {
+        if (state == AudioTrack.STATE_INITIALIZED) return this
+        release()
+        throw LocalError("Máy không mở được loa lúc này, bạn thử lại sau ít giây nhé.")
+    }
+
     fun ring() = once(chime())
 
     /** Một phách của máy đếm nhịp: tiếng gõ ngắn rồi im tới phách sau. */
@@ -99,10 +107,10 @@ object Tones {
         if (t > 0.05) 0 else (sin(2 * PI * 1000 * t) * 0.6 * minOf(1.0, t / 0.001) * exp(-90 * t) * 32_000).toInt().toShort()
     }
 
-    internal fun ticking(pace: Int): AudioTrack = track(beat(pace), loop = true)
+    internal fun ticking(pace: Int): AudioTrack = track(beat(pace), loop = true).usable()
 
     private fun once(data: ShortArray, stereo: Boolean = false) {
-        val t = track(data, loop = false, stereo)
+        val t = track(data, loop = false, stereo).usable()
         t.notificationMarkerPosition = data.size / (if (stereo) 2 else 1) - 1
         t.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
             override fun onMarkerReached(track: AudioTrack) = track.release()

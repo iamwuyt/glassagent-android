@@ -58,7 +58,7 @@ private suspend fun doIt(m: LocalMatch, ctx: Context): LocalReply {
         phraseStep(then)
         LocalTimers.cancel(ctx) { it.label == m.name }
         LocalTimers.add(ctx, "later", m.name, inSeconds(m.args.getValue("sec").toInt()), then = then)
-        if (out != null) lines += "${length(m)} nữa mình làm tiếp: $then."
+        if (out != null) lines += "${length(m)} nữa mình làm tiếp: $then." else if (lines.isEmpty()) lines += "${length(m)} nữa mình $then."
     }
     return LocalReply(lines.joinToString("\n"), out?.opened == true, out?.image)
 }

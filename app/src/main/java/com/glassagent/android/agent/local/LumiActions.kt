@@ -34,6 +34,7 @@ import com.glassagent.android.widget.LumiTallWidget
 import com.glassagent.android.widget.LumiWidgets
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.Normalizer
 
 private const val PORTRAIT = 1000
 private const val LOOK_TAB = 3
@@ -66,14 +67,17 @@ internal class Contact(val name: String, val phone: String)
 
 internal fun plainName(text: String) = LocalText.noTone(text).lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
 
-/** Người khớp nhất với [said]: đúng cả tên trước, rồi mới tới tên có chứa đủ các chữ đã nói. Tên có dấu phải khớp dấu nếu có người như vậy. */
+private fun toned(text: String) = Normalizer.normalize(text, Normalizer.Form.NFC).lowercase().replace(Regex("[^\\p{L}\\p{Nd}]+"), " ").trim()
+
+/** Người khớp nhất với [said]: đúng cả tên trước, rồi mới tới tên có chứa đủ các chữ đã nói. Nói có dấu thì tìm người khớp cả dấu trước, để "Tuấn" không thành "Tuân". */
 internal fun matching(all: List<Contact>, said: String): List<Contact> {
-    val want = plainName(said)
-    if (want.isEmpty()) return emptyList()
-    val whole = all.filter { plainName(it.name) == want }
-    val found = whole.ifEmpty { all.filter { " ${plainName(it.name)} ".contains(" $want ") } }
-    val exact = found.filter { it.name.lowercase().contains(said.trim().lowercase()) }
-    return exact.ifEmpty { found }.distinctBy { plainName(it.name) to it.phone.filter(Char::isDigit) }
+    fun find(form: (String) -> String): List<Contact> {
+        val want = form(said)
+        if (want.isEmpty()) return emptyList()
+        return all.filter { form(it.name) == want }.ifEmpty { all.filter { " ${form(it.name)} ".contains(" $want ") } }
+    }
+    val exact = if (toned(said) == plainName(said)) emptyList() else find(::toned)
+    return exact.ifEmpty { find(::plainName) }.distinctBy { plainName(it.name) to it.phone.filter(Char::isDigit) }
 }
 
 private suspend fun contacts(ctx: Context): List<Contact> = withContext(Dispatchers.IO) {

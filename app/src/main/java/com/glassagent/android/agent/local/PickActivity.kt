@@ -99,15 +99,15 @@ class PickActivity : ComponentActivity() {
             }
         }
 
-        /** Cho người dùng chọn rồi chạy [job] trên luồng nền. Không chọn gì thì dừng nhẹ nhàng. */
-        suspend fun <T> use(ctx: Context, kind: Pick, job: (List<Uri>) -> T): T {
+        /** Cho người dùng chọn rồi chạy [job] trên luồng nền. Không chọn gì thì dừng nhẹ nhàng. [keep]: còn đọc tệp sau khi [job] xong, như lúc gửi sang máy khác. */
+        suspend fun <T> use(ctx: Context, kind: Pick, keep: Boolean = false, job: (List<Uri>) -> T): T {
             val uris = source(ctx, kind)
             if (uris.isEmpty()) throw LocalError(if (kind == Pick.SCAN) "Bạn chưa quét trang nào." else if (kind == Pick.CODE) "Chưa quét được mã nào." else "Bạn chưa chọn ${kind.what} nào.")
             return withContext(Dispatchers.IO) {
                 try {
                     job(uris)
                 } finally {
-                    uris.forEach { u ->
+                    if (!keep) uris.forEach { u ->
                         if (u.scheme == "file" && u.path.orEmpty().startsWith(ctx.cacheDir.path)) File(u.path!!).delete()
                         runCatching { ctx.contentResolver.releasePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                     }
