@@ -8,7 +8,7 @@ import UIKit
 /// Phát ở chế độ âm nền: gạt nút im lặng thì Lumi cũng im, nhạc của app khác vẫn chạy.
 @MainActor
 final class Sounds {
-    enum Holder { case mic, voice }
+    enum Holder { case mic, voice, memo, ring }
 
     static let timbres = [("glass", "Thủy tinh"), ("water", "Giọt nước"), ("minimal", "Tối giản")]
 
@@ -19,8 +19,9 @@ final class Sounds {
 
     private var players: [String: AVAudioPlayer] = [:]
     private var music: AVAudioPlayer?
+    private var bell: AVAudioPlayer?
     private var lastAt: [String: Date] = [:]
-    /// Đang nghe micro hoặc đang đọc câu trả lời: không phát gì để khỏi lẫn tiếng.
+    /// Đang nghe micro, ghi âm, đổ chuông hoặc đọc câu trả lời: không phát gì để khỏi lẫn tiếng.
     private var holders: Set<Holder> = []
 
     private var settings: Settings { AppModel.shared.settings }
@@ -62,6 +63,28 @@ final class Sounds {
         p.volume = Float(settings.musicVolume / 100)
         p.play()
         music = p
+    }
+
+    /// Đổ chuông tìm máy, kêu cả khi đang gạt im lặng. Trả về false nếu đang ghi âm hoặc không phát được.
+    func ring() -> Bool {
+        guard !holders.contains(.memo), let url = file(settings.soundTimbre + "_ask") ?? file("glass_ask"), let p = try? AVAudioPlayer(contentsOf: url) else { return false }
+        hold(.ring)
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        p.numberOfLoops = -1
+        p.volume = 1
+        bell = p
+        return p.play()
+    }
+
+    /// Trả về true nếu chuông đang kêu.
+    @discardableResult
+    func stopRing() -> Bool {
+        guard let b = bell else { return false }
+        b.stop()
+        bell = nil
+        release(.ring)
+        return true
     }
 
     func stopMusic() {

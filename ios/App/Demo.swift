@@ -7,7 +7,7 @@ import SwiftUI
 enum Demo {
     static let name = UserDefaults.standard.string(forKey: "demo")
     static var group: SettingsGroup? { name.flatMap { $0.hasPrefix("settings-") ? SettingsGroup(rawValue: String($0.dropFirst(9))) : nil } }
-    static var sheet: RootView.Sheet? { group != nil ? .settings : name == "files" ? .files : name == "history" ? .history : name == "sound" ? .sound : nil }
+    static var sheet: RootView.Sheet? { group != nil ? .settings : name == "files" ? .files : name == "history" ? .history : name == "sound" ? .sound : name?.hasPrefix("bug") == true ? .bug : nil }
 
     private static let ready = URL.temporaryDirectory.appending(path: "demo-ready")
 
@@ -71,6 +71,10 @@ enum Demo {
                 Message(fromUser: true, text: "Viết trang giới thiệu cho quán cà phê Sương Sớm"),
                 Message(fromUser: false, text: "Đã viết xong trang, xem ở khung phía trên.", by: "Gemini · gemini-4-hydrogen"),
             ]
+        case "bug", "bug-done": bug(app, done: name == "bug-done")
+        case "ask":
+            app.local.memo.demo()
+            app.local.ask.demo(.init(text: "Khóa màn hình PC của Quýt ngay bây giờ. Mở lại phải nhập mật khẩu hoặc mã PIN của máy tính."))
         case "lan": app.link.demo([], online: true, latency: 6)
         case "video": app.settings.wallpaperAuto = .off
         case "talk": app.draft = "Mở Chrome trên máy tính tìm giá vàng"; app.talk.demo()
@@ -134,6 +138,20 @@ enum Demo {
         var r = working
         r.apply(.paused, "Trang này hỏi mật khẩu. Lumi không làm việc này, bạn tự nhập rồi bấm Tiếp tục.", CommandProgress(remaining: 200, limit: 300, control: true, guarded: "red"))
         return r
+    }
+
+    private static func bug(_ app: AppModel, done: Bool) {
+        var s = BugBox.State()
+        var d = BugModel.Draft(text: "Bấm Gửi ở màn hình Chat thì app đứng khoảng 5 giây rồi mới trả lời.")
+        if done {
+            s.repo = "ban/glassagent-gop-y"
+            s.waiting = [BugReport(idea: false, text: "Mini-Bar che mất nút gửi", version: "1.0", device: "iPhone")]
+            s.waiting[0].error = "Chưa ra được GitHub. Mình giữ lại và tự gửi khi có mạng."
+            s.sent = [.init(id: "1", title: "Thêm hẹn giờ theo ngày trong tuần", url: "https://github.com/")]
+        } else if let art = ImageRenderer(content: WallpaperArt(theme: .sunset).frame(width: 128, height: 128)).uiImage?.jpegData(compressionQuality: 0.8) {
+            d.images = [art]
+        }
+        app.bugs.demo(s, d)
     }
 
     /// Ảnh mẫu vẽ tại chỗ, để chụp mà không cần mạng.

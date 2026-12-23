@@ -26,7 +26,13 @@ struct HistoryView: View {
             .overlay {
                 if list.isEmpty { ContentUnavailableView(search.isEmpty && mode == nil ? "Chưa có phiên nào" : "Không tìm thấy phiên phù hợp", systemImage: "clock") }
             }
-            .safeAreaInset(edge: .bottom) { if let t = app.trash { undo(t) } }
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 0) {
+                    if let t = app.trash { undo(t) }
+                    NavigationLink { BugPage() } label: { Label("Báo lỗi hoặc góp ý", systemImage: "ladybug").frame(maxWidth: .infinity).frame(height: 48).contentShape(Rectangle()) }
+                        .font(.subheadline.weight(.medium)).background(.bar)
+                }
+            }
             .animation(.default, value: app.trash?.id)
             .searchable(text: $search, prompt: "Tìm tên phiên hoặc nội dung")
             .navigationTitle("Phiên làm việc (\(total))").navigationBarTitleDisplayMode(.inline)

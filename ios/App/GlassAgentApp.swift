@@ -32,12 +32,15 @@ struct GlassAgentApp: App {
             case .active:
                 app.link.wake()
                 app.lookAtClock()
+                app.bugs.flushSoon()
                 Notifier.clear()
                 // Mở thẳng vào trợ lý thì không chiếu mở đầu.
                 if !greeted { if app.showAssistant { app.skipWelcome() } else { app.welcome() } }
                 greeted = true
             case .background:
                 app.talk.cancel()
+                // App được chạy nền để ghi âm, nên phải tự tắt phần đang nghe.
+                if app.assistant.phase == .listening { app.showAssistant = false }
                 app.saveNow()
                 app.link.enterBackground()
             default: break

@@ -56,7 +56,7 @@ object ChatController {
 
     /** Lịch sử của phiên kèm tin nhắn vừa thêm (tin này đã nằm trong phiên nên bỏ ra rồi thêm lại kèm ảnh). */
     private fun turns(sid: String, extraUser: String, images: List<String>): List<ChatTurn> {
-        val hist = AppState.session(sid)?.messages.orEmpty().dropLast(1).takeLast(12)
+        val hist = AppState.session(sid)?.messages.orEmpty().dropLast(1).takeLast(40)
             .map { ChatTurn(if (it.role == "user") "user" else "assistant", it.text + it.fileText) }
         return hist + ChatTurn("user", extraUser, images)
     }

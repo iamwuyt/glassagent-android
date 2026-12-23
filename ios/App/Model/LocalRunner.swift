@@ -10,6 +10,8 @@ final class LocalRunner {
     struct Reply {
         var text: String
         var ok = true
+        /// Tên ảnh kèm theo, nằm trong `Pictures`.
+        var image: String?
 
         static func fail(_ text: String) -> Reply { Reply(text: text, ok: false) }
     }
@@ -22,11 +24,72 @@ final class LocalRunner {
     let actions = Bundle.main.url(forResource: "rules", withExtension: "json", subdirectory: "local-actions")
         .flatMap { try? Data(contentsOf: $0) }.flatMap { LocalActions(json: $0) }
 
-    private unowned let app: AppModel
+    unowned let app: AppModel
+    /// Câu hỏi trước việc Tầng Cam.
+    let ask = LocalAsk()
+    let memo = Memo()
+    /// Cách trả lại các việc vừa làm.
+    var undo = UndoList<Back>()
+    /// Việc đang chờ phím tắt chạy xong mới tới lượt, vì iPhone chỉ mở được từng ứng dụng một.
+    private var later: [Back] = []
+    private var laterUntil = Date.distantPast
+
+    typealias Back = @MainActor () async -> Void
 
     init(app: AppModel) { self.app = app }
 
+    /// Chạy một tác vụ và nhớ cách hoàn tác.
     func run(_ m: LocalMatch) async -> Reply {
+        if m.id == "100" {
+            let step = undo.take()
+            await step.back?()
+            return Reply(text: step.text, ok: step.ok)
+        }
+        return await remembering(m.name) { await self.work(m) }
+    }
+
+    /// Lần hẹn vừa thêm hoặc vừa bỏ được tự nhớ, việc khác tự ghi vào `undo`.
+    private func remembering(_ name: String, _ job: () async -> Reply) async -> Reply {
+        let mark = undo.mark, before = LocalTimers.all, watch = LocalTimers.stopwatch
+        let r = await job()
+        guard r.ok, undo.mark == mark else { return r }
+        let now = LocalTimers.all
+        let added = Set(now.map(\.id)).subtracting(before.map(\.id)), kept = Set(now.map(\.id))
+        let gone = before.filter { !kept.contains($0.id) }
+        let watchChanged = LocalTimers.stopwatch != watch
+        guard !added.isEmpty || !gone.isEmpty || watchChanged else {
+            undo.push(name, nil)
+            return r
+        }
+        undo.push(name) {
+            LocalTimers.cancel { added.contains($0.id) }
+            for t in gone where t.every > 0 || t.at > Date() { await LocalTimers.put(t) }
+            if watchChanged { LocalTimers.stopwatch = watch }
+        }
+        return r
+    }
+
+    /// Chạy lần lượt, bước hỏng không chặn bước sau. Hoàn tác một lần là trả lại cả chuỗi.
+    func chain(_ name: String, _ steps: [() async -> Reply], head: String = "") async -> Reply {
+        let mark = undo.mark
+        var lines = head.isEmpty ? [] : [head]
+        for (i, step) in steps.enumerated() {
+            let r = await remembering(name, step)
+            lines.append("\(i + 1). " + (r.ok ? "" : "Chưa làm được: ") + r.text)
+        }
+        undo.merge(since: mark, name) { backs in { for b in backs { await b() } } }
+        await runLater()
+        return Reply(text: lines.joined(separator: "\n"))
+    }
+
+    /// Một bước trong chuỗi việc, viết như câu lệnh đã nhận ra.
+    func step(_ id: String, _ op: String = "", _ args: [String: String] = [:]) -> () async -> Reply {
+        let m = LocalMatch(id: id, name: actions?.names[id] ?? "", tier: "green", op: op, args: args)
+        return { await self.work(m) }
+    }
+
+    private func work(_ m: LocalMatch) async -> Reply {
+        if let r = await extra(m) { return r }
         if let s = AppleShortcut.of(m) { return await shortcut(s, m) }
         switch m.id {
         case "03": return brightness(m)
@@ -36,7 +99,9 @@ final class LocalRunner {
         case "07": return torch(m)
         case "08":
             guard let look = Look(rawValue: m.op) else { return .fail("Không có giao diện này.") }
+            let before = app.settings.look
             app.settings.look = look
+            undo.push(m.name) { [app] in app.settings.look = before }
             return Reply(text: "Đã chuyển sang giao diện \(look.label).")
         case "09": return Reply(text: "Apple không cho ứng dụng chụp màn hình thay bạn. Bạn bấm cùng lúc nút nguồn và nút tăng âm lượng nhé.")
         case "41", "42", "43", "44", "45", "46", "50": return await clock(m)
@@ -47,6 +112,7 @@ final class LocalRunner {
             let now = Date()
             let due = m.args["sec"].flatMap(Double.init).map { now.addingTimeInterval($0) } ?? LocalClock.at(m.args, now: now, guess: true)
             let o = await app.assistant.addReminder(m.args["text"] ?? "", due)
+            if let back = o.undo { undo.push(m.name, back) }
             return Reply(text: o.text, ok: o.ok)
         case "81": return await go(m, \.homeAddress, "nhà")
         case "82": return await go(m, \.workAddress, "cơ quan")
@@ -79,7 +145,45 @@ final class LocalRunner {
             app.show(guide: ShortcutGuide(shortcut: s, input: input))
             return Reply(text: "Apple chỉ cho làm việc này qua ứng dụng Phím tắt. Bạn tạo phím tắt \"\(s.name)\" một lần theo hướng dẫn vừa mở, từ lần sau nói là chạy ngay.")
         }
-        return await start(s, input: input) ? Reply(text: "Đã nhờ Phím tắt chạy \"\(s.name)\".") : .fail("Không mở được ứng dụng Phím tắt. Bạn cài lại ứng dụng này từ App Store nhé.")
+        let level = m.id == "01" || m.id == "02" ? Self.percent(AVAudioSession.sharedInstance().outputVolume) : nil
+        guard await start(s, input: input) else { return .fail("Không mở được ứng dụng Phím tắt. Bạn cài lại ứng dụng này từ App Store nhé.") }
+        if let back = opposite(s, m, level) { undo.push(m.name, back) }
+        return Reply(text: "Đã nhờ Phím tắt chạy \"\(s.name)\".")
+    }
+
+    /// Âm lượng trả về mức cũ; bật và tắt trả lại bằng phím tắt ngược lại nếu người dùng đã tạo.
+    private func opposite(_ s: AppleShortcut, _ m: LocalMatch, _ level: Int?) -> Back? {
+        if let level { return { _ = await self.start(s, input: Self.amount(level)) } }
+        var turned = m
+        turned.op = m.op == "on" ? "off" : m.op == "off" ? "on" : ""
+        guard !turned.op.isEmpty, let other = AppleShortcut.of(turned), other.name != s.name, app.settings.shortcuts.contains(other.name) else { return nil }
+        return { _ = await self.start(other, input: "") }
+    }
+
+    /// Bước cần phím tắt trong một chuỗi việc: chỉ chạy khi người dùng đã tạo sẵn, không chen hướng dẫn vào giữa chuỗi.
+    func shortcutStep(_ id: String, _ op: String, say: String, done: String) -> () async -> Reply {
+        let m = LocalMatch(id: id, name: actions?.names[id] ?? "", tier: "green", op: op)
+        return {
+            guard let s = AppleShortcut.of(m), self.app.settings.shortcuts.contains(s.name) else {
+                return .fail("việc này cần phím tắt. Bạn nói \"\(say)\" một lần để tạo, từ lần sau mình tự chạy.")
+            }
+            let level = id == "02" ? Self.percent(AVAudioSession.sharedInstance().outputVolume) : nil
+            let input = id == "02" ? self.volume(m) : ""
+            self.wait { _ = await self.start(s, input: input) }
+            if let back = self.opposite(s, m, level) { self.undo.push(m.name, back) }
+            return Reply(text: done)
+        }
+    }
+
+    func wait(_ job: @escaping Back) {
+        if Date() > laterUntil { later = [] }
+        later.append(job)
+        laterUntil = Date().addingTimeInterval(60)
+    }
+
+    private func runLater() async {
+        guard !later.isEmpty, Date() < laterUntil else { return later = [] }
+        await later.removeFirst()()
     }
 
     func start(_ s: AppleShortcut, input: String) async -> Bool { await UIApplication.shared.open(s.url(input: input)) }
@@ -88,14 +192,22 @@ final class LocalRunner {
     func finished(_ url: URL) {
         let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         func value(_ k: String) -> String? { q.first { $0.name == k }?.value }
-        guard value("result") == "error", let name = value("name"), let s = AppleShortcut.all.first(where: { $0.name == name }) else { return }
+        if value("result") != "error" {
+            Task {
+                try? await Task.sleep(for: .milliseconds(400)) // chờ GlassAgent về hẳn phía trước
+                await runLater()
+            }
+            return
+        }
+        later = []
+        guard let name = value("name"), let s = AppleShortcut.all.first(where: { $0.name == name }) else { return }
         app.settings.shortcuts.removeAll { $0 == name }
         app.show(guide: ShortcutGuide(shortcut: s, input: "", failed: true))
     }
 
     /// Mức âm lượng cho tác vụ Đặt âm lượng: số từ 0 đến 1, viết theo dấu thập phân của máy.
     private func volume(_ m: LocalMatch) -> String {
-        let now = Int((AVAudioSession.sharedInstance().outputVolume * 100).rounded())
+        let now = Self.percent(AVAudioSession.sharedInstance().outputVolume)
         var want: Int
         if m.id == "02" {
             if m.op == "on", now > 0 { UserDefaults.standard.set(now, forKey: "volumeBefore") }
@@ -104,8 +216,13 @@ final class LocalRunner {
         } else {
             want = level(m, now)
         }
-        want = min(100, max(0, want))
-        return (Double(want) / 100).formatted(.number.precision(.fractionLength(0...2)).locale(.current))
+        return Self.amount(min(100, max(0, want)))
+    }
+
+    private static func percent(_ v: Float) -> Int { Int((v * 100).rounded()) }
+
+    private static func amount(_ percent: Int) -> String {
+        (Double(percent) / 100).formatted(.number.precision(.fractionLength(0...2)).locale(.current))
     }
 
     private func level(_ m: LocalMatch, _ now: Int) -> Int {
@@ -115,9 +232,9 @@ final class LocalRunner {
 
     // MARK: Máy
 
-    private static let wake = "Hãy mở GlassAgent trên iPhone rồi thử lại, iOS không cho làm việc này khi app đang ở nền."
+    static let wake = "Hãy mở GlassAgent trên iPhone rồi thử lại, iOS không cho làm việc này khi app đang ở nền."
 
-    private var active: Bool { UIApplication.shared.applicationState != .background }
+    var active: Bool { UIApplication.shared.applicationState != .background }
 
     private func enc(_ s: String) -> String {
         var ok = CharacterSet.alphanumerics
@@ -125,7 +242,7 @@ final class LocalRunner {
         return s.addingPercentEncoding(withAllowedCharacters: ok) ?? ""
     }
 
-    private func open(_ urls: [String], _ done: String, _ failed: String) async -> Reply {
+    func open(_ urls: [String], _ done: String, _ failed: String) async -> Reply {
         guard active else { return .fail(Self.wake) }
         for u in urls.compactMap({ URL(string: $0) }) where await UIApplication.shared.open(u) { return Reply(text: done) }
         return .fail(failed)
@@ -133,7 +250,9 @@ final class LocalRunner {
 
     private func brightness(_ m: LocalMatch) -> Reply {
         guard active else { return .fail(Self.wake) }
-        let want = level(m, Int((UIScreen.main.brightness * 100).rounded()))
+        let before = UIScreen.main.brightness
+        let want = level(m, Self.percent(Float(before)))
+        undo.push(m.name) { UIScreen.main.brightness = before }
         UIScreen.main.brightness = CGFloat(want) / 100
         return Reply(text: "Độ sáng đang ở \(want)%.")
     }
@@ -144,6 +263,9 @@ final class LocalRunner {
             try cam.lockForConfiguration()
             defer { cam.unlockForConfiguration() }
             if m.op == "on" { try cam.setTorchModeOn(level: AVCaptureDevice.maxAvailableTorchLevel) } else { cam.torchMode = .off }
+            var back = m
+            back.op = m.op == "on" ? "off" : "on"
+            undo.push(m.name) { _ = self.torch(back) }
             return Reply(text: m.op == "on" ? "Đã bật đèn pin." : "Đã tắt đèn pin.")
         } catch { return .fail("Đèn pin đang bận, có thể máy ảnh đang được dùng.") }
     }
@@ -225,7 +347,10 @@ final class LocalRunner {
 
     private func cancel(_ m: LocalMatch) -> Reply {
         switch m.args["what"] {
-        case "ring": return Reply(text: LocalTimers.silence() ? "Đã tắt chuông." : "Không có chuông nào của GlassAgent đang kêu.")
+        case "ring":
+            let ours = sounds.stopRing()
+            if ours { ask.answer(true) }
+            return Reply(text: LocalTimers.silence() || ours ? "Đã tắt chuông." : "Không có chuông nào của GlassAgent đang kêu.")
         case "timer":
             let n = LocalTimers.cancel { [.timer, .focus, .rest].contains($0.kind) }
             return Reply(text: n > 0 ? "Đã tắt \(n) bộ đếm giờ." : "Không có bộ đếm giờ nào đang chạy.")
@@ -266,7 +391,9 @@ final class LocalRunner {
 
     private func go(_ m: LocalMatch, _ saved: WritableKeyPath<Settings, String>, _ name: String) async -> Reply {
         if m.op == "save" {
+            let before = app.settings[keyPath: saved]
             app.settings[keyPath: saved] = String((m.args["text"] ?? "").prefix(200))
+            undo.push(m.name) { [app] in app.settings[keyPath: saved] = before }
             return Reply(text: "Đã lưu địa chỉ \(name): \(app.settings[keyPath: saved]). Địa chỉ chỉ nằm trên máy này.")
         }
         let to = app.settings[keyPath: saved]
@@ -279,7 +406,9 @@ final class LocalRunner {
         var tel = m.args["tel"] ?? ""
         switch m.op {
         case "save":
+            let before = app.settings.favoritePhone
             app.settings.favoritePhone = tel
+            undo.push(m.name) { [app] in app.settings.favoritePhone = before }
             return Reply(text: "Đã lưu số ưu tiên \(tel). Sau này bạn chỉ cần nói \"gọi số ưu tiên\".")
         case "fav":
             tel = app.settings.favoritePhone
@@ -305,7 +434,7 @@ final class LocalRunner {
         return Reply(text: "Đã tạo liên kết vị trí, bạn chọn người nhận rồi tự bấm gửi.")
     }
 
-    private static func top() -> UIViewController? {
+    static func top() -> UIViewController? {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
         var c = scene?.keyWindow?.rootViewController
         while let next = c?.presentedViewController, !next.isBeingDismissed { c = next }

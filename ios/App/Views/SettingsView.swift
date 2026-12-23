@@ -281,6 +281,7 @@ extension CommandState {
 
 /// Quyền app đang có, trợ lý Siri và phiên bản.
 private struct AccessSections: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     @State private var rights: [Right] = []
@@ -305,6 +306,7 @@ private struct AccessSections: View {
         .onChange(of: phase) { _, now in if now == .active { Task { rights = await Self.read() } } }
         SafetySection()
         Section { NavigationLink { AssistantPage() } label: { row("Trợ lý và Siri", "waveform", "") } }
+        Section { NavigationLink { BugPage() } label: { row("Báo lỗi hoặc góp ý", "ladybug", app.bugs.state.waiting.isEmpty ? "" : "\(app.bugs.state.waiting.count) đang chờ") } }
         Section {
             LabeledContent("Phiên bản", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion").map { "1.0 (\($0))" } ?? "")
             Link("Tải bản mới nhất", destination: URL(string: "https://github.com/iamwuyt/glassagent-android/releases/tag/latest-ios")!)

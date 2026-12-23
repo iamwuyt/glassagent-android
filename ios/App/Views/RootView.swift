@@ -2,7 +2,7 @@ import GlassCore
 import SwiftUI
 
 struct RootView: View {
-    enum Sheet: String, Identifiable { case history, settings, files, sound; var id: String { rawValue } }
+    enum Sheet: String, Identifiable { case history, settings, files, sound, bug; var id: String { rawValue } }
 
     @Environment(AppModel.self) private var app
     @Environment(LinkModel.self) private var link
@@ -17,6 +17,7 @@ struct RootView: View {
             VStack(spacing: 0) {
                 TopBar(openHistory: { open(.history) }, openSettings: { open(.settings) })
                 if let run = LiveRun.front(link.runs) { MiniBar(run: run).transition(.move(edge: .top).combined(with: .opacity)) }
+                MemoBar()
                 if let html = app.current.html { WebPanel(html: html) }
                 if app.current.messages.isEmpty { EmptyState(openFiles: { sheet = .files }) } else { Transcript() }
                 Composer(openFiles: { sheet = .files })
@@ -25,6 +26,8 @@ struct RootView: View {
         .background { FingerSource().allowsHitTesting(false) }
         .overlay { LumiFlightLayer(light: app.settings.look.scheme(over: app.wallpaper) == .light, mood: app.lumiMood) }
         .overlay(alignment: .top) { LanMeet(ready: app.settled && LiveRun.front(link.runs) == nil).padding(.top, 52) }
+        .overlay(alignment: .bottom) { LocalAskCard(ask: app.local.ask) }
+        .animation(.default, value: app.local.ask.question)
         .overlay(alignment: .top) { if !link.notice.isEmpty { NoticeBanner() } }
         .sheet(item: $sheet) { s in
             switch s {
@@ -32,6 +35,7 @@ struct RootView: View {
             case .settings: settings
             case .files: FilesView()
             case .sound: NavigationStack { SoundPage() }
+            case .bug: NavigationStack { BugPage() }
             }
         }
         .overlayPreferenceValue(TourSpots.self) { spots in
@@ -50,6 +54,12 @@ struct RootView: View {
             guard on else { return }
             sheet = nil
             app.skipWelcome()
+        }
+        .onChange(of: app.local.ask.question?.id) { _, id in
+            // Câu hỏi nằm ở màn hình chính nên phải cất trang đang che.
+            guard id != nil else { return }
+            sheet = nil
+            app.guide = nil
         }
         .onChange(of: app.touring) { _, on in if on { sheet = nil } }
         .onChange(of: app.busy) { _, on in if on { app.skipWelcome() } }
@@ -261,23 +271,28 @@ private struct EmptyState: View {
 private struct LocalChips: View {
     @Environment(AppModel.self) private var app
     @Environment(LinkModel.self) private var link
+    @Environment(\.scenePhase) private var phase
+    @State private var copied: [(label: String, say: String)] = []
 
     var body: some View {
         TimelineView(.everyMinute) { t in
-            let chips = app.local.actions?.chips(hour: Calendar.current.component(.hour, from: t.date), linked: link.online) ?? []
+            let chips = app.local.actions?.chips(hour: Calendar.current.component(.hour, from: t.date), linked: link.online, copied: copied) ?? []
             VStack(spacing: 8) {
                 ForEach(Array(stride(from: 0, to: chips.count, by: 2)), id: \.self) { row in
                     HStack(spacing: 8) {
-                        ForEach(row..<min(row + 2, chips.count), id: \.self) { i in chip(chips[i].label, chips[i].say, remote: link.online && i == chips.count - 1) }
+                        ForEach(row..<min(row + 2, chips.count), id: \.self) { i in chip(chips[i].label, chips[i].say) }
                     }
                 }
             }
+            .task(id: t.date) { copied = await Clips.chips() }
         }
         .padding(.horizontal, 16)
+        .onChange(of: phase) { _, now in if now == .active { Task { copied = await Clips.chips() } } }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in Task { copied = await Clips.chips() } }
     }
 
-    private func chip(_ label: String, _ say: String, remote: Bool) -> some View {
-        Button { app.run(chip: say, remote: remote) } label: {
+    private func chip(_ label: String, _ say: String) -> some View {
+        Button { app.run(chip: say) } label: {
             HStack(spacing: 5) {
                 Image(systemName: "bolt.fill").font(.system(size: 9)).foregroundStyle(Color.lumiOrange)
                 Text(label).font(.caption.weight(.medium)).lineLimit(1)

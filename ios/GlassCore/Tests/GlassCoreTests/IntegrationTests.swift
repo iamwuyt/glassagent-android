@@ -120,7 +120,7 @@ final class IntegrationTests: XCTestCase {
 
         // API key.
         await phone.link.send("key_sync_request", ["from": "ios"])
-        try await phone.until("key") { phone.messages.contains { if case .keys("pc", let k, nil) = $0 { return k.first?.key == "gsk_tu_pc" } else { return false } } }
+        try await phone.until("key") { phone.messages.contains { if case .keys("pc", let k, nil, _) = $0 { return k.first?.key == "gsk_tu_pc" } else { return false } } }
 
         // Chuyển tệp hai chiều.
         let base = await phone.link.baseURL, device = await phone.link.deviceId

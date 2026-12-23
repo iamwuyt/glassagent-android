@@ -16,7 +16,7 @@ struct Composer: View {
     var body: some View {
         let device = app.current.mode == .device
         VStack(spacing: 8) {
-            if device && (link.senses.micOn || link.senses.cameraOn) { SensesCard() }
+            if link.senses.micOn || link.senses.cameraOn { SensesCard() }
             if device && link.targets.count > 1 { targetPicker }
             if app.current.mode == .image { imageOptions }
             if !app.pendingImages.isEmpty { attachments }

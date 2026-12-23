@@ -7,6 +7,17 @@ public struct LocalMatch: Equatable, Sendable {
     public let tier: String
     public var op = ""
     public var args: [String: String] = [:]
+    /// Việc nhờ máy khác trong mạng LAN làm.
+    public var lan = false
+
+    public init(id: String, name: String, tier: String, op: String = "", args: [String: String] = [:], lan: Bool = false) {
+        self.id = id
+        self.name = name
+        self.tier = tier
+        self.op = op
+        self.args = args
+        self.lan = lan
+    }
 }
 
 /// Nhận ra câu lệnh làm được ngay tại máy, không cần hỏi AI. Luật nằm trong local-actions/rules.json, dùng chung nguyên văn cho
@@ -15,9 +26,13 @@ public struct LocalMatch: Equatable, Sendable {
 public final class LocalActions: @unchecked Sendable {
     public static let label = "Cục bộ · 0 token"
     static let maxLength = 120
+    /// Gợi ý khi vừa copy một link, hoặc một đoạn chữ thường.
+    public static let copiedLink = [(label: "Mở link", say: "mở link vừa copy"), (label: "Tạo mã QR", say: "tạo mã qr"), (label: "Xóa mã theo dõi", say: "xóa mã theo dõi khỏi link")]
+    public static let copiedText = [(label: "Bỏ định dạng", say: "bỏ định dạng"), (label: "Xóa dòng trống", say: "xóa dòng trống"), (label: "Đếm từ", say: "đếm từ")]
 
     private struct Rule {
         let id, name, tier, op: String
+        let lan: Bool
         let fixed: [String: String]
         let re: NSRegularExpression
         let groups: [String]
@@ -36,32 +51,38 @@ public final class LocalActions: @unchecked Sendable {
     private let unitNames: [String: String]
     private let zones: [String: [String]]
     private let days: [String: [String]]
+    private let link: NSRegularExpression
     private var books: [Bool: Book] = [:]
     private let lock = NSLock()
     /// Các mùng 1 Tết sắp tới, dạng 2027-02-06.
     public let tet: [String]
     /// Tầng an toàn của từng tác vụ có trên máy này.
     public let tiers: [String: String]
+    /// Tên của mọi tác vụ, kể cả tác vụ chỉ có trên máy khác.
+    public let names: [String: String]
 
     public init?(json: Data, platform: String = "ios") {
-        guard let o = Json.object(json), let m = o["macros"] as? [String: String] else { return nil }
+        guard let o = Json.object(json), let m = o["macros"] as? [String: String],
+              let u = try? NSRegularExpression(pattern: "^(?:" + o.str("url") + ")$", options: .caseInsensitive) else { return nil }
         data = o
         self.platform = platform
         macros = m
+        link = u
         units = (o.obj("units") ?? [:]).compactMapValues { ($0 as? [String: NSNumber])?.mapValues(\.doubleValue) }
         unitNames = o["unit_names"] as? [String: String] ?? [:]
         zones = o["zones"] as? [String: [String]] ?? [:]
         days = o["days"] as? [String: [String]] ?? [:]
         tet = o.strings("tet")
         tiers = Dictionary(uniqueKeysWithValues: o.list("actions").filter { $0.strings("on").contains(platform) }.map { ($0.str("id"), $0.str("tier")) })
+        names = Dictionary(uniqueKeysWithValues: o.list("actions").map { ($0.str("id"), $0.str("name")) })
     }
 
-    /// Bốn gợi ý theo giờ trong ngày. Gợi ý cuối đổi theo việc có đang nối máy tính hay không.
-    public func chips(hour: Int, linked: Bool) -> [(label: String, say: String)] {
+    /// Bốn gợi ý: cho đoạn vừa copy trước (`copied`), rồi theo giờ trong ngày, cuối cùng tùy đang nối máy tính hay không.
+    public func chips(hour: Int, linked: Bool, copied: [(label: String, say: String)] = []) -> [(label: String, say: String)] {
         guard let mine = data.obj("chips")?.obj(platform) else { return [] }
         let part = (5...11).contains(hour) ? "morning" : (12...17).contains(hour) ? "afternoon" : "evening"
         let rows = (mine[part] as? [[String]] ?? []) + [mine.strings(linked ? "linked" : "alone")]
-        return rows.filter { $0.count == 2 }.map { ($0[0], $0[1]) }
+        return Array((copied + rows.filter { $0.count == 2 }.map { (label: $0[0], say: $0[1]) }).prefix(4))
     }
 
     // MARK: Dựng mẫu
@@ -87,7 +108,7 @@ public final class LocalActions: @unchecked Sendable {
                 let names = Self.groupName.matches(in: re.pattern, range: NSRange(re.pattern.startIndex..., in: re.pattern)).compactMap { m in
                     Range(m.range(at: 1), in: re.pattern).map { String(re.pattern[$0]) }
                 }
-                rules.append(Rule(id: a.str("id"), name: a.str("name"), tier: a.str("tier"), op: r.str("op"), fixed: r["set"] as? [String: String] ?? [:], re: re, groups: names))
+                rules.append(Rule(id: a.str("id"), name: a.str("name"), tier: a.str("tier"), op: r.str("op"), lan: a.bool("lan"), fixed: r["set"] as? [String: String] ?? [:], re: re, groups: names))
             }
         }
         let b = Book(
@@ -130,6 +151,11 @@ public final class LocalActions: @unchecked Sendable {
 
     /// Tác vụ tại máy khớp với câu này, hoặc nil để chuyển cho AI.
     public func match(_ text: String) -> LocalMatch? {
+        // Xét trước khi bỏ dấu câu, vì đường dẫn có dấu ? và dấu chấm.
+        let whole = text.precomposedStringWithCanonicalMapping.trimmed
+        if let tier = tiers["59"], let m = link.firstMatch(in: whole, range: NSRange(whole.startIndex..., in: whole)), let r = Range(m.range(at: 1), in: whole) {
+            return LocalMatch(id: "59", name: names["59"] ?? "", tier: tier, op: "url", args: ["url": String(whole[r])])
+        }
         guard text.count <= Self.maxLength, !text.trimmed.contains(where: \.isNewline) else { return nil }
         var said = Self.clean(text)
         let book = book(LocalMath.fold(said) == said.lowercased())
@@ -152,11 +178,11 @@ public final class LocalActions: @unchecked Sendable {
                 if let r = Range(m.range(withName: name), in: said), !r.isEmpty { g[name] = String(said[r]) }
             }
             // Câu nhắc tới máy khác thì không làm trên máy này, trừ khi chữ đó nằm trong nội dung cần nhắc.
-            if Self.found(book.other, in: g["text"].map { said.replacingOccurrences(of: $0, with: " ") } ?? said) { return nil }
+            if !rule.lan, Self.found(book.other, in: g["text"].map { said.replacingOccurrences(of: $0, with: " ") } ?? said) { return nil }
             guard let args = args(rule, g, book) else { continue }
             var out = rule.fixed
             out["sure"] = nil
-            return LocalMatch(id: rule.id, name: rule.name, tier: rule.tier, op: rule.op, args: out.merging(args) { $1 })
+            return LocalMatch(id: rule.id, name: rule.name, tier: rule.tier, op: rule.op, args: out.merging(args) { $1 }, lan: rule.lan)
         }
         return nil
     }
@@ -186,6 +212,7 @@ public final class LocalActions: @unchecked Sendable {
             guard let n = LocalMath.number(s), n <= 100 else { return nil }
             out["n"] = LocalMath.plain(n)
         }
+        if let s = g["px"] { out["px"] = s }
         if g["a"] != nil {
             guard let s = LocalClock.duration(g) else { return nil }
             out["sec"] = String(s)

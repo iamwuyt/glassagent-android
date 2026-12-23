@@ -35,7 +35,16 @@ enum LocalTimers {
 
     /// Trả về cách máy sẽ báo, để câu trả lời nói đúng điều người dùng sẽ nghe thấy.
     static func add(_ kind: LocalTimer.Kind, _ label: String, at: Date, every: Int = 0) async -> Sound {
-        var t = LocalTimer(kind: kind, label: label, at: at, every: every)
+        await put(LocalTimer(kind: kind, label: label, at: at, every: every))
+    }
+
+    static var all: [LocalTimer] { list }
+
+    /// Đặt lại một mục đã có, giữ nguyên mã của nó.
+    @discardableResult
+    static func put(_ old: LocalTimer) async -> Sound {
+        var t = old
+        t.system = false
         if t.rings, await ring(t) {
             t.system = true
             list.append(t)
@@ -44,15 +53,16 @@ enum LocalTimers {
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return .silent }
         let c = UNMutableNotificationContent()
         c.title = "Lumi"
-        c.body = kind == .reminder ? label : kind == .alarm ? "Đến giờ báo thức." : "Hết giờ: \(label)."
+        c.body = t.kind == .reminder ? t.label : t.kind == .alarm ? "Đến giờ báo thức." : "Hết giờ: \(t.label)."
         c.sound = .default
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, at.timeIntervalSinceNow), repeats: every >= 60)
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, t.every >= 60 ? Double(t.every) : t.at.timeIntervalSinceNow), repeats: t.every >= 60)
         guard (try? await center.add(UNNotificationRequest(identifier: t.id.uuidString, content: c, trigger: trigger))) != nil else { return .silent }
         list.append(t)
         return .notification
     }
 
     /// Trả về số mục đã hủy.
+    @discardableResult
     static func cancel(_ which: (LocalTimer) -> Bool) -> Int {
         let gone = list.filter(which)
         for t in gone {
@@ -94,12 +104,18 @@ enum LocalTimers {
 
     // MARK: Bấm giờ
 
-    static func startStopwatch() { UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "stopwatch") }
+    /// Lúc bắt đầu bấm giờ, 0 là chưa chạy.
+    static var stopwatch: Double {
+        get { UserDefaults.standard.double(forKey: "stopwatch") }
+        set { UserDefaults.standard.set(newValue, forKey: "stopwatch") }
+    }
+
+    static func startStopwatch() { stopwatch = Date().timeIntervalSince1970 }
 
     static func stopStopwatch() -> Int? {
-        let from = UserDefaults.standard.double(forKey: "stopwatch")
+        let from = stopwatch
         guard from > 0 else { return nil }
-        UserDefaults.standard.removeObject(forKey: "stopwatch")
+        stopwatch = 0
         return max(0, Int(Date().timeIntervalSince1970 - from))
     }
 }

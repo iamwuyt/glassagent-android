@@ -158,6 +158,8 @@ struct Settings: Codable, Equatable {
     var homeAddress = ""
     var workAddress = ""
     var favoritePhone = ""
+    /// Ứng dụng mở khi nói "bắt đầu ngày mới".
+    var workApp = ""
     /// Tên các phím tắt người dùng đã tạo xong.
     var shortcuts: [String] = []
 }
@@ -213,6 +215,7 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var link = LinkModel(app: self)
     @ObservationIgnored private(set) lazy var assistant = AssistantModel(app: self)
     @ObservationIgnored private(set) lazy var local = LocalRunner(app: self)
+    @ObservationIgnored private(set) lazy var bugs = BugModel(app: self)
     @ObservationIgnored private(set) lazy var talk = TalkModel(app: self)
     @ObservationIgnored private var jobs: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var retries: [UUID: Task<Void, Never>] = [:]
@@ -536,7 +539,7 @@ final class AppModel {
     static var chatSystem: String { ContextPacker.chatSystem() }
 
     static func turns(_ messages: [Message]) -> [ChatTurn] {
-        messages.filter { !$0.failed && !$0.text.isEmpty }.suffix(12).map { ChatTurn($0.fromUser ? .user : .assistant, $0.text + ($0.fileText ?? "")) }
+        messages.filter { !$0.failed && !$0.text.isEmpty }.suffix(40).map { ChatTurn($0.fromUser ? .user : .assistant, $0.text + ($0.fileText ?? "")) }
     }
 
     /// Đọc các tệp vừa chọn. Tệp là ảnh thì vào chung với ảnh đính kèm.
@@ -614,18 +617,14 @@ final class AppModel {
     private func runLocal(_ m: LocalMatch, in id: UUID) {
         Task {
             let r = await local.run(m)
-            edit(id) { $0.messages.append(Message(fromUser: false, text: r.text, by: LocalActions.label, failed: !r.ok, device: "iPhone này", at: Date(), tier: m.tier)) }
+            edit(id) { $0.messages.append(Message(fromUser: false, text: r.text, by: LocalActions.label, failed: !r.ok, device: "iPhone này", at: Date(), image: r.image, tier: m.tier)) }
             sounds.sfx(r.ok ? "done" : "confused_tilt")
             if r.ok, id == current.id { celebrate() }
         }
     }
 
-    /// Bấm một gợi ý: `remote` là việc nhờ máy tính làm. Cả hai đều không gọi AI trên iPhone.
-    func run(chip say: String, remote: Bool) {
-        if remote {
-            link.command(say, to: "pc")
-            return
-        }
+    /// Bấm một gợi ý: làm ngay, không gọi AI.
+    func run(chip say: String) {
         guard !busy, let m = VoiceRouter.instant(say, local.actions) else { return }
         edit(current.id) { $0.messages.append(Message(fromUser: true, text: say)) }
         clearProblem(current.id)

@@ -55,9 +55,35 @@ final class LocalActionsTests: XCTestCase {
     }
 
     func testCoreActionsAndTiers() {
-        let core = (Array(1...10) + Array(41...50) + Array(81...90)).map { String(format: "%02d", $0) }
-        XCTAssertTrue(Set(core).isSubset(of: actions.tiers.keys))
-        XCTAssertEqual(Set(actions.tiers.filter { $0.value == "orange" }.keys), ["84", "86"])
+        let all = (1...100).map { String(format: "%02d", $0) }
+        XCTAssertTrue(Set(all).isSubset(of: actions.names.keys))
+        // Đúng những việc iPhone làm được, theo cột "on" trong rules.json.
+        let core = (Array(1...10) + Array(31...38) + Array(41...51) + [59, 61, 62, 66, 68, 69] + Array(71...94) + [96, 97, 99, 100]).map { String(format: "%02d", $0) }
+        XCTAssertEqual(Set(core + ["171", "283"]), Set(actions.tiers.keys))
+        XCTAssertEqual(Set(actions.tiers.filter { $0.value == "orange" }.keys), ["79", "84", "86"])
+    }
+
+    func testUndoFollowsTheSharedRules() {
+        var u = UndoList<String>()
+        XCTAssertFalse(u.take().ok)
+        u.push("Đổi giao diện", "a")
+        u.push("Xem giờ", nil)
+        var r = u.take()
+        XCTAssertEqual(r.text, "Việc vừa rồi (Xem giờ) không hoàn tác được. Nói \"hoàn tác\" lần nữa nếu bạn muốn trả lại việc trước đó: Đổi giao diện.")
+        XCTAssertNil(r.back)
+        XCTAssertEqual(u.take().back, "a")
+        // Cả chuỗi việc là một lần hoàn tác, trả lại theo thứ tự ngược.
+        let start = u.mark
+        u.push("Độ sáng", "1")
+        u.push("Không làm phiền", nil)
+        u.push("Hẹn giờ", "2")
+        u.merge(since: start, "Chế độ đêm") { $0.joined() }
+        r = u.take()
+        XCTAssertEqual(r.back, "21")
+        XCTAssertEqual(r.text, "Đã hoàn tác: Chế độ đêm.")
+        XCTAssertFalse(u.take().ok)
+        for i in 1...30 { u.push("\(i)", "\(i)") }
+        XCTAssertEqual((1...25).filter { _ in u.take().ok }.count, 20)
     }
 
     func testEveryChipRunsWithoutAi() {
@@ -66,7 +92,29 @@ final class LocalActionsTests: XCTestCase {
             XCTAssertEqual(chips.count, 4)
             for c in chips { XCTAssertNotNil(actions.match(c.say), c.say) }
         }
-        XCTAssertEqual(actions.chips(hour: 9, linked: true).last?.say, "tắt tiếng")
+        XCTAssertEqual(actions.chips(hour: 9, linked: true).last?.say, "gửi clipboard sang máy tính")
+        for c in LocalActions.copiedLink + LocalActions.copiedText { XCTAssertNotNil(actions.match(c.say), c.say) }
+        XCTAssertEqual(actions.chips(hour: 9, linked: true, copied: LocalActions.copiedLink).map(\.label), ["Mở link", "Tạo mã QR", "Xóa mã theo dõi", "Bắt đầu ngày mới"])
+    }
+
+    func testTextToolsMatchThePc() {
+        for row in data.list("text") {
+            let give = row.str("in")
+            switch row.str("do") {
+            case "plain": XCTAssertEqual(LocalText.plain(give), row.str("out"))
+            case "upper", "lower", "title": XCTAssertEqual(LocalText.recase(give, row.str("do")), row.str("out"))
+            case "tidy": XCTAssertEqual(LocalText.tidy(give), row.str("out"))
+            case "ampersand": XCTAssertEqual(LocalText.ampersand(give), row.str("out"))
+            case "clean_links": XCTAssertEqual(LocalText.cleanLinks(give), row.str("out"))
+            case "links": XCTAssertEqual(LocalText.links(give), row.strings("out"))
+            case "count":
+                let c = LocalText.count(give)
+                XCTAssertEqual([c.words, c.chars, c.solid, c.lines], row["out"] as? [Int], give)
+            default: XCTAssertEqual(row.str("do"), "suggest")
+            }
+        }
+        XCTAssertEqual(LocalText.short("a\n b", 5), "a b")
+        XCTAssertEqual(LocalText.short("abcdef", 4), "abc…")
     }
 
     func testRouterOrder() {
@@ -75,6 +123,9 @@ final class LocalActionsTests: XCTestCase {
         XCTAssertEqual(quick("Tắt tiếng trên máy tính"), .remote(.pc, command: "Tắt tiếng"))
         guard case .local(let m) = quick("Mở Zalo giúp mình") else { return XCTFail("mở ứng dụng quen phải chạy tại máy") }
         XCTAssertEqual(m.id, "171")
+        // Việc liên máy có lệnh sẵn thì chạy tại chỗ, không chuyển cho AI của máy tính.
+        guard case .local(let lock) = quick("Khóa máy tính") else { return XCTFail("khóa máy tính phải là lệnh tại máy") }
+        XCTAssertEqual([lock.id, lock.tier], ["79", "orange"])
         XCTAssertNil(quick("Mở Quả Dưa Hấu"))
         XCTAssertNil(quick("Mở Zalo nhắn cho mẹ"))
     }
