@@ -12,8 +12,11 @@ object RiskGuard {
     // Từ khóa Tầng Đỏ (đã bỏ dấu, so khớp theo từ nguyên vẹn)
     private val redWords = listOf(
         "otp", "mat khau", "password", "xac nhan thanh toan", "chuyen tien",
-        "pin", "ma pin", "cvv", "the tin dung", "so the", "thanh toan ngay",
+        "pin", "ma pin", "cvv", "the tin dung", "so the", "thanh toan", "pay now",
     )
+
+    // Mục chỉ để xem, mở ra không mất tiền.
+    private val paymentInfo = Regex("\\b(?:lich su|trang thai|huong dan|chinh sach|bien lai) (?:giao dich )?thanh toan\\b")
 
     // Từ khóa Tầng Cam (giữ dấu để không nhầm "đang" với "đăng")
     private val orangeWords = listOf(
@@ -33,6 +36,11 @@ object RiskGuard {
         return n.replace(Regex("\\p{M}+"), "").replace('đ', 'd')
     }
 
+    private val paymentTalk = Regex("(?<!xác nhận )thanh toán(?! ngay)", RegexOption.IGNORE_CASE)
+
+    /** Chữ gõ hộ: nhắc tới "thanh toán" trong một tin nhắn thì chưa phải là trả tiền. */
+    fun typed(text: String): String = paymentTalk.replace(Normalizer.normalize(text, Normalizer.Form.NFC), " ")
+
     private fun containsWord(haystack: String, word: String): Boolean {
         val re = Regex("(?<![\\p{L}\\p{N}])" + Regex.escape(word) + "(?![\\p{L}\\p{N}])")
         return re.containsMatchIn(haystack)
@@ -46,7 +54,7 @@ object RiskGuard {
 
     fun classify(text: String, packageName: String?, cfg: RiskConfig): RiskTier {
         val low = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFC)
-        val norm = normalize(text)
+        val norm = paymentInfo.replace(normalize(text), " ")
         val forRed = if (isBattery(text, packageName)) norm.replace(Regex("\\bpin\\b"), " ") else norm
         val redHit = redWords.any { containsWord(forRed, it) } || isSensitivePackage(packageName)
         if (redHit) return if (cfg.redLock) RiskTier.RED else RiskTier.ORANGE

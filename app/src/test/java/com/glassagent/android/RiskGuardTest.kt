@@ -13,6 +13,18 @@ class RiskGuardTest {
 
     @Test fun passwordVietnameseIsRed() = assertEquals(RiskTier.RED, RiskGuard.classify("Mật khẩu", null, cfg))
 
+    @Test fun payButtonsAreRed() = listOf("Thanh toán", "THANH TOÁN", "Tiến hành thanh toán", "Pay now", "Lịch sử thanh toán và thanh toán")
+        .forEach { assertEquals(it, RiskTier.RED, RiskGuard.classify(it, null, cfg)) }
+
+    @Test fun lookingAtPaymentsIsGreen() = listOf("Lịch sử thanh toán", "Hướng dẫn thanh toán")
+        .forEach { assertEquals(it, RiskTier.GREEN, RiskGuard.classify(it, null, cfg)) }
+
+    @Test fun typingAboutPaymentsIsNotRed() {
+        assertEquals(RiskTier.GREEN, RiskGuard.classify("Tin nhắn " + RiskGuard.typed("Mình đã thanh toán tiền nhà"), null, cfg))
+        assertEquals(RiskTier.RED, RiskGuard.classify("Thanh toán " + RiskGuard.typed("50000"), null, cfg))
+        assertEquals(RiskTier.RED, RiskGuard.classify(RiskGuard.typed("Thanh toán ngay"), null, cfg))
+    }
+
     @Test fun postIsOrange() = assertEquals(RiskTier.ORANGE, RiskGuard.classify("Nút Đăng", null, cfg))
 
     @Test fun sendIsOrange() = assertEquals(RiskTier.ORANGE, RiskGuard.classify("Gửi", null, cfg))

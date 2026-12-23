@@ -62,7 +62,7 @@ class KeyRoutingTest {
 
     @Test fun testedModelUsedForOtherProviders() {
         val src = MemoryKeySource(mapOf("gemini" to listOf("a1")), tested = mapOf("gemini" to "gemini-3.8-flash"))
-        assertEquals("gemini-3.8-flash", KeyRouter.plan("claude-sonnet-5-5", src, now)[0].model)
+        assertEquals("gemini-3.8-flash", KeyRouter.plan("claude-sonnet-5-6", src, now)[0].model)
     }
 
     @Test fun healthPolicyRecordsQuotaRecoveryTime() {

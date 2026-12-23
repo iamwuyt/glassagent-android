@@ -17,7 +17,8 @@ class ApiCompatTest {
     @Test fun legacyModelsMigrate() {
         assertEquals("gemini-4-hydrogen", ProviderRouter.migrate("gemini-2.5-flash"))
         assertEquals("deepseek-flash", ProviderRouter.migrate("deepseek-chat"))
-        assertEquals("claude-sonnet-5-5", ProviderRouter.migrate("claude-sonnet-4"))
+        assertEquals("claude-sonnet-5-6", ProviderRouter.migrate("claude-sonnet-4"))
+        assertEquals("claude-haiku-5-5", ProviderRouter.migrate("claude-3-5-haiku-20241022"))
         assertEquals("openai/gpt-oss-120b", ProviderRouter.migrate("llama-3.3-70b-versatile"))
         assertEquals("gemini-4-neon", ProviderRouter.migrate("gemini-4-neon"))
     }
