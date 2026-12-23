@@ -54,6 +54,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
     private var lastPulse = -1
     private var light = true
     private var mode = GlassMode.LIGHT
+    private var blurred = false
 
     var bubble = false
         set(v) {
@@ -171,8 +172,9 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         note.visibility = if (words.isEmpty()) GONE else VISIBLE
     }
 
-    /** [light] là chữ tối trên nền sáng; kính lỏng đổi theo màn hình bên dưới. */
-    fun theme(mode: GlassMode, light: Boolean) {
+    /** [light] là chữ tối trên nền sáng; kính lỏng đổi theo màn hình bên dưới. [blurred]: app phía sau đang được làm mờ. */
+    fun theme(mode: GlassMode, light: Boolean, blurred: Boolean = false) {
+        this.blurred = blurred
         this.mode = mode
         this.light = light
         paint()
@@ -197,7 +199,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
             setPadding(0, 0, 0, 0)
         } else {
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, fills()).apply {
-                cornerRadius = dp(24).toFloat()
+                cornerRadius = dp(CORNER_DP).toFloat()
                 setStroke(dp(1), if (light) 0x290F172A else 0x3DFFFFFF)
             }
             setPadding(dp(10), dp(9), dp(12), dp(9))
@@ -219,8 +221,10 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         deny.background = round(if (light) 0x24EF4444 else 0x38EF4444, 12, 0x57EF4444)
     }
 
-    /** Cửa sổ nổi không làm mờ được nền phía sau nên kính lỏng ở đây phải đục hơn trong app để chữ vẫn đọc được. */
+    /** Máy không làm mờ được app phía sau thì kính lỏng phải đục hơn để chữ vẫn đọc được. */
     private fun fills(): IntArray = when {
+        mode == GlassMode.LIQUID && blurred && light -> intArrayOf(0xA6FFFFFF.toInt(), 0x85F1F5F9.toInt(), 0x9EFFFFFF.toInt())
+        mode == GlassMode.LIQUID && blurred -> intArrayOf(0x8F273146.toInt(), 0x7A141A29, 0x8F372420.toInt())
         mode == GlassMode.LIQUID && light -> intArrayOf(0xEBFFFFFF.toInt(), 0xD1F1F5F9.toInt(), 0xE6FFFFFF.toInt())
         mode == GlassMode.LIQUID -> intArrayOf(0xD9273146.toInt(), 0xCC141A29.toInt(), 0xD9372420.toInt())
         light -> intArrayOf(0xFAFFFFFF.toInt(), 0xFAFFFFFF.toInt())
@@ -273,5 +277,9 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
     companion object {
         const val WIDTH_DP = 312
         const val BUBBLE_DP = 62
+        const val CORNER_DP = 24
+
+        /** Độ mờ của app phía sau khi dùng kính lỏng, theo tài liệu thiết kế. */
+        const val BLUR_PX = 48
     }
 }

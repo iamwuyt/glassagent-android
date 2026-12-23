@@ -13,6 +13,15 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
     </style>
+    <!-- Cửa sổ nổi của Mini-Bar: trong suốt để làm mờ được app phía sau. -->
+    <style name="Theme.GlassAgent.Float" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowElevation">0dp</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
     <style name="Theme.GlassAgent.Splash.Light" parent="Theme.GlassAgent">
         <item name="android:windowBackground">@android:color/white</item>
     </style>

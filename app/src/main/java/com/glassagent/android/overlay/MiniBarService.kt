@@ -71,6 +71,7 @@ class MiniBarService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var wm: WindowManager
     private var root: MiniBarView? = null
+    private var window: FloatWindow? = null
     private lateinit var lp: WindowManager.LayoutParams
     private var sampledLight: Boolean? = null
 
@@ -135,9 +136,10 @@ class MiniBarService : Service() {
         }
         recorder = null
         try {
-            root?.let { wm.removeView(it) }
+            window?.remove()
         } catch (_: Exception) {
         }
+        window = null
         root = null
         OverlayZones.miniBar = null
         OverlayZones.hider = null
@@ -230,8 +232,8 @@ class MiniBarService : Service() {
 
         box.orb.setOnClickListener { onRingClick() } // cho trình đọc màn hình, chạm tay đã xử lý ở trên
         root = box
+        window = FloatWindow(this, box) { applyTheme() }.also { it.show(lp) }
         applyTheme()
-        wm.addView(box, lp)
         box.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> publishZone() }
         OverlayZones.hider = { hide -> main.post { setHidden(hide) } }
     }
@@ -243,7 +245,7 @@ class MiniBarService : Service() {
 
     private fun updateLayout() {
         try {
-            root?.let { wm.updateViewLayout(it, lp) }
+            window?.update(lp)
         } catch (_: Exception) {
         }
         publishZone()
@@ -263,7 +265,8 @@ class MiniBarService : Service() {
         lp.flags = if (hide) lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         try {
-            root?.let { wm.updateViewLayout(it, lp) }
+            window?.update(lp)
+            frost(hide)
         } catch (_: Exception) {
         }
     }
@@ -304,7 +307,16 @@ class MiniBarService : Service() {
     }
 
     private fun applyTheme() {
-        root?.theme(AppState.glass(), onLightBg())
+        val liquid = AppState.glass() == com.glassagent.android.data.GlassMode.LIQUID
+        root?.theme(AppState.glass(), onLightBg(), blurred = liquid && window?.canBlur == true)
+        frost()
+    }
+
+    /** Làm mờ app nằm sau thanh kính lỏng; bong bóng và lúc tạm ẩn thì không. */
+    private fun frost(hidden: Boolean = lp.alpha == 0f) {
+        val box = root ?: return
+        val on = !hidden && !box.bubble && AppState.glass() == com.glassagent.android.data.GlassMode.LIQUID && window?.canBlur == true
+        window?.blur(if (on) MiniBarView.BLUR_PX else 0, dp(MiniBarView.CORNER_DP).toFloat())
     }
 
     private fun setBubble(b: Boolean) {
@@ -314,6 +326,7 @@ class MiniBarService : Service() {
         lp.width = if (b) WindowManager.LayoutParams.WRAP_CONTENT else barWidth()
         if (!b) lp.x = (resources.displayMetrics.widthPixels - barWidth()) / 2
         updateLayout()
+        frost()
     }
 
     private fun toggleBubble() {
@@ -435,10 +448,7 @@ class MiniBarService : Service() {
             r.start()
             recorder = r
             // Đưa Mini-Bar lên trên lớp ghi để vẫn bấm được.
-            root?.let {
-                wm.removeView(it)
-                wm.addView(it, lp)
-            }
+            window?.raise(lp)
             setBubble(true)
         } catch (e: Exception) {
             AppState.log("Ghi", "Không bật được lớp ghi: ${e.message}")

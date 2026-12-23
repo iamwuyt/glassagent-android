@@ -4,8 +4,10 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -13,6 +15,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.glassagent.android.MainActivity
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.GlassMode
+import com.glassagent.android.overlay.MiniBarView
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.theme.GlassTheme
 
@@ -36,6 +40,7 @@ class AssistActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        frost()
         listener = Listener(
             this,
             onPartial = { Assistant.heard = it },
@@ -49,6 +54,13 @@ class AssistActivity : ComponentActivity() {
             }
         }
         begin()
+    }
+
+    /** Kính lỏng: làm mờ app đang mở phía sau khung trợ lý. Máy cũ, hoặc đang Tiết kiệm pin thì Android tự bỏ qua. */
+    private fun frost() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || AppState.glass() != GlassMode.LIQUID) return
+        window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+        window.attributes = window.attributes.apply { blurBehindRadius = MiniBarView.BLUR_PX }
     }
 
     /** Bấm phím tắt lần nữa khi khung đang mở: nghe lại từ đầu. */
