@@ -120,7 +120,7 @@ class GlassAccessibilityService : AccessibilityService() {
 
     fun currentPackage(): String? = rootInActiveWindow?.packageName?.toString()
 
-    fun nodesNow(max: Int = 160): List<UiNode> = UiTreeParser.flatten(rootInActiveWindow, max)
+    fun nodesNow(): List<UiNode> = UiTreeParser.flatten(rootInActiveWindow)
 
     fun screenText(): String = UiTreeParser.visibleText(nodesNow())
 
@@ -167,26 +167,28 @@ class GlassAccessibilityService : AccessibilityService() {
     suspend fun clickNode(n: UiNode): Boolean {
         val root = rootInActiveWindow
         if (root != null) {
-            val target = findByBounds(root, n, 0)
+            val target = findByBounds(root, n)
             val clickable = clickableAncestor(target)
             if (clickable != null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
         }
         return safeTap(n.cx.toFloat(), n.cy.toFloat())
     }
 
-    private fun findByBounds(node: AccessibilityNodeInfo, n: UiNode, depth: Int): AccessibilityNodeInfo? {
-        if (depth > 40) return null
-        try {
-            val r = android.graphics.Rect()
-            node.getBoundsInScreen(r)
-            if (r.left == n.left && r.top == n.top && r.right == n.right && r.bottom == n.bottom &&
-                (node.viewIdResourceName ?: "") == n.resId
-            ) return node
-            for (i in 0 until node.childCount) {
-                val c = node.getChild(i) ?: continue
-                findByBounds(c, n, depth + 1)?.let { return it }
+    private fun findByBounds(root: AccessibilityNodeInfo, n: UiNode): AccessibilityNodeInfo? {
+        val stack = arrayListOf(root)
+        val r = android.graphics.Rect()
+        var visits = 0
+        while (stack.isNotEmpty() && visits < UiTreeParser.MAX_VISITS) {
+            val node = stack.removeAt(stack.size - 1)
+            visits++
+            try {
+                node.getBoundsInScreen(r)
+                if (r.left == n.left && r.top == n.top && r.right == n.right && r.bottom == n.bottom &&
+                    (node.viewIdResourceName ?: "") == n.resId
+                ) return node
+                for (i in node.childCount - 1 downTo 0) node.getChild(i)?.let { stack.add(it) }
+            } catch (_: Exception) {
             }
-        } catch (_: Exception) {
         }
         return null
     }

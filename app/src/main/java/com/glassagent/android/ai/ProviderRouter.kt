@@ -17,7 +17,11 @@ data class Reply(
     val provider: String = "",
     val model: String = "",
     val role: String = "",
-)
+) {
+    companion object {
+        const val EMPTY = "(Mô hình không trả về nội dung)"
+    }
+}
 
 data class Resolved(val provider: String, val model: String, val key: String)
 
@@ -207,27 +211,41 @@ object LlmGateway {
         withContext(Dispatchers.IO) { acquire(listOf(key), src, { ctx.ensureActive() }, { ctx[RateWaitHook]?.onWait?.invoke(it) }) }
     }
 
-    private fun callOnce(r: Resolved, turns: List<ChatTurn>, system: String?, web: Boolean, think: Boolean): Reply =
+    private fun callOnce(r: Resolved, turns: List<ChatTurn>, system: String?, web: Boolean, think: Boolean, json: Boolean): Reply =
         when (r.provider) {
-            "gemini" -> GeminiClient.chat(r.key, r.model, turns, system, web)
+            "gemini" -> GeminiClient.chat(r.key, r.model, turns, system, web, json)
             "anthropic" -> ClaudeClient.chat(r.key, r.model, turns, system, think)
             "deepseek" -> OpenAICompatClient.chat(
                 Endpoints.deepseek + "/chat/completions", r.key, r.model, turns, system,
-                deepseekThinking = think,
+                deepseekThinking = think, json = json,
             )
-            else -> OpenAICompatClient.chat(Endpoints.groq + "/v1/chat/completions", r.key, r.model, turns, system)
+            else -> OpenAICompatClient.chat(Endpoints.groq + "/v1/chat/completions", r.key, r.model, turns, system, json = json)
         }
 
     /** Gọi 1 key; nếu model đã bị khai tử (404) thì lấy danh sách model thật của key đó và thử lại 1 lần. */
-    fun callProvider(r: Resolved, turns: List<ChatTurn>, system: String?, web: Boolean, think: Boolean): Reply {
+    fun callProvider(r: Resolved, turns: List<ChatTurn>, system: String?, web: Boolean, think: Boolean, json: Boolean = false): Reply {
         return try {
-            callOnce(r, turns, system, web, think)
+            callFormat(r, turns, system, web, think, json)
         } catch (e: ApiException) {
             if (!e.isModelMissing()) throw e
             val alt = LiveModels.replacement(r.provider, r.key, r.model) ?: throw e
             Http.beforeResend.get()?.invoke()
-            callOnce(r.copy(model = alt), turns, system, web, think).copy(model = alt)
+            callFormat(r.copy(model = alt), turns, system, web, think, json).copy(model = alt)
         }
+    }
+
+    /** Model không có chế độ JSON, báo JSON hỏng hoặc trả về rỗng thì hỏi lại 1 lần không dùng chế độ này. */
+    private fun callFormat(r: Resolved, turns: List<ChatTurn>, system: String?, web: Boolean, think: Boolean, json: Boolean): Reply {
+        // Claude không có chế độ JSON kiểu này, chỉ nhắc trong prompt. Gemini không dùng JSON chung với tìm web.
+        val strict = json && r.provider != "anthropic" && !(web && r.provider == "gemini")
+        try {
+            val reply = callOnce(r, turns, system, web, think, strict)
+            if (!strict || reply.text != Reply.EMPTY) return reply
+        } catch (e: ApiException) {
+            if (!strict || !e.isJsonModeRejected()) throw e
+        }
+        Http.beforeResend.get()?.invoke()
+        return callOnce(r, turns, system, web, think, false)
     }
 
     suspend fun complete(
@@ -239,12 +257,14 @@ object LlmGateway {
         keyFor: ((String) -> String?)? = null,
         source: KeySource? = null,
         vision: Boolean = false,
+        json: Boolean = false,
+        fit: Boolean = false,
     ): Reply = withContext(Dispatchers.IO) {
         val src = source ?: keyFor?.let { MemoryKeySource.fromKeyFor(it) } ?: KeySources.default
             ?: throw NoKeyException()
         val ctx = currentCoroutineContext()
         completeBlocking(
-            preferredModel, turns, system, web, think, src, vision,
+            preferredModel, turns, system, web, think, src, vision, json, fit,
             checkActive = { ctx.ensureActive() }, onWait = { ctx[RateWaitHook]?.onWait?.invoke(it) },
         )
     }
@@ -253,10 +273,10 @@ object LlmGateway {
     val VISION_PROVIDERS = setOf("gemini", "anthropic")
 
     /** Đọc ảnh chụp màn hình bằng key xoay vòng (Gemini trước, Claude dự phòng). */
-    suspend fun vision(prompt: String, jpegBase64: String, source: KeySource? = null): String =
+    suspend fun vision(prompt: String, jpegBase64: String, system: String? = null, json: Boolean = false, source: KeySource? = null): String =
         complete(
-            ProviderRouter.GEMINI_VISION, listOf(ChatTurn("user", prompt, listOf(jpegBase64))), null,
-            source = source, vision = true,
+            ProviderRouter.GEMINI_VISION, listOf(ChatTurn("user", prompt, listOf(jpegBase64))), system,
+            source = source, vision = true, json = json,
         ).text
 
     /**
@@ -264,6 +284,8 @@ object LlmGateway {
      * xếp xuống cuối. Nếu mọi key chỉ đang hết hạn mức ngắn (≤ 20 giây) thì chờ rồi thử lại 1 vòng,
      * để vòng lặp dài không chết giữa chừng. Key đã đủ số lần gọi mỗi phút thì nhường key còn lượt;
      * không còn key nào thì chờ.
+     *
+     * [json]: câu trả lời phải là 1 đối tượng JSON. [fit]: gói hội thoại vào 8.000 token theo từng hãng.
      */
     fun completeBlocking(
         preferredModel: String,
@@ -273,6 +295,8 @@ object LlmGateway {
         think: Boolean,
         src: KeySource,
         vision: Boolean = false,
+        json: Boolean = false,
+        fit: Boolean = false,
         checkActive: () -> Unit = {},
         onWait: (RateWait?) -> Unit = {},
     ): Reply {
@@ -291,7 +315,8 @@ object LlmGateway {
                 val t0 = clock()
                 try {
                     Http.beforeResend.set { acquire(listOf(a.key), src, checkActive, onWait) }
-                    val reply = callProvider(Resolved(a.provider, a.model, a.key.key), turns, system, web, think)
+                    val sent = if (fit) ContextPacker.fit(system, turns, a.provider) else turns
+                    val reply = callProvider(Resolved(a.provider, a.model, a.key.key), sent, system, web, think, json)
                     val used = reply.model.ifBlank { a.model }
                     src.setHealth(a.key.id, KeyHealthPolicy.onSuccess(src.health(a.key.id), used, clock() - t0, clock()))
                     lastUsed = a.copy(model = used)

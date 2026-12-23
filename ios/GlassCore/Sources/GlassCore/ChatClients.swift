@@ -53,12 +53,18 @@ public struct ChatRequest: Sendable {
     /// Tìm kiếm Google (chỉ Gemini).
     public var web: Bool
     public var think: Bool
+    /// Câu trả lời phải là 1 đối tượng JSON: bật chế độ JSON của hãng nào có.
+    public var json: Bool
+    /// Gói hội thoại vào 8.000 token theo từng hãng.
+    public var fit: Bool
 
-    public init(turns: [ChatTurn], system: String? = nil, web: Bool = false, think: Bool = false) {
+    public init(turns: [ChatTurn], system: String? = nil, web: Bool = false, think: Bool = false, json: Bool = false, fit: Bool = false) {
         self.turns = turns
         self.system = system
         self.web = web
         self.think = think
+        self.json = json
+        self.fit = fit
     }
 }
 
@@ -68,7 +74,7 @@ enum ChatClients {
     static let anthropic = "https://api.anthropic.com/v1"
     static let deepseek = "https://api.deepseek.com"
     static let groq = "https://api.groq.com/openai/v1"
-    private static let empty = "(Mô hình không trả về nội dung)"
+    static let empty = "(Mô hình không trả về nội dung)"
 
     static func headers(_ provider: String, _ key: String) -> [String: String] {
         switch provider {
@@ -94,6 +100,7 @@ enum ChatClients {
                 ] as JSONObject
             }]
             if !system.isEmpty { body["systemInstruction"] = ["parts": [["text": system]]] }
+            if request.json { body["generationConfig"] = ["responseMimeType": "application/json"] }
             if request.web { body["tools"] = [["google_search": JSONObject()]] }
             return geminiReply(try await post("\(gemini)/models/\(model):generateContent", body))
         case "anthropic":
@@ -120,6 +127,7 @@ enum ChatClients {
             var body: JSONObject = ["model": model, "messages": messages]
             // DeepSeek bật suy luận mặc định, phải tắt rõ ràng để trả lời nhanh và rẻ.
             if provider == "deepseek" { body["thinking"] = ["type": request.think ? "enabled" : "disabled"] }
+            if request.json { body["response_format"] = ["type": "json_object"] }
             let res = try await post((provider == "deepseek" ? deepseek : groq) + "/chat/completions", body)
             let msg = res.list("choices").first?.obj("message") ?? [:]
             let text = msg.str("content").trimmed

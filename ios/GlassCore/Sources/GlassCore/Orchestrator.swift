@@ -19,14 +19,18 @@ public struct Orchestrator: Sendable {
 
     public init(gateway: LlmGateway) { self.gateway = gateway }
 
-    static let planner = """
-    Bạn là Điều phối của GlassAgent. Đọc yêu cầu mới nhất và quyết định có nên chia thành các phần độc lập để nhiều trợ lý làm song song không.
+    static let planner = ContextPacker.lumiCore + """
+
+
+    NHIỆM VỤ: bạn là Điều phối của GlassAgent. Đọc yêu cầu mới nhất và quyết định có nên chia thành các phần độc lập để nhiều trợ lý làm song song không.
     Chỉ chia khi có từ 2 đến 5 phần thật sự độc lập và chia ra giúp kết quả tốt hơn. Câu hỏi thường, trò chuyện, việc tuần tự thì không chia.
     Trả về DUY NHẤT một đối tượng JSON:
     - Không chia: {"parts":[]}
     - Chia: {"parts":[{"title":"tên ngắn dưới 6 từ","task":"yêu cầu đầy đủ, tự hiểu được mà không cần đọc phần khác"}]}
-    """
-    static let answerer = "Bạn là Lumi, trợ lý AI của app GlassAgent, trả lời bằng tiếng Việt, rõ ràng, đúng trọng tâm. Không dùng emoji."
+    """ + ContextPacker.jsonGuard
+    static let answerer = ContextPacker.lumiCore + ContextPacker.textGuard
+    /// Tổng số token dành cho kết quả các phần khi gộp, để cả lượt gộp vẫn nằm trong 8.000.
+    static let reportTokens = 3600
 
     public static func parsePlan(_ text: String) -> [SubTask] {
         let parts = (Json.embedded(in: text) ?? [:]).list("parts").filter { !$0.str("task").trimmed.isEmpty }
@@ -41,10 +45,10 @@ public struct Orchestrator: Sendable {
         preferred: String, turns: [ChatTurn], web: Bool = false, think: Bool = false,
         progress: @escaping @Sendable ([SubTask]) -> Void
     ) async throws -> Reply {
-        let plan = try await gateway.complete(preferred: preferred, ChatRequest(turns: turns, system: Self.planner))
+        let plan = try await gateway.complete(preferred: preferred, ChatRequest(turns: turns, system: Self.planner, json: true, fit: true))
         var tasks = Self.parsePlan(plan.text)
         guard !tasks.isEmpty else {
-            return try await gateway.complete(preferred: preferred, ChatRequest(turns: turns, system: Self.answerer, web: web, think: think))
+            return try await gateway.complete(preferred: preferred, ChatRequest(turns: turns, system: Self.answerer, web: web, think: think, fit: true))
         }
         progress(tasks)
         var results = [String](repeating: "", count: tasks.count)
@@ -53,7 +57,7 @@ public struct Orchestrator: Sendable {
             for t in tasks {
                 group.addTask {
                     do {
-                        let request = ChatRequest(turns: [ChatTurn(.user, t.task)], system: Self.answerer, web: web, think: think)
+                        let request = ChatRequest(turns: [ChatTurn(.user, t.task)], system: Self.answerer, web: web, think: think, fit: true)
                         return (t.id, .success(try await gateway.complete(preferred: preferred, request, branch: t.id)))
                     } catch {
                         return (t.id, .failure(error))
@@ -81,15 +85,20 @@ public struct Orchestrator: Sendable {
                 causes: errors.flatMap { e in (e as? AllKeysFailedError)?.causes ?? [.init(provider: "", error: e)] }
             )
         }
-        let report = tasks.map { "## \($0.title)\n" + (results[$0.id].isEmpty ? "(Phần này bị lỗi, chưa có kết quả.)" : results[$0.id]) }.joined(separator: "\n\n")
-        let merge = "Kết quả từ các trợ lý phụ:\n\n\(report)\n\nHãy gộp thành một câu trả lời hoàn chỉnh cho yêu cầu ở trên. Bỏ phần trùng, nói rõ phần nào bị lỗi nếu có."
+        func report(_ limit: Int? = nil) -> String {
+            tasks.map { t in
+                let text = results[t.id].isEmpty ? "(Phần này bị lỗi, chưa có kết quả.)" : results[t.id]
+                return "## \(t.title)\n" + (limit.map { TokenBudget.cut(text, $0) } ?? text)
+            }.joined(separator: "\n\n")
+        }
+        let merge = "Kết quả từ các trợ lý phụ:\n\n\(report(Self.reportTokens / tasks.count))\n\nHãy gộp thành một câu trả lời hoàn chỉnh cho yêu cầu ở trên. Bỏ phần trùng, nói rõ phần nào bị lỗi nếu có."
         do {
-            return try await gateway.complete(preferred: preferred, ChatRequest(turns: turns + [ChatTurn(.user, merge)], system: Self.answerer, think: think))
+            return try await gateway.complete(preferred: preferred, ChatRequest(turns: turns + [ChatTurn(.user, merge)], system: Self.answerer, think: think, fit: true))
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             // Gộp lỗi thì vẫn đưa kết quả từng phần, không bỏ công đã làm.
-            return Reply(text: report)
+            return Reply(text: report())
         }
     }
 }

@@ -412,7 +412,7 @@ final class AppModel {
     }
     #endif
 
-    static let chatSystem = "Bạn là Lumi, trợ lý AI của app GlassAgent, trả lời bằng tiếng Việt, ngắn gọn, rõ ràng, thân thiện. Không dùng emoji."
+    static var chatSystem: String { ContextPacker.chatSystem() }
 
     static func turns(_ messages: [Message]) -> [ChatTurn] {
         messages.filter { !$0.failed && !$0.text.isEmpty }.suffix(12).map { ChatTurn($0.fromUser ? .user : .assistant, $0.text) }
@@ -462,7 +462,7 @@ final class AppModel {
                         Task { @MainActor in self.showParts(tasks, in: id, message: answerId) }
                     }
                 } else {
-                    r = try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: turns, system: Self.chatSystem, web: s.web, think: s.think))
+                    r = try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: turns, system: Self.chatSystem, web: s.web, think: s.think, fit: true))
                 }
                 answer.text = r.text
                 answer.thinking = r.thinking

@@ -40,7 +40,7 @@ object ClaudeClient {
         }
         val t = sb.toString().trim()
         val thinking = th.toString().trim()
-        return Reply(if (t.isEmpty()) "(Mô hình không trả về nội dung)" else t, thinking.ifEmpty { null })
+        return Reply(if (t.isEmpty()) Reply.EMPTY else t, thinking.ifEmpty { null })
     }
 
     fun ping(key: String) {
