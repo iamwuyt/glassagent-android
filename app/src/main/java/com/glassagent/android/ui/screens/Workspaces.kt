@@ -58,6 +58,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -80,6 +81,7 @@ import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.components.CapsuleComposer
 import com.glassagent.android.ui.components.Divider
 import com.glassagent.android.ui.components.HaltedCard
+import com.glassagent.android.ui.components.markdown
 import com.glassagent.android.ui.components.ProblemCard
 import com.glassagent.android.ui.components.RunLogPill
 import com.glassagent.android.ui.components.GBtn
@@ -177,7 +179,9 @@ private fun Bubble(m: Msg) {
                 Chip2("Đính kèm " + m.attachments.size + " ảnh", Color(0xFFFB923C))
             }
             if (m.text.isNotBlank()) {
-                GText(m.text, size = 12.5f, color = if (isUser) p.userText else null, lineHeight = 19.5f)
+                // Chỉ câu trả lời của AI có Markdown; chữ người dùng gõ thì giữ nguyên.
+                val text = remember(m.text, isUser, p.light) { if (isUser) AnnotatedString(m.text) else markdown(m.text, p.text.copy(alpha = 0.08f)) }
+                GText(text, size = 12.5f, color = if (isUser) p.userText else null, lineHeight = 19.5f)
             }
             if (m.sources.isNotEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
