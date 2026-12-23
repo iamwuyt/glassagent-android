@@ -7,6 +7,7 @@ import com.glassagent.android.ai.AiProblem
 import com.glassagent.android.ai.AllProvidersFailedException
 import com.glassagent.android.ai.ApiException
 import com.glassagent.android.ai.ChatTurn
+import com.glassagent.android.ai.ContextPacker
 import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.NoKeyException
 import com.glassagent.android.ai.RateWaitHook
@@ -208,13 +209,6 @@ object AgentRuntime {
     private var wakeLock: android.os.PowerManager.WakeLock? = null
     private var recoveries = 0
     private var noEffect = 0
-
-    private const val SYSTEM_AGENT =
-        "Bạn là OS Agent điều khiển điện thoại Android qua Trợ năng. Mỗi lượt chỉ trả về MỘT đối tượng JSON, không giải thích thêm, " +
-            "dạng: {\"action\":\"tap|swipe|input|back|home|open_app|notifications|quick_settings|wait|done|ask\",\"index\":số thứ tự phần tử hoặc -1," +
-            "\"x\":tỷ lệ 0 đến 1,\"y\":tỷ lệ 0 đến 1,\"dir\":\"up|down|left|right\",\"text\":\"chữ cần nhập, tên ứng dụng, câu hỏi hoặc tóm tắt khi xong\"," +
-            "\"reason\":\"lý do ngắn\"}. notifications mở bảng thông báo, quick_settings mở bảng cài đặt nhanh. Ưu tiên dùng index trong danh sách phần tử. Khi mục tiêu đã hoàn thành trả action done. " +
-            "Tuyệt đối không nhập OTP, mật khẩu, mã PIN và không chuyển tiền."
 
     // ---------------- Điều kiện sẵn sàng ----------------
     fun ready(ctx: Context): String? {
@@ -653,15 +647,16 @@ object AgentRuntime {
             try {
                 val nodes = svc.nodesNow()
                 val (w, h) = svc.displaySize()
-                val text = if (nodes.size >= 3) UiTreeParser.toPrompt(nodes, w, h) else ""
+                val bare = UiTreeParser.isBare(nodes)
+                val text = if (bare) "" else UiTreeParser.toPrompt(nodes, w, h)
                 val prompt = "Đây là nội dung màn hình điện thoại (ứng dụng ${svc.currentPackage()}):\n$text\n" +
                     "Hãy tóm tắt ngắn gọn trong 2 câu và đề xuất 1 hành động tiếp theo hữu ích."
                 var answer: String? = null
-                if (nodes.size < 3 && AppState.uiTreeVision.value) {
+                if (bare && AppState.uiTreeVision.value) {
                     val b64 = VisionFallbackEngine.screenshotBase64()
                     if (b64 != null) {
                         answer = try {
-                            LlmGateway.vision("Tóm tắt ngắn gọn ảnh chụp màn hình này bằng tiếng Việt và đề xuất 1 hành động tiếp theo.", b64)
+                            LlmGateway.vision("Tóm tắt ngắn gọn ảnh chụp màn hình này bằng tiếng Việt và đề xuất 1 hành động tiếp theo.", b64, ContextPacker.LUMI_CORE)
                         } catch (e: com.glassagent.android.ai.NoKeyException) {
                             null
                         }
@@ -669,7 +664,7 @@ object AgentRuntime {
                 }
                 if (answer == null) {
                     answer = LlmGateway.complete(
-                        AppState.roleAgent.value, listOf(ChatTurn("user", prompt)), null,
+                        AppState.roleAgent.value, listOf(ChatTurn("user", prompt)), ContextPacker.LUMI_CORE,
                     ).text
                 }
                 val ans: String = answer ?: ""
@@ -756,19 +751,11 @@ object AgentRuntime {
         return (base * f * 1000f).toLong().coerceAtLeast(150L)
     }
 
-    private fun riskCfg() = RiskConfig(
-        orangeAsk = AppState.riskOrange.value || AppState.askBeforePost.value,
-        redLock = AppState.riskRed.value,
-    )
+    private fun riskCfg() = RiskConfig(orangeAsk = AppState.riskOrange.value || AppState.askBeforePost.value)
 
     private fun tierFor(label: String, pkg: String?, stepTier: String? = null): RiskTier {
-        val cfg = riskCfg()
-        var t = RiskGuard.classify(label, pkg, cfg)
-        if (stepTier != null) {
-            var s = RiskGuard.fromKey(stepTier)
-            if (s == RiskTier.RED && !cfg.redLock) s = RiskTier.ORANGE
-            t = RiskGuard.max(t, s)
-        }
+        var t = RiskGuard.classify(label, pkg, riskCfg())
+        if (stepTier != null) t = RiskGuard.max(t, RiskGuard.fromKey(stepTier))
         if (t == RiskTier.GREEN && !AppState.riskGreen.value) t = RiskTier.ORANGE
         return t
     }
@@ -826,7 +813,7 @@ object AgentRuntime {
 
     /** Mô tả bước của AI cho nhật ký; không chứa chữ đã gõ hộ. */
     private fun describe(a: AgentAction, node: UiNode?): String = when (a.action) {
-        "tap" -> "Chạm " + (node?.label?.ifBlank { null } ?: "vào màn hình")
+        "tap" -> "Chạm " + (node?.title?.ifBlank { null } ?: "vào màn hình")
         "input" -> "Nhập chữ" + (node?.label?.ifBlank { null }?.let { " vào $it" } ?: "")
         "swipe" -> "Vuốt " + (mapOf("down" to "xuống", "left" to "sang trái", "right" to "sang phải")[a.dir] ?: "lên")
         "open_app" -> "Mở ứng dụng ${a.text}"
@@ -1057,12 +1044,16 @@ object AgentRuntime {
         if (a < 0 || b <= a) return null
         return try {
             val o = JSONObject(text.substring(a, b + 1))
+            val x = o.optDouble("x", -1.0)
+            val y = o.optDouble("y", -1.0)
+            // Danh sách phần tử ghi vị trí theo phần trăm, nên AI có lúc trả 92 thay cho 0.92.
+            val scale = if (maxOf(x, y) > 1 && minOf(x, y) >= 0 && maxOf(x, y) <= 100) 100 else 1
             AgentAction(
                 action = o.optString("action", "").lowercase(),
                 text = o.optString("text", ""),
                 index = o.optInt("index", -1),
-                x = o.optDouble("x", -1.0).toFloat(),
-                y = o.optDouble("y", -1.0).toFloat(),
+                x = (x / scale).toFloat(),
+                y = (y / scale).toFloat(),
                 dir = o.optString("dir", ""),
                 reason = o.optString("reason", ""),
                 last = o.optBoolean("last", false),
@@ -1088,28 +1079,29 @@ object AgentRuntime {
                 RunLog.add("Bước $step", "Tự dừng: màn hình lặp lại", true, 0, tier = RunLog.Tier.STOP)
                 throw RunStop("Dừng vì màn hình lặp lại 5 lần liên tiếp (Agent có thể bị kẹt)", false)
             }
-            val needVision = nodes.size < 3 && AppState.uiTreeVision.value
+            val needVision = UiTreeParser.isBare(nodes) && AppState.uiTreeVision.value
             val b64 = if (needVision) VisionFallbackEngine.screenshotBase64() else null
-            val mem = AppState.memories.takeLast(5).joinToString("\n") { "- " + it.text }
-            val prompt = "Mục tiêu: $goal\nỨng dụng hiện tại: ${svc.currentPackage()}\nMàn hình: ${w}x$h\n" +
-                "Ghi nhớ:\n$mem\nĐã làm:\n${history.takeLast(6).joinToString("\n")}\n" +
-                (if (b64 != null) "Cây giao diện trống, hãy nhìn ảnh chụp và trả x, y theo tỷ lệ.\n" else "Phần tử trên màn hình:\n${UiTreeParser.toPrompt(nodes, w, h)}")
+            val prompt = AgentPrompt.build(
+                goal, svc.currentPackage(), w, h, AppState.memories.takeLast(5).map { it.text }, history, if (b64 != null) null else nodes,
+            )
             setStep("Agent suy nghĩ", "Bước $step")
 
             val act = ActionReader.read { reminder ->
                 currentCoroutineContext().ensureActive()
                 if (reminder.isNotEmpty()) setStep("Agent suy nghĩ", "Bước $step · AI trả lời sai định dạng, đang hỏi lại")
                 if (b64 != null) {
-                    LlmGateway.vision(SYSTEM_AGENT + "\n\n" + prompt + reminder, b64)
+                    LlmGateway.vision(prompt + reminder, b64, AgentPrompt.SYSTEM, json = true)
                 } else {
                     LlmGateway.complete(
-                        AppState.roleAgent.value, listOf(ChatTurn("user", prompt + reminder)), SYSTEM_AGENT,
+                        AppState.roleAgent.value, listOf(ChatTurn("user", prompt + reminder)), AgentPrompt.SYSTEM, json = true,
                     ).text
                 }
             } ?: throw RunStop("Chưa làm xong: AI trả lời sai định dạng ${ActionReader.MAX_ASKS} lần liền ở bước $step", false)
             val node = nodes.getOrNull(act.index)
-            val label = listOf(node?.label ?: "", node?.resId?.substringAfterLast("/") ?: "", if (act.action == "input") RiskGuard.typed(act.text) else "").joinToString(" ")
-            val desc = act.action + (if (node != null) " " + node.label else if (act.text.isNotEmpty()) " " + act.text.take(30) else "")
+            // Chạm theo tọa độ thì xét an toàn theo phần tử nằm đúng chỗ đó, không để lọt nút Gửi hay Thanh toán.
+            val hit = node ?: if (act.action == "tap" && act.x in 0f..1f && act.y in 0f..1f) UiTreeParser.nodeAt(nodes, (act.x * w).toInt(), (act.y * h).toInt()) else null
+            val label = listOf(hit?.title ?: "", hit?.resId?.substringAfterLast("/") ?: "", if (act.action == "input") RiskGuard.typed(act.text) else "").joinToString(" ")
+            val desc = act.action + (if (hit != null) " " + hit.title else if (act.text.isNotEmpty()) " " + act.text.take(30) else "")
             setStep("Bước $step", desc)
             if (act.action !in setOf("done", "ask")) dryRunGate("Bước $step · $desc")
             val t0 = System.currentTimeMillis()
@@ -1144,7 +1136,7 @@ object AgentRuntime {
                     svc.swipe(fx * w, fy * h, tx * w, ty * h, 400)
                 }
                 "tap" -> {
-                    gate(tierFor(label, svc.currentPackage()), "Chạm ${node?.label ?: ""}".trim())
+                    gate(tierFor(label, svc.currentPackage()), "Chạm ${hit?.title ?: ""}".trim())
                     val ok = if (node != null) svc.clickNode(node)
                     else if (act.x in 0f..1f && act.y in 0f..1f) svc.safeTap(act.x * w + jitter(), act.y * h + jitter())
                     else false
@@ -1157,7 +1149,7 @@ object AgentRuntime {
             history.add("Bước $step: $desc" + if (guided && act.reason.isNotBlank()) " (${act.reason.take(240)})" else "")
             val tapped = act.action == "tap"
             RunLog.add(
-                "Bước $step", describe(act, node), !failed, System.currentTimeMillis() - t0,
+                "Bước $step", describe(act, hit), !failed, System.currentTimeMillis() - t0,
                 // Lý do của bước gõ chữ hay nhắc lại đúng nội dung vừa gõ.
                 if (act.action == "input") "" else act.reason, null, stepTier,
                 if (!tapped) -1f else if (node != null) (node.left + node.right) / 2f / w else act.x,
@@ -1238,7 +1230,7 @@ object SkillAi {
 
     suspend fun generate(description: String): Skill {
         val reply = LlmGateway.complete(
-            AppState.roleAgent.value, listOf(ChatTurn("user", description)), SYSTEM,
+            AppState.roleAgent.value, listOf(ChatTurn("user", description)), SYSTEM, json = true,
         )
         val a = reply.text.indexOf('{')
         val b = reply.text.lastIndexOf('}')

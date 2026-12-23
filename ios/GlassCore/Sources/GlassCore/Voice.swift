@@ -69,7 +69,7 @@ public enum VoiceRouter {
         let today = days[cal.component(.weekday, from: now) - 1] + " " + formatter(zone).string(from: now)
         let apps = AppLink.all.map { "\($0.id)=\($0.names[0])" + ($0.search == nil ? "" : " (tìm được)") }.joined(separator: ", ")
         return """
-        Bạn là trợ lý giọng nói GlassAgent trên iPhone, nói tiếng Việt. Câu người dùng được nhận diện từ giọng nói nên có thể sai chính tả nhẹ.
+        Bạn là Lumi, trợ lý AI của GlassAgent trên iPhone, nói tiếng Việt tự nhiên, xưng "Lumi". Câu người dùng được nhận diện từ giọng nói nên có thể sai chính tả nhẹ.
         Bây giờ là \(today). Chỉ trả về MỘT đối tượng JSON, trong đó "kind" là một trong các loại sau:
         - {"kind":"answer","text":"..."}: câu hỏi hoặc trò chuyện; text ngắn (tối đa 3 câu) để đọc thành tiếng, không markdown, không emoji.
         - {"kind":"reminder","text":"việc cần nhắc","at":"yyyy-MM-ddTHH:mm"}: tạo lời nhắc; bỏ "at" nếu không nói giờ.

@@ -27,6 +27,11 @@ public struct ApiError: Error, Equatable {
 
     public var isBusy: Bool { [500, 502, 503, 504, 529].contains(code) || has("overloaded") }
 
+    /// Model không nhận chế độ JSON, hoặc Groq báo câu trả lời không phải JSON (json_validate_failed).
+    var isJsonModeRejected: Bool {
+        (code == 400 || code == 422) && !isAuth && (has("json") || has("response_format") || has("mime"))
+    }
+
     /// Model đã bị hãng khai tử hoặc gõ sai tên.
     public var isModelMissing: Bool {
         if code == 404 { return true }

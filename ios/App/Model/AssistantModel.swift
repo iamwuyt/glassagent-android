@@ -172,7 +172,7 @@ final class AssistantModel {
             } else {
                 let link = app.link
                 let system = VoiceRouter.system(now: Date(), hasPC: allowRemote && link.online, hasAndroid: allowRemote && android != nil)
-                let r = try await app.gateway.complete(preferred: app.settings.chatModel, ChatRequest(turns: Array(turns), system: system, web: app.settings.web))
+                let r = try await app.gateway.complete(preferred: app.settings.chatModel, ChatRequest(turns: Array(turns), system: system, web: app.settings.web, json: true, fit: true))
                 intent = VoiceRouter.parse(r.text)
             }
             try Task.checkCancellation()

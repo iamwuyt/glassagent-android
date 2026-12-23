@@ -110,7 +110,7 @@ final class GatewayTests: XCTestCase {
         ai.respond = { c in
             guard c.key == "A" else { return (200, FakeAI.openAI("phần của \(c.key)"), [:]) }
             let text = Json.string(c.body)
-            return (200, FakeAI.gemini(text.contains("Bạn là Điều phối") ? plan : (text.contains("phần của g1") && text.contains("phần của g2") ? "đã gộp" : "thiếu")), [:])
+            return (200, FakeAI.gemini(text.contains("bạn là Điều phối") ? plan : (text.contains("phần của g1") && text.contains("phần của g2") ? "đã gộp" : "thiếu")), [:])
         }
         let last = Box<[SubTask]>([])
         let r = try await Orchestrator(gateway: ai.gateway(roles())).run(preferred: "", turns: [ChatTurn(.user, "So sánh Hà Nội và Huế")]) { last.value = $0 }
@@ -122,10 +122,69 @@ final class GatewayTests: XCTestCase {
 
     func testOrchestratorSimpleQuestionUsesOnlyCoordinator() async throws {
         let ai = FakeAI()
-        ai.respond = { c in (200, FakeAI.gemini(Json.string(c.body).contains("Bạn là Điều phối") ? #"{"parts":[]}"# : "2"), [:]) }
+        ai.respond = { c in (200, FakeAI.gemini(Json.string(c.body).contains("bạn là Điều phối") ? #"{"parts":[]}"# : "2"), [:]) }
         let r = try await Orchestrator(gateway: ai.gateway(roles())).run(preferred: "", turns: [ChatTurn(.user, "1+1?")]) { _ in XCTFail("không được chia") }
         XCTAssertEqual(r.text, "2")
         XCTAssertEqual(ai.calls.map(\.key), ["A", "A"])
+    }
+
+    func testOrchestratorStaysUnderBudgetAndAsksForJson() async throws {
+        let ai = FakeAI()
+        let long = String(repeating: "Nội dung rất dài của phần này. ", count: 600)
+        let plan = #"{"parts":[{"title":"A","task":"Việc A"},{"title":"B","task":"Việc B"}]}"#
+        ai.respond = { c in
+            guard c.key == "A" else { return (200, FakeAI.openAI(c.key + " " + long), [:]) }
+            return (200, FakeAI.gemini(Json.string(c.body).contains("bạn là Điều phối") ? plan : "đã gộp"), [:])
+        }
+        var turns = (1...20).flatMap { [ChatTurn(.user, "hỏi \($0)"), ChatTurn(.assistant, "đáp \($0) " + long)] }
+        turns.append(ChatTurn(.user, "So sánh A và B"))
+        let r = try await Orchestrator(gateway: ai.gateway(roles())).run(preferred: "", turns: turns) { _ in }
+        XCTAssertEqual(r.text, "đã gộp")
+        XCTAssertEqual(ai.calls.count, 4)
+        for c in ai.calls {
+            XCTAssertLessThanOrEqual(TokenBudget.estimate(texts(c.body)) + ContextPacker.output, ContextPacker.total + 50)
+            XCTAssertTrue(texts(c.body).contains("Bạn là Lumi, trợ lý AI của GlassAgent."))
+        }
+        XCTAssertEqual(ai.calls[0].body.obj("generationConfig")?.str("responseMimeType"), "application/json")
+        XCTAssertTrue(ai.calls.dropFirst().allSatisfy { $0.body["generationConfig"] == nil && $0.body["response_format"] == nil })
+        // Lượt gộp thấy cả hai phần và câu hỏi gốc.
+        let merge = texts(ai.calls[3].body)
+        XCTAssertTrue(merge.contains("g1 Nội dung") && merge.contains("g2 Nội dung") && merge.contains("So sánh A và B"))
+    }
+
+    /// Mọi chữ gửi đi trong một lượt gọi.
+    private func texts(_ o: Any) -> String {
+        if let s = o as? String { return s }
+        if let a = o as? [Any] { return a.map(texts).joined(separator: "\n") }
+        guard let d = o as? JSONObject else { return "" }
+        return d.filter { ["contents", "messages", "parts", "systemInstruction", "text", "content", "system"].contains($0.key) }.map { texts($0.value) }.joined(separator: "\n")
+    }
+
+    func testRejectedJsonModeAsksOnceMoreWithoutIt() async throws {
+        let bad: [(Int, JSONObject, [String: String])] = [
+            (400, ["error": ["message": "Failed to generate JSON", "code": "json_validate_failed"]], [:]),
+            (400, ["error": ["message": "response_format is not supported by this model"]], [:]),
+            (200, FakeAI.openAI(""), [:]),
+        ]
+        for first in bad {
+            let ai = FakeAI()
+            ai.respond = { $0.body["response_format"] != nil ? first : (200, FakeAI.openAI("{}"), [:]) }
+            let request = ChatRequest(turns: [ChatTurn(.user, "chào")], system: "S", json: true)
+            let r = try await ai.gateway(KeyConfig(keys: ["groq": ["g1"]])).complete(preferred: "openai/gpt-oss-120b", request)
+            XCTAssertEqual(r.text, "{}")
+            XCTAssertEqual(ai.calls.count, 2)
+        }
+    }
+
+    func testClaudeAndGeminiSearchDoNotUseJsonMode() async throws {
+        let ai = FakeAI()
+        ai.respond = { c in (200, c.host.contains("anthropic") ? ["content": [["type": "text", "text": "{}"]]] : FakeAI.gemini("{}"), [:]) }
+        for p in ["anthropic", "gemini"] {
+            let request = ChatRequest(turns: [ChatTurn(.user, "chào")], web: true, json: true)
+            _ = try await ai.gateway(KeyConfig(keys: [p: ["k"]])).complete(preferred: "", request)
+        }
+        XCTAssertEqual(ai.calls.count, 2)
+        XCTAssertTrue(ai.calls.allSatisfy { $0.body["generationConfig"] == nil && $0.body["response_format"] == nil })
     }
 }
 

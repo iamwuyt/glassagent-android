@@ -27,6 +27,10 @@ class ApiException(
     fun isBusy(): Boolean = code == 500 || code == 502 || code == 503 || code == 504 || code == 529 ||
         detail.contains("overloaded", true)
 
+    /** Model không nhận chế độ JSON, hoặc Groq báo câu trả lời không phải JSON (json_validate_failed). */
+    fun isJsonModeRejected(): Boolean = (code == 400 || code == 422) && !isAuth() &&
+        listOf("json", "response_format", "mime").any { detail.contains(it, true) }
+
     /** Model đã bị hãng khai tử hoặc gõ sai tên. */
     fun isModelMissing(): Boolean {
         val d = detail.lowercase()

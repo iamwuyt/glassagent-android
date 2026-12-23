@@ -63,8 +63,20 @@ public actor LlmGateway {
 
     /// Gọi 1 key. Máy chủ bận hoặc quá giờ thì gửi lại 1 lần; model bị khai tử thì đổi sang model còn sống.
     private func call(_ a: Attempt, _ request: ChatRequest) async throws -> (Reply, String) {
+        var request = request
+        if request.fit { request.turns = ContextPacker.fit(system: request.system, request.turns, provider: a.provider) }
+        // Claude không có chế độ JSON kiểu này, chỉ nhắc trong prompt. Gemini không dùng JSON chung với tìm web.
+        if a.provider == "anthropic" || (a.provider == "gemini" && request.web) { request.json = false }
+
+        /// Model không có chế độ JSON, báo JSON hỏng hoặc trả về rỗng thì hỏi lại 1 lần không dùng chế độ này.
         func once(_ model: String) async throws -> Reply {
-            try await ChatClients.chat(send, provider: a.provider, key: a.key.key, model: model, request: request)
+            do {
+                let reply = try await ChatClients.chat(send, provider: a.provider, key: a.key.key, model: model, request: request)
+                if !request.json || reply.text != ChatClients.empty { return reply }
+            } catch let e as ApiError where request.json && e.isJsonModeRejected {}
+            request.json = false
+            _ = try await acquire([a.key])
+            return try await ChatClients.chat(send, provider: a.provider, key: a.key.key, model: model, request: request)
         }
         do {
             return (try await once(a.model), a.model)
