@@ -20,7 +20,29 @@ enum RunControl {
     static var perform: ((_ run: String, _ action: RunAction, _ ask: String) async -> Void)?
 }
 
-/// Nút Tạm dừng, Tiếp tục, Cho phép, Từ chối trên màn hình khóa.
+/// Nút Cho phép trên màn hình khóa: iOS bắt mở khóa bằng Face ID hoặc mật mã trước khi chạy.
+struct RunAllowIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Cho phép việc đang chờ"
+    static let isDiscoverable = false
+    static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
+
+    @Parameter(title: "Lệnh") var run: String
+    @Parameter(title: "Câu hỏi") var ask: String
+
+    init() {}
+
+    init(_ run: String, ask: String) {
+        self.run = run
+        self.ask = ask
+    }
+
+    func perform() async throws -> some IntentResult {
+        await RunControl.perform?(run, .allow, ask)
+        return .result()
+    }
+}
+
+/// Nút Tạm dừng, Tiếp tục, Từ chối trên màn hình khóa.
 struct RunControlIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Điều khiển lệnh đang chạy"
     static let isDiscoverable = false

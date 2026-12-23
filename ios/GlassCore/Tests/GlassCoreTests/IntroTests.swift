@@ -43,7 +43,7 @@ final class IntroTests: XCTestCase {
         let steps = try LumiScript.tour(json: read("lumi/tour.json"))
         let sounds = try SoundCatalog(json: read("sounds/catalog.json"))
         XCTAssertEqual(steps.count, 8)
-        let code = try String(contentsOf: root.appendingPathComponent("ios/App/Views/RootView.swift"), encoding: .utf8)
+        let code = try ["RootView", "Composer"].map { try String(contentsOf: root.appendingPathComponent("ios/App/Views/\($0).swift"), encoding: .utf8) }.joined()
         for s in steps {
             XCTAssert(sounds.sfx.contains { $0.id == s.sfx }, s.sfx)
             if let t = s.target { XCTAssert(code.contains("tourSpot(\"\(t)\")"), t) }

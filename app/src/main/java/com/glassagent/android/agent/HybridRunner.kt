@@ -59,6 +59,8 @@ data class RunUi(
     val approvalKind: String = "risk",
     /** Cuộc trò chuyện nhận kết quả của việc đang chạy. */
     val sessionId: String = "",
+    /** Việc vừa kết thúc ra sao, để Lumi mang đúng nét mặt; null khi đang chạy. */
+    val end: RunEnd? = null,
 )
 
 /** Việc bị dở hoặc chưa bắt đầu được vì thiếu quyền Trợ năng, hiện thành thẻ hướng dẫn trong khung Agent. */
@@ -132,6 +134,7 @@ object AgentRuntime {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var job: Job? = null
     private var tick: Job? = null
+    private var cruise: Job? = null
     private val queue = RunQueue<RunRequest> { a, b -> a.sameJob(b) }
     private var approval: CompletableDeferred<Boolean>? = null
 
@@ -415,6 +418,12 @@ object AgentRuntime {
         )
         MiniBarService.show(ctx)
         Sounds.track("cyber")
+        cruise?.cancel()
+        cruise = scope.launch {
+            // Việc chạy lâu: sau đoạn nhạc mở màn, một tiếng ngân nhẹ báo Lumi vẫn đang làm.
+            delay(50_000)
+            Sounds.sfx("agent_cruise")
+        }
         tick = scope.launch {
             while (isActive) {
                 delay(1000)
@@ -548,6 +557,7 @@ object AgentRuntime {
 
     private fun finish(sessionId: String?, summary: String, success: Boolean, skill: Skill?, question: String? = null, end: RunEnd? = null) {
         tick?.cancel()
+        cruise?.cancel()
         Sounds.stopMusic()
         val ended = end ?: if (question != null) RunEnd.QUESTION else if (success) RunEnd.DONE else RunEnd.FAILED
         Sounds.play(Cues.runEnd(ended, android.os.SystemClock.elapsedRealtime() - startedAt))
@@ -557,7 +567,7 @@ object AgentRuntime {
             RunLog.finish(AppState.app, summary)
         } catch (_: Exception) {
         }
-        ui.update { it.copy(running = false, paused = false, approvalText = null, title = summary.take(200), desc = "", rounds = roundsDone) }
+        ui.update { it.copy(running = false, paused = false, approvalText = null, title = summary.take(200), desc = "", rounds = roundsDone, end = ended) }
         AppState.log("Agent", summary)
         say(sessionId, summary)
         AppState.onMain { if (sessionId != null && sessionId != AppState.currentSessionId) AppState.unseen += sessionId }
@@ -720,7 +730,7 @@ object AgentRuntime {
         val reason = SmartStopMonitor.evaluate(cfg, SmartStopMonitor.snapshot(ctx, text, roundsDone))
         if (reason != null) {
             RunLog.add(ui.value.title, "Tự dừng: ${reason.label}", true, 0, tier = RunLog.Tier.STOP)
-            throw RunStop("Dừng thông minh: ${reason.label}", roundsDone > 0)
+            throw RunStop("Dừng thông minh: ${reason.label}", roundsDone > 0, end = RunEnd.HALTED)
         }
     }
 

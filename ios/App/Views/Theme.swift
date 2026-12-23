@@ -1,3 +1,4 @@
+import GlassCore
 import SwiftUI
 
 extension Locale {
@@ -28,7 +29,21 @@ enum Look: String, Codable, CaseIterable, Identifiable {
     }
 }
 
-/// Hình nền, cùng danh sách với bản PC và Android. Năm nền cuối trên hai bản đó là video, iPhone dùng dải màu tĩnh.
+/// Cách hình nền tự đổi.
+enum WallpaperAuto: String, Codable, CaseIterable, Identifiable {
+    case off, time, mode
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .off: return "Tự chọn"
+        case .time: return "Theo giờ"
+        case .mode: return "Theo chế độ"
+        }
+    }
+}
+
+/// Hình nền, cùng danh sách với bản PC và Android. Năm nền cuối là video; chưa tải được thì hiện dải màu tĩnh.
 enum Theme: String, Codable, CaseIterable, Identifiable {
     case white, black, peach, mist, blue, amber, sunset, tea
     case lumenNight = "lumen_night"
@@ -56,6 +71,38 @@ enum Theme: String, Codable, CaseIterable, Identifiable {
     }
 
     var light: Bool { [.white, .peach, .mist, .terranova].contains(self) }
+
+    /// Hình nền khi tự đổi theo giờ.
+    static func of(_ slot: DaySlot) -> Theme {
+        switch slot {
+        case .morning: return .peach
+        case .afternoon: return .blue
+        case .evening: return .sunset
+        case .night: return .lumenNight
+        }
+    }
+
+    static func of(_ mode: Mode) -> Theme {
+        switch mode {
+        case .chat: return .classic
+        case .image: return .consentinel
+        case .code: return .equilibrium
+        case .agent, .device: return .lumen
+        }
+    }
+
+    var video: URL? {
+        let file: String
+        switch self {
+        case .classic: file = "hf_20260826_124724_bc041163-d651-425f-aea3-2acc1efc2c96"
+        case .terranova: file = "hf_20260816_125506_3a597378-ec85-4ebd-bd22-03b45508ac62"
+        case .consentinel: file = "hf_20260912_105953_21ad8049-9088-4a00-bad3-aee6b5575a2b"
+        case .equilibrium: file = "hf_20260511_230229_7c9bc431-46cf-489a-948d-e8144d8eb5d4"
+        case .lumen: file = "hf_20260813_115057_94c3699b-0fd1-4124-bcf3-3626bb8c1f77"
+        default: return nil
+        }
+        return URL(string: "https://d8j0ntlcm91z4.cloudfront.net/user_38xzZboKViGWJOttwIXH07lWA1P/\(file).mp4")
+    }
 
     /// Màu của chữ nằm thẳng trên hình nền.
     var ink: Color { light ? Color(hex: 0x0F172A) : .white }
@@ -143,7 +190,15 @@ struct WallpaperArt: View {
 
 struct Backdrop: View {
     let theme: Theme
-    var body: some View { WallpaperArt(theme: theme).ignoresSafeArea() }
+
+    var body: some View {
+        ZStack {
+            WallpaperArt(theme: theme)
+            if let url = theme.video { MovingWallpaper(url: url, light: theme.light) }
+        }
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.6), value: theme)
+    }
 }
 
 private struct LookKey: EnvironmentKey { static let defaultValue = Look.light }
@@ -164,7 +219,7 @@ private struct Surface<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         switch look {
         case .light: content.foregroundStyle(Color.primary).background { solid(.white, line: Color(hex: 0x0F172A).opacity(0.12), shadow: 0.10) }
-        case .dark: content.foregroundStyle(Color.primary).background { solid(Color(hex: 0x0B0F17), line: .white.opacity(0.14), shadow: 0) }
+        case .dark: content.foregroundStyle(Color.primary).background { solid(Color(hex: 0x19191B), line: .white.opacity(0.16), shadow: 0) }
         case .liquid: liquid(content.foregroundStyle(Color.primary))
         }
     }
@@ -194,8 +249,8 @@ private struct ReplySurface<S: Shape>: ViewModifier {
 
     func body(content: Content) -> some View {
         switch look {
-        case .light: content.foregroundStyle(Color.primary).background(Color(hex: 0xF1F5F9), in: shape)
-        case .dark: content.foregroundStyle(Color.primary).background(Color(hex: 0x161C28), in: shape)
+        case .light: content.foregroundStyle(Color.primary).background(Color(hex: 0x0F172A).opacity(0.06), in: shape).overlay(shape.stroke(Color(hex: 0x0F172A).opacity(0.12), lineWidth: 1))
+        case .dark: content.foregroundStyle(Color.primary).background(Color.white.opacity(0.10), in: shape).overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 1))
         case .liquid: content.modifier(Surface(shape: shape, interactive: false))
         }
     }

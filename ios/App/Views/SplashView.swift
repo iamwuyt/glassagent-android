@@ -4,6 +4,7 @@ import SwiftUI
 /// Màn chào mỗi lần mở app từ đầu. Lần có đoạn mở đầu của Lumi thì không hiện.
 struct SplashView: View {
     let name: String
+    let lan: String
     let light: Bool
     let onDone: () -> Void
 
@@ -21,7 +22,7 @@ struct SplashView: View {
     var body: some View {
         TimelineView(.animation) { frame in
             let ms = min(last, frame.date.timeIntervalSince(began) * 1000 + (still ? SplashPose.ready : 0))
-            SplashFrame(ms: max(0, ms), name: name, light: light)
+            SplashFrame(ms: max(0, ms), name: name, lan: lan, light: light)
         }
         .accessibilityHidden(true)
         .task {
@@ -35,6 +36,8 @@ struct SplashView: View {
 struct SplashFrame: View {
     let ms: Double
     let name: String
+    /// Tình trạng nối với PC; để trống khi chưa từng ghép.
+    let lan: String
     let light: Bool
 
     private var ink: Color { light ? Color(hex: 0x0B0F19) : Color(hex: 0xF8FAFC) }
@@ -49,7 +52,8 @@ struct SplashFrame: View {
             VStack(spacing: 4) {
                 Canvas { ctx, s in draw(ctx, s.width) }.frame(width: 150, height: 150)
                 Text(verbatim: "GlassAgent").font(.headline).opacity(words)
-                Text(name.trimmed.isEmpty ? "Chào bạn" : "Chào \(name.trimmed)").font(.footnote).opacity(words * 0.75)
+                Text(verbatim: [name.trimmed.isEmpty ? "Chào bạn" : "Chào \(name.trimmed)", lan].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.footnote).monospacedDigit().multilineTextAlignment(.center).padding(.horizontal, 24).opacity(words * 0.75)
                 bar.padding(.top, 14)
             }
             .foregroundStyle(ink)
@@ -78,8 +82,10 @@ struct SplashFrame: View {
         if open > 0 {
             var layer = ctx
             layer.opacity = open
-            let blink = 1 - SplashPose.ramp(ms, SplashPose.title - 60, SplashPose.ready - 40)
-            LumiDrawing(time: ms / 1000, mood: .happy, light: light, speed: 1, blink: blink, symbols: false).draw(in: layer, size: size)
+            var frame = LumiFrame(flow: ms / 1000)
+            // Mắt mở ra cùng lúc lời chào hiện.
+            frame.lidY = 0.08 + 0.92 * SplashPose.ramp(ms, SplashPose.title - 60, SplashPose.ready - 40)
+            LumiDrawing(time: ms / 1000, frame: frame, light: light, symbols: false).draw(in: layer, size: size)
         }
     }
 }

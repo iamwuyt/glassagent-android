@@ -23,6 +23,7 @@ import com.glassagent.android.data.GlassMode
 import com.glassagent.android.data.ScheduleItem
 import com.glassagent.android.data.ScheduleRepository
 import com.glassagent.android.ui.lumi.LumiMood
+import com.glassagent.android.ui.lumi.LumiFrame
 import com.glassagent.android.ui.lumi.LumiRenderer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -105,7 +106,7 @@ object LumiWidgets {
     }
 
     enum class Status(val label: String, val dot: Int, val mood: LumiMood?) {
-        READY("Lumi sẵn sàng", R.drawable.widget_dot_green, null),
+        READY("Sẵn sàng · Chạm đổi", R.drawable.widget_dot_green, null),
         RUNNING("Lumi đang làm việc", R.drawable.widget_dot_orange, LumiMood.THINK),
         PAUSED("Đang tạm dừng", R.drawable.widget_dot_gray, LumiMood.PAUSE),
         ASKING("Chờ bạn xác nhận", R.drawable.widget_dot_orange, LumiMood.ASK),
@@ -126,7 +127,7 @@ object LumiWidgets {
         val on = listOfNotNull(
             "Pin".takeIf { AppState.lowBattery.value }, "Wi-Fi".takeIf { AppState.wifiLost.value }, "Captcha".takeIf { AppState.captcha.value },
         )
-        return if (on.isEmpty()) "Smart Stop đang tắt" else "Smart Stop: " + on.joinToString(", ")
+        return if (on.isEmpty()) "Smart Stop đang tắt" else "Smart Stop: " + on.joinToString(" · ")
     }
 
     fun build(ctx: Context, kind: Kind, blink: Float = 0f): RemoteViews {
@@ -153,12 +154,14 @@ object LumiWidgets {
                 if (kind == Kind.TALL) {
                     v.setImageViewResource(R.id.w_dot, status.dot)
                     v.setTextViewText(R.id.w_title, status.label)
+                    v.setTextColor(R.id.w_kind, sub)
                     v.setTextColor(R.id.w_title, main)
                     v.setTextColor(R.id.w_sub, sub)
                 }
             }
             Kind.TALK -> {
                 v.setImageViewBitmap(R.id.w_lumi, lumi(status.mood ?: LumiMood.HAPPY, light, 0f))
+                v.setTextColor(R.id.w_kind, accent)
                 v.setTextColor(R.id.w_title, main)
                 v.setTextColor(R.id.w_sub, sub)
                 v.setOnClickPendingIntent(R.id.w_root, talk(ctx))
@@ -178,8 +181,8 @@ object LumiWidgets {
                 v.setOnClickPendingIntent(R.id.w_root, open(ctx, WidgetActionActivity.SCHEDULES))
             }
             Kind.NEXT -> {
-                v.setTextColor(R.id.w_kind, accent)
-                v.setTextViewText(R.id.w_title, next?.takeIf { it.enabled }?.let { clock(it) + " " + it.sourceName } ?: "Chưa có lịch")
+                v.setTextColor(R.id.w_kind, sub)
+                v.setTextViewText(R.id.w_title, next?.takeIf { it.enabled }?.let { clock(it) + " · " + it.sourceName } ?: "Chưa có lịch")
                 v.setTextColor(R.id.w_title, main)
                 v.setOnClickPendingIntent(R.id.w_talk, talk(ctx))
                 v.setOnClickPendingIntent(R.id.w_root, open(ctx, WidgetActionActivity.SCHEDULES))
@@ -187,9 +190,8 @@ object LumiWidgets {
             Kind.PC -> {
                 val online = PcBridge.connected
                 v.setTextColor(R.id.w_kind, accent)
-                v.setImageViewResource(R.id.w_dot, if (online) R.drawable.widget_dot_green else R.drawable.widget_dot_gray)
                 v.setTextViewText(R.id.w_pc, if (online) PcBridge.pcName.ifBlank { "Đã nối PC" } else "Chưa nối PC")
-                v.setTextColor(R.id.w_pc, main)
+                v.setTextColor(R.id.w_pc, if (!online) sub else if (light) 0xFF047857.toInt() else 0xFF6EE7B7.toInt())
                 val clip = AppState.pcClipboard.trim().replace(Regex("\\s+"), " ").take(160)
                 v.setTextViewText(R.id.w_title, if (clip.isEmpty()) "Chưa có nội dung sao chép từ PC" else "Clipboard: $clip")
                 v.setTextColor(R.id.w_title, main)
@@ -211,7 +213,7 @@ object LumiWidgets {
 
     private fun lumi(mood: LumiMood, light: Boolean, blink: Float): Bitmap {
         val bmp = Bitmap.createBitmap(LUMI_PX, LUMI_PX, Bitmap.Config.ARGB_8888)
-        LumiRenderer().draw(Canvas(bmp), LUMI_PX.toFloat(), STILL_AT, mood, light, 1f, blink)
+        LumiRenderer().draw(Canvas(bmp), LUMI_PX.toFloat(), STILL_AT, LumiFrame(mood).apply { lidY = 1 - 0.92 * blink; flow = STILL_AT.toDouble() }, light)
         return bmp
     }
 

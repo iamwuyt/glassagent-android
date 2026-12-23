@@ -37,6 +37,9 @@ public enum Providers {
         }
     }
 
+    /// Model lạ (hãng vừa thêm) thì coi như có phí để không báo nhầm.
+    public static func isFree(_ model: String) -> Bool { all.contains { models($0).contains { $0.id == model && $0.free } } }
+
     public static func providerOf(_ model: String) -> String? {
         let m = model.trimmed
         if let p = all.first(where: { models($0).contains { $0.id == m } }) { return p }

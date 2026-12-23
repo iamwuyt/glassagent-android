@@ -45,14 +45,27 @@ struct MiniBar: View {
         }
         .padding(.horizontal, 14).padding(.top, 8)
         .animation(still ? nil : .spring(duration: 0.35), value: mode)
+        .task(id: card.endsAt) { await countDown() }
     }
 
-    private var light: Bool { app.settings.look.scheme(over: app.settings.theme) == .light }
+    private var light: Bool { app.settings.look.scheme(over: app.wallpaper) == .light }
+
+    /// Năm giây cuối có tiếng tích tắc nhẹ.
+    private func countDown() async {
+        guard let end = card.endsAt else { return }
+        for left in stride(from: 5.0, through: 1, by: -1) {
+            let wait = end.timeIntervalSinceNow - left
+            guard wait > -0.5 else { continue }
+            if wait > 0, (try? await Task.sleep(for: .seconds(wait))) == nil { return }
+            sounds.sfx("timer_tick")
+        }
+    }
 
     private func ring(_ size: CGFloat) -> some View {
         Button {
-            sounds.sfx("blink")
-            app.settings.miniBar = mode.next
+            let next = mode.next
+            sounds.sfx(next == .full ? "wake_tap" : "sleep_fade")
+            app.settings.miniBar = next
         } label: {
             LumiView(size: size, light: light, mood: card.mood).contentShape(Circle())
         }
@@ -103,7 +116,7 @@ struct MiniBar: View {
                 button("Cho phép", .allow, main: true)
                 button("Từ chối", .deny)
             } else if card.control {
-                if card.phase == .paused { button("Tiếp tục", .resume, main: true) } else if card.phase == .working { button("Tạm dừng", .pause) }
+                if card.held { button("Tiếp tục", .resume, main: true) } else if card.phase == .working { button("Tạm dừng", .pause) }
                 button("Dừng", .stop)
             } else {
                 // Android và PC bản cũ không điều khiển từ xa được, chỉ ẩn thẻ này đi.
@@ -116,14 +129,14 @@ struct MiniBar: View {
     }
 
     private func button(_ title: String, _ action: RunAction, main: Bool = false) -> some View {
-        small(title, main: main) { link.control(run.id, action) }
+        small(title, main: main, deny: action == .deny) { link.control(run.id, action) }
     }
 
-    private func small(_ title: String, main: Bool, _ action: @escaping () -> Void) -> some View {
+    private func small(_ title: String, main: Bool, deny: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.footnote.weight(.semibold)).lineLimit(1).padding(.horizontal, 14).frame(height: 36)
-                .foregroundStyle(main ? Color.white : Color.primary)
-                .background(main ? AnyShapeStyle(Color.lumiDeep) : AnyShapeStyle(Color.primary.opacity(0.08)), in: Capsule())
+                .foregroundStyle(main ? Color.white : deny ? (light ? Color(hex: 0x991B1B) : Color(hex: 0xFECACA)) : Color.primary)
+                .background(main ? AnyShapeStyle(Color.lumiAllow) : deny ? AnyShapeStyle(Color(hex: 0xEF4444).opacity(0.16)) : AnyShapeStyle(Color.primary.opacity(0.08)), in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

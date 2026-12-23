@@ -170,3 +170,27 @@ public struct AppLink: Equatable, Sendable, Identifiable {
         return [found, open, web].compactMap { $0 }.compactMap { URL(string: $0) }
     }
 }
+
+/// Ghép chữ khi nghe liên tục. iOS có lúc bỏ phần đã nghe và bắt đầu câu mới sau một quãng nghỉ, phần cũ phải được giữ lại.
+public struct HeardText: Sendable {
+    private var kept = ""
+    private var live = ""
+
+    public init() {}
+
+    public var text: String { [kept, live].filter { !$0.isEmpty }.joined(separator: " ") }
+
+    public mutating func update(_ new: String) {
+        let t = new.trimmed
+        guard !t.isEmpty else { return }
+        // Câu mới ngắn hẳn đi và không cùng chữ đầu nghĩa là máy đã sang câu khác, không phải sửa lại câu cũ.
+        if t.count * 2 < live.count, t.prefix(4).lowercased() != live.prefix(4).lowercased() { kept = text }
+        live = t
+    }
+
+    /// Hết một lượt nhận dạng; lượt sau bắt đầu lại từ đầu nên phần này được cất đi.
+    public mutating func close() {
+        kept = text
+        live = ""
+    }
+}

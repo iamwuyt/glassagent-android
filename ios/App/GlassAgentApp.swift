@@ -11,6 +11,7 @@ struct GlassAgentApp: App {
         Demo.applyIfAsked()
         #endif
         _ = AppModel.shared.link
+        Notifier.start()
     }
 
     var body: some Scene {
@@ -21,17 +22,22 @@ struct GlassAgentApp: App {
                 .environment(app.assistant)
                 .environment(\.look, app.settings.look)
                 .tint(Color.lumiAccent)
-                .preferredColorScheme(app.settings.look.scheme(over: app.settings.theme))
-                .onOpenURL { url in if url.host() == "assistant" { app.showAssistant = true } }
+                .preferredColorScheme(app.settings.look.scheme(over: app.wallpaper))
+                .onOpenURL { url in
+                    if url.isFileURL { app.receive(shared: url) } else if url.host() == "assistant" { app.showAssistant = true }
+                }
         }
         .onChange(of: phase) { _, now in
             switch now {
             case .active:
                 app.link.wake()
+                app.lookAtClock()
+                Notifier.clear()
                 // Mở thẳng vào trợ lý thì không chiếu mở đầu.
                 if !greeted { if app.showAssistant { app.skipWelcome() } else { app.welcome() } }
                 greeted = true
             case .background:
+                app.talk.cancel()
                 app.saveNow()
                 app.link.enterBackground()
             default: break

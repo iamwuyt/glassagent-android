@@ -19,7 +19,7 @@ struct ProblemCard: View {
         let p = pending.problem
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
-                LumiView(size: 64, light: look.scheme(over: app.settings.theme) == .light, mood: p.kind == .network || p.kind == .busy ? .curious : .ask)
+                LumiView(size: 64, light: look.scheme(over: app.wallpaper) == .light, mood: p.kind == .network || p.kind == .busy ? .curious : .ask)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(p.title).font(.headline)
                     Text(p.body).font(.subheadline).foregroundStyle(.secondary)

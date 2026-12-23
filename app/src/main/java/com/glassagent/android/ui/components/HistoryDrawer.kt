@@ -137,7 +137,7 @@ private fun DrawerBody() {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("white" to "Trắng", "black" to "Đen", "classic" to "Video").forEach { (k, l) ->
                 val on = AppState.effectiveTheme().key == k
-                OptionBtn(l, on, { AppState.autoTheme.set(false); AppState.theme.set(k) }, Modifier.weight(1f), size = 11f, v = 6.dp)
+                OptionBtn(l, on, { AppState.pickWallpaper(k) }, Modifier.weight(1f), size = 11f, v = 6.dp)
             }
         }
     }

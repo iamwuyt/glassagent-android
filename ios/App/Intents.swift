@@ -52,6 +52,22 @@ struct SendToPCIntent: AppIntent {
     }
 }
 
+/// Đưa ảnh chụp màn hình hoặc tài liệu cho Lumi. Ghép sau tác vụ Chụp ảnh màn hình trong Phím tắt là hỏi được ngay về màn hình đang xem.
+struct ShowLumiIntent: AppIntent {
+    static let title: LocalizedStringResource = "Đưa ảnh cho Lumi"
+    static let description = IntentDescription("Mở GlassAgent với ảnh hoặc tài liệu đã đính kèm, bạn chỉ cần gõ câu hỏi.")
+    static let openAppWhenRun = true
+
+    @Parameter(title: "Ảnh hoặc tệp", supportedTypeIdentifiers: ["public.image", "public.content"])
+    var file: IntentFile
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        try AppModel.shared.receive(shared: file.filename, file.data)
+        return .result()
+    }
+}
+
 /// Siri chỉ chờ khoảng 30 giây, nên việc dài thì báo đang làm và xem kết quả trong app.
 @MainActor
 private func finalText(_ o: AssistantModel.Outcome) async -> String {

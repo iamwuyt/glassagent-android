@@ -146,6 +146,33 @@ public actor LlmGateway {
         throw AllKeysFailedError(reasons: reasons, causes: causes)
     }
 
+    /// Tạo ảnh. Key Gemini được chọn và giữ lượt như khi trò chuyện; các nguồn miễn phí không cần key.
+    public func image(selected: String, prompt: String, ratio: String, style: String, reference: Data?) async throws -> MadeImage {
+        // Theo đúng phân vai key; key Điều phối là hãng khác thì vẫn dùng được key Gemini còn lại.
+        var keys = KeyRouter.plan(preferred: "gemini", config: config, health: health, now: clock()).map(\.key).filter { $0.provider == "gemini" }
+        if keys.isEmpty { keys = config.allKeys.filter { $0.provider == "gemini" } }
+        return try await ImageMaker.make(
+            send, selected: selected, prompt: prompt, ratio: ratio, style: style, hasReference: reference != nil, sleep: sleep,
+            gemini: keys.isEmpty ? nil : { [send, keys] model, full in
+                let key = keys[try await self.acquire(keys)]
+                do {
+                    return try await ImageMaker.gemini(send, key: key.key, model: model, prompt: full, ratio: ratio, reference: reference)
+                } catch {
+                    self.imageFailed(key, error)
+                    throw error
+                }
+            }
+        )
+    }
+
+    private func imageFailed(_ key: KeyRef, _ error: Error) {
+        // Key miễn phí không vẽ được ảnh nhưng vẫn trò chuyện được, nên chỉ ghi lại khi key sai.
+        if (error as? ApiError)?.isAuth == true {
+            let now = clock()
+            setHealth(key.id) { $0.failed(error, now: now) }
+        }
+    }
+
     /// Kiểm tra key: tải danh sách model thật, rồi gửi 1 câu ngắn.
     public func test(_ key: KeyRef) async -> KeyTestResult {
         let t0 = clock()

@@ -20,7 +20,7 @@ Ghép với PC: PC mở Cài đặt > Kết nối điện thoại; iPhone mở C
 - `GlassCore/`: phần lõi không có giao diện (chọn key, Điều phối và Sub-Agent, hiểu câu nói, giao thức nối máy). Test: `swift test`, chạy được cả trên Linux.
 - `App/`: giao diện, giọng nói, Siri, Lời nhắc, Lịch, thư viện Ảnh.
 - `Widgets/`, `Shared/`: thẻ lệnh đang chạy trên màn hình khóa, Dynamic Island và widget Lumi. Không cần App Group nên ký bằng Apple ID miễn phí được. Khi Sideloadly hỏi về app extension thì giữ lại, bỏ đi là mất hai phần này.
-- `project.yml`: cấu hình XcodeGen. Dựng trên máy Mac: `brew install xcodegen && xcodegen generate`, rồi mở `GlassAgent.xcodeproj`.
+- `project.yml`: cấu hình XcodeGen. Dựng trên máy Mac (CI tải bản dựng sẵn bằng `scripts/install_xcodegen.sh`): `brew install xcodegen && xcodegen generate`, rồi mở `GlassAgent.xcodeproj`.
 - `scripts/test_bridge.py`: kiểm thử chéo với cầu nối PC thật và Android giả.
 - `scripts/screenshots.sh`: chụp các màn hình trên iPhone ảo, CI in ảnh vào log.
 

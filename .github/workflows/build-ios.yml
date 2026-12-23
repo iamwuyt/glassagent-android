@@ -11,6 +11,9 @@ on:
       pc_ref:
         description: Nhánh của GlassAgent-Workspace dùng để kiểm thử chéo
         default: main
+      shots:
+        description: Tên các màn hình cần chụp, cách nhau bằng dấu cách, để trống là chụp hết
+        default: ""
 
 permissions:
   contents: read
@@ -49,10 +52,10 @@ jobs:
   app:
     name: App iPhone
     runs-on: macos-26-intel
-    timeout-minutes: 75
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - run: brew install xcodegen
+      - run: bash ios/scripts/install_xcodegen.sh
       - run: xcodegen generate
         working-directory: ios
 
@@ -97,18 +100,35 @@ jobs:
           path: ios/out
           if-no-files-found: error
 
+  # Chụp hết mất gần một giờ nên chia cho hai máy, mỗi máy một nửa số màn hình.
+  screens:
+    name: Màn hình iPhone (${{ matrix.part }}/2)
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ios/scripts/install_xcodegen.sh
+      - run: xcodegen generate
+        working-directory: ios
       - name: Chụp các màn hình trên iPhone ảo
         working-directory: ios
+        env:
+          SHOTS: ${{ inputs.shots }}
+          PART: ${{ matrix.part }}/2
         run: |
           set -o pipefail
           xcodebuild -project GlassAgent.xcodeproj -scheme GlassAgent -configuration Debug -sdk iphonesimulator \
             -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build-sim build | grep -E "error|BUILD" | sort -u
-          bash scripts/screenshots.sh build-sim/Build/Products/Debug-iphonesimulator/GlassAgent.app
+          bash scripts/screenshots.sh build-sim/Build/Products/Debug-iphonesimulator/GlassAgent.app "$SHOTS"
 
   release:
     name: Phát hành latest-ios
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [core, app]
+    needs: [core, app, screens]
     runs-on: ubuntu-latest
     permissions:
       contents: write

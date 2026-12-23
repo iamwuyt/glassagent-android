@@ -10,20 +10,23 @@ public struct CommandProgress: Equatable, Sendable {
     public var ask = ""
     /// PC cho máy này tạm dừng, dừng và duyệt từ xa.
     public var control = false
+    /// PC tự dừng vì Tầng Đỏ ("red") hoặc Smart Stop ("smart_stop").
+    public var guarded = ""
 
-    public init(step: Int = 0, action: String = "", remaining: Int? = nil, limit: Int = 0, ask: String = "", control: Bool = false) {
+    public init(step: Int = 0, action: String = "", remaining: Int? = nil, limit: Int = 0, ask: String = "", control: Bool = false, guarded: String = "") {
         self.step = step
         self.action = action
         self.remaining = remaining
         self.limit = limit
         self.ask = ask
         self.control = control
+        self.guarded = guarded
     }
 
     init(json p: JSONObject) {
         self.init(
             step: p.int("step"), action: p.str("action"), remaining: (p["remaining"] as? NSNumber)?.intValue, limit: p.int("limit"),
-            ask: p.str("ask"), control: p.bool("control")
+            ask: p.str("ask"), control: p.bool("control"), guarded: p.str("guard")
         )
     }
 }
@@ -42,6 +45,8 @@ public struct LiveRun: Codable, Identifiable, Equatable, Sendable {
     public private(set) var action = ""
     public private(set) var ask = ""
     public private(set) var control = false
+    /// Để trống được vì các lệnh đã lưu từ bản cũ không có mục này.
+    public private(set) var guarded: String?
     public private(set) var startsAt: Date?
     public private(set) var endsAt: Date?
     public private(set) var left: Int?
@@ -64,6 +69,7 @@ public struct LiveRun: Codable, Identifiable, Equatable, Sendable {
         if !p.action.isEmpty { action = p.action }
         ask = state == .approval ? p.ask : ""
         control = p.control
+        guarded = state == .paused && !p.guarded.isEmpty ? p.guarded : nil
         left = p.remaining ?? left
         // Đồng hồ chỉ chạy khi PC đang làm; chờ duyệt và tạm dừng thì đứng yên.
         if state == .running, let left = p.remaining {
@@ -82,7 +88,7 @@ public struct LiveRun: Codable, Identifiable, Equatable, Sendable {
 
     /// Phần hiện ra trên Mini-Bar và màn hình khóa.
     public struct Card: Codable, Hashable, Sendable {
-        public enum Phase: String, Codable, Sendable { case working, asking, paused, offline, done, failed }
+        public enum Phase: String, Codable, Sendable { case working, asking, paused, locked, frozen, offline, done, failed }
 
         public var phase: Phase
         public var title: String
@@ -101,11 +107,15 @@ public struct LiveRun: Codable, Identifiable, Equatable, Sendable {
             case .working: return .agentTimer
             case .asking: return .ask
             case .paused: return .pause
-            case .offline: return .freeze
+            case .locked: return .redLock
+            case .frozen, .offline: return .freeze
             case .done: return .done
             case .failed: return .curious
             }
         }
+
+        /// Đang dừng, bấm Tiếp tục là chạy tiếp.
+        public var held: Bool { [.paused, .locked, .frozen].contains(phase) }
 
         public var stepText: String { step > 0 ? "Bước \(step)" : "" }
 
@@ -127,13 +137,13 @@ public struct LiveRun: Codable, Identifiable, Equatable, Sendable {
         case .running: break
         case .approval:
             c.phase = .asking
-            c.title = "Cần bạn duyệt"
+            c.title = "Cần xác nhận"
             c.line = message.isEmpty ? "Một thao tác đang chờ duyệt" : message
             if control { c.ask = ask }
             if c.ask.isEmpty { c.title = "Đang chờ trên máy đó" }
         case .paused:
-            c.phase = .paused
-            c.title = "Đã tạm dừng"
+            c.phase = guarded == "red" ? .locked : guarded == nil ? .paused : .frozen
+            c.title = guarded == "red" ? "Cần bạn tự làm" : guarded == nil ? "Đã tạm dừng" : "Lumi tự dừng"
             if !message.isEmpty { c.line = message }
         case .done, .error, .rejected:
             let ok = state == .done
