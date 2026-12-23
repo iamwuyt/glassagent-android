@@ -45,4 +45,13 @@ final class VoiceTests: XCTestCase {
         for a in AppLink.all { XCTAssertFalse(a.urls(query: "").isEmpty, a.id) }
         XCTAssertTrue(VoiceRouter.system(now: Date(timeIntervalSince1970: 1_798_000_000), zone: zone, hasPC: true, hasAndroid: false).contains("Android CHƯA"))
     }
+
+    func testLongDictationKeepsEarlierSentences() {
+        var h = HeardText()
+        for t in ["mở", "mở chrome", "mở Chrome tìm giá vàng hôm nay", "rồi", "rồi ghi lại vào sổ"] { h.update(t) }
+        XCTAssertEqual(h.text, "mở Chrome tìm giá vàng hôm nay rồi ghi lại vào sổ")
+        var same = HeardText()
+        for t in ["mở Chrome tìm giá vàng", "mở Chrome", "mở Chrome tìm giá bạc", ""] { same.update(t) }
+        XCTAssertEqual(same.text, "mở Chrome tìm giá bạc")
+    }
 }

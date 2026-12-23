@@ -2,42 +2,114 @@ import XCTest
 @testable import GlassCore
 
 final class LumiTests: XCTestCase {
-    private func run(_ b: LumiBrain, from: Double, to: Double, _ mood: LumiMood? = nil) {
-        for t in stride(from: from, through: to, by: 0.016) { b.step(t, forced: mood) }
+    private func run(_ m: LumiMotion, from: Double, to: Double, _ mood: LumiMood? = nil) {
+        for t in stride(from: from, through: to, by: 0.016) { m.step(t, forced: mood) }
     }
 
     func testFaceChangesOnlyWhileEyesAreClosed() {
-        let b = LumiBrain(start: 0) { 0 }
-        b.step(0, forced: nil)
-        XCTAssertEqual(b.shown, .happy)
-        b.step(1, forced: .ask)
-        b.step(1.05, forced: .ask)
-        XCTAssertEqual(b.shown, .happy)
-        XCTAssertGreaterThan(b.blink, 0.4)
-        b.step(1.096, forced: .ask)
-        XCTAssertEqual(b.shown, .ask)
-        XCTAssertGreaterThan(b.blink, 0.9)
-        b.step(1.3, forced: .ask)
-        XCTAssertEqual(b.blink, 0)
+        let m = LumiMotion(start: 0) { 0 }
+        m.step(0)
+        XCTAssertEqual(m.frame.mood, .happy)
+        m.step(1, forced: .ask)
+        m.step(1.08, forced: .ask)
+        XCTAssertEqual(m.frame.mood, .happy)
+        XCTAssertLessThan(m.frame.lidY, 0.4)
+        m.step(1.096, forced: .ask)
+        XCTAssertEqual(m.frame.mood, .ask)
+        XCTAssertLessThan(m.frame.lidY, 0.15)
+        m.step(1.3, forced: .ask)
+        XCTAssertEqual(m.frame.lidY, 1)
     }
 
-    func testIdleRotatesThenSleepsAndWakes() {
-        let b = LumiBrain(start: 0) { 0 }
-        run(b, from: 0, to: 7)
-        XCTAssertEqual(b.shown, .blinkCalm)
-        run(b, from: 7.016, to: LumiBrain.sleepAfter + 1)
-        XCTAssertEqual(b.shown, .sleep)
-        b.wake(LumiBrain.sleepAfter + 1)
-        run(b, from: LumiBrain.sleepAfter + 1.016, to: LumiBrain.sleepAfter + 2)
-        XCTAssertTrue(LumiBrain.idle.contains(b.shown))
+    func testIdleFacesFollowTheChainsThenLumiSleepsAndWakes() {
+        let m = LumiMotion(start: 0) { 0 }
+        var seen: [Int] = []
+        for t in stride(from: 0, through: 60, by: 0.016) {
+            m.step(t)
+            if let f = m.frame.face, !seen.contains(f) { seen.append(f) }
+        }
+        XCTAssertEqual(Array(seen.prefix(8)), LumiFaces.chains[1])
+        XCTAssertGreaterThan(seen.count, 12)
+        let late = LumiMotion.sleepAfter + 1
+        run(m, from: 60.016, to: late)
+        XCTAssertTrue(m.asleep)
+        XCTAssertNil(m.frame.face)
+        m.wake(late)
+        run(m, from: late + 0.016, to: late + 1)
+        XCTAssertNotNil(m.frame.face)
     }
 
-    func testTonesAndSpeed() {
+    func testWorkingLumiNeverLooksSleepy() {
+        let m = LumiMotion(start: 0) { 0.99 }
+        for t in stride(from: 0, through: 400, by: 0.016) {
+            m.step(t, forced: .agentTimer)
+            if t > 0.3, let f = m.frame.face { XCTAssertFalse(LumiFaces.chains[0].contains(f)) }
+        }
+    }
+
+    func testSquashSettlesAndRingNeverJumps() {
+        let m = LumiMotion(start: 0) { 0.5 }
+        var flow = 0.0
+        for (i, t) in stride(from: 0, through: 20, by: 0.016).enumerated() {
+            if i == 250 { m.kick() }
+            m.step(t, forced: (5...6).contains(t) ? .voice : nil)
+            XCTAssert(abs(m.frame.squash) <= 0.3 && (0...0.08).contains(m.frame.flow - flow))
+            flow = m.frame.flow
+        }
+        XCTAssertLessThan(abs(m.frame.squash), 0.05)
+    }
+
+    func testTones() {
         XCTAssertEqual(LumiMood.redLock.tone, .crimson)
         XCTAssertEqual(LumiMood.ask.tone, .amber)
         XCTAssertEqual(LumiMood.think.tone, .prism)
-        XCTAssertEqual(LumiMood.happy.speed(hour: 23), 0.42)
-        XCTAssertEqual(LumiMood.happy.speed(hour: 9), 0.65)
+    }
+
+    // Bảng do bản PC xuất ra; lệch nghĩa là ba app không còn vẽ giống nhau.
+    private func table(_ name: String) throws -> Any {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../..").standardizedFileURL
+        return try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("lumi-doi-chieu/\(name).json")))
+    }
+
+    private func numbers(_ v: Any?) -> [Double] { (v as? [NSNumber])?.map(\.doubleValue) ?? [] }
+    private func number(_ o: JSONObject, _ k: String) -> Double { (o[k] as? NSNumber)?.doubleValue ?? .nan }
+
+    private func same(_ a: [Double], _ b: [Double], _ note: String) {
+        XCTAssertEqual(a.count, b.count, note)
+        for (x, y) in zip(a, b) { XCTAssertEqual(x, y, accuracy: 1e-4, note) }
+    }
+
+    func testFacesMatchThePcTable() throws {
+        let o = try XCTUnwrap(table("faces") as? JSONObject)
+        XCTAssertEqual((o["chains"] as? [Any])?.map { numbers($0).map(Int.init) }, LumiFaces.chains)
+        for l in o.list("lids") {
+            let lid = LumiFaces.lid(at: number(l, "ms"))
+            same([lid.x, lid.y], [number(l, "x"), number(l, "y")], "mí mắt")
+        }
+        let poses = o.list("poses")
+        XCTAssertEqual(poses.count, LumiFaces.count * 3)
+        for p in poses {
+            let face = p.int("face"), t = number(p, "t"), note = "nét \(face)"
+            same([LumiFaces.sway(face, t)], [number(p, "sway")], note)
+            let want = p.list("items"), got = LumiFaces.items(face, t, open: number(p, "open"), sym: number(p, "sym"))
+            XCTAssertEqual(got.map { $0.kind.rawValue + $0.ink.rawValue + $0.text }, want.map { $0.str("k") + $0.str("c") + $0.str("s") }, note)
+            for (g, w) in zip(got, want) { same(g.n + [g.alpha], numbers(w["n"]) + [number(w, "a")], note) }
+        }
+    }
+
+    func testLanSceneMatchesThePcTable() throws {
+        let rows = try XCTUnwrap(table("lanScene") as? [JSONObject])
+        XCTAssertFalse(rows.isEmpty)
+        for r in rows {
+            let s = LanScene.at(r.int("count"), number(r, "e")), note = "\(r.int("count")) máy"
+            same([s.beam, s.beamY], [number(r, "beam"), number(r, "beamY")], note)
+            XCTAssertEqual(s.linked, r.bool("linked"))
+            let want = r.list("lumis")
+            XCTAssertEqual(s.lumis.count, want.count)
+            for (l, w) in zip(s.lumis, want) {
+                same([l.x, l.y, l.size, Double(l.face), l.rot, l.sx, l.sy, l.labelY], ["x", "y", "size", "face", "rot", "sx", "sy", "labelY"].map { number(w, $0) }, note)
+            }
+        }
     }
 
     func testGreetings() {

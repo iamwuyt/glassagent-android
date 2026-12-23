@@ -29,6 +29,18 @@ final class LiveRunTests: XCTestCase {
         XCTAssertEqual([c.title, c.line, c.stepText, c.leftText], ["Đã tạm dừng", "Bấm Tìm", "Bước 2", "3:50"])
         r.apply(.paused, "Mất mạng. Có mạng lại là Lumi tự làm tiếp.", CommandProgress(step: 2, control: true), now: now)
         XCTAssertEqual(r.card().line, "Mất mạng. Có mạng lại là Lumi tự làm tiếp.")
+        XCTAssertEqual(r.card().mood, .pause)
+    }
+
+    func testLumiShowsWhyThePCStopped() throws {
+        var r = LiveRun(id: "c", prompt: "Chuyển khoản", device: "PC", started: now)
+        r.apply(.paused, "Trang này cần mật khẩu.", try progress(#"{"type":"cmd_status","payload":{"cmdId":"c","state":"paused","guard":"red","control":true}}"#), now: now)
+        XCTAssertEqual(r.card().mood, .redLock)
+        XCTAssertTrue(r.card().held)
+        r.apply(.paused, "Pin dưới 20%.", CommandProgress(control: true, guarded: "smart_stop"), now: now)
+        XCTAssertEqual(r.card().mood, .freeze)
+        r.apply(.running, "", CommandProgress(control: true), now: now)
+        XCTAssertEqual(r.card().mood, .agentTimer)
     }
 
     /// Khoảng thời gian đảo ngược sẽ làm sập giao diện.
