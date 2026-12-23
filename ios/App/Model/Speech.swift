@@ -1,4 +1,5 @@
 import AVFoundation
+import GlassCore
 import Speech
 
 /// Nghe tiếng Việt. Bình thường thì tự kết thúc khi người dùng ngừng nói; giữ nút để nói thì nghe tới lúc thả tay.
