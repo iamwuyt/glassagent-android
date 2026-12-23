@@ -1,9 +1,11 @@
 import Foundation
 
-/// Màn hình yên tĩnh: đồng hồ, nhịp thở hoặc bài tập.
+/// Màn hình yên tĩnh: đồng hồ, nhịp thở, bài tập hoặc giãn cơ.
 public enum CalmView: Equatable, Sendable {
     case clock, breathe
     case workout(work: Int, rest: Int, rounds: Int)
+    /// Mỗi động tác `sec` giây, nối liền nhau.
+    case stretch(moves: [String], sec: Int)
 }
 
 /// Đang ở đâu trong nhịp thở hoặc bài tập. `fill` đi từ 0 đến 1.
@@ -51,6 +53,15 @@ public enum Calm {
         let round = Int(at / (w + r)), inside = at - Double(round) * (w + r)
         return inside < w ? CalmStep(label: "Tập", left: Int((w - inside).rounded(.up)), round: round + 1, fill: inside / w, kind: .work)
             : CalmStep(label: "Nghỉ", left: Int((w + r - inside).rounded(.up)), round: round + 1, fill: (inside - w) / r, kind: .rest)
+    }
+
+    /// Giãn cổ, vai.
+    public static func stretch(at sec: Double, moves: [String], each: Int) -> CalmStep? {
+        if sec < readySeconds { return CalmStep(label: "Chuẩn bị", left: Int((readySeconds - sec).rounded(.up)), round: 1, fill: sec / readySeconds, kind: .ready) }
+        let at = sec - readySeconds, one = Double(each), round = Int(at / one)
+        guard round < moves.count else { return nil }
+        let inside = at - Double(round) * one
+        return CalmStep(label: moves[round], left: Int((one - inside).rounded(.up)), round: round + 1, fill: inside / one, kind: .work)
     }
 }
 
@@ -103,13 +114,34 @@ public enum Tones {
         }
     }
 
-    /// Tệp WAV một kênh 16 bit.
-    public static func wav(_ samples: [Float]) -> Data {
+    /// Tiếng trầm ở bên trái rồi tiếng cao ở bên phải, hai kênh xen kẽ từng mẫu.
+    public static func sides() -> [Float] {
+        let each = rate * 9 / 10, gap = rate * 3 / 10
+        var out = [Float](repeating: 0, count: (each * 2 + gap) * 2)
+        for (k, freq) in [440.0, 660].enumerated() {
+            for i in 0..<each {
+                let edge = min(1, Double(i) / (Double(rate) * 0.02), Double(each - i) / (Double(rate) * 0.12))
+                out[(k * (each + gap) + i) * 2 + k] = Float(sin(2 * .pi * freq * Double(i) / Double(rate)) * 0.35 * edge)
+            }
+        }
+        return out
+    }
+
+    /// Một phách của máy đếm nhịp: tiếng gõ ngắn rồi im tới phách sau.
+    public static func beat(_ pace: Int) -> [Float] {
+        (0..<rate * 60 / pace).map { i in
+            let t = Double(i) / Double(rate)
+            return t > 0.05 ? 0 : Float(sin(2 * .pi * 1000 * t) * 0.6 * min(1, t / 0.001) * exp(-90 * t))
+        }
+    }
+
+    /// Tệp WAV 16 bit; hai kênh thì mẫu của hai bên xen kẽ nhau.
+    public static func wav(_ samples: [Float], channels: Int = 1) -> Data {
         var d = Data()
         func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
         let size = UInt32(samples.count * 2)
         d.append(Data("RIFF".utf8)); put(size + 36); d.append(Data("WAVEfmt ".utf8))
-        put(UInt32(16)); put(UInt16(1)); put(UInt16(1)); put(UInt32(rate)); put(UInt32(rate * 2)); put(UInt16(2)); put(UInt16(16))
+        put(UInt32(16)); put(UInt16(1)); put(UInt16(channels)); put(UInt32(rate)); put(UInt32(rate * 2 * channels)); put(UInt16(2 * channels)); put(UInt16(16))
         d.append(Data("data".utf8)); put(size)
         for s in samples { put(Int16(s * 32_000)) }
         return d

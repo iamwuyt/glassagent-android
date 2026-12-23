@@ -26,6 +26,14 @@ public struct LocalMatch: Equatable, Sendable {
     public var act: String {
         data["as"] ?? (data["do"] != nil || data["then"] != nil ? "do" : data["open"] != nil ? "open" : data["say"] != nil ? "say" : id)
     }
+
+    /// Các hàm dùng chung cho nhiều tác vụ.
+    public static let shared: Set<String> = ["open", "say", "do", "saved"]
+
+    /// Cùng câu lệnh nhưng mang mã của tác vụ sẽ chạy, cho luật trỏ sang tác vụ có sẵn. Tên giữ nguyên để danh sách hoàn tác đúng lời người dùng.
+    public var turned: LocalMatch {
+        Self.shared.contains(act) || act == id ? self : LocalMatch(id: act, name: name, tier: tier, op: op, args: args, data: data, lan: lan)
+    }
 }
 
 /// Nhận ra câu lệnh làm được ngay tại máy, không cần hỏi AI. Luật nằm trong local-actions/rules.json, dùng chung nguyên văn cho

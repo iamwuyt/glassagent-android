@@ -10,6 +10,8 @@ public struct Pairing: Codable, Equatable, Sendable {
     public var tlsPort: Int?
     /// SHA-256 của chứng chỉ PC, base64url không có "=". Có thì chỉ nối bằng TLS.
     public var fp: String?
+    /// Địa chỉ card mạng của PC, để đánh thức máy khi đang tắt.
+    public var mac: String?
 
     public var secure: Bool { fp != nil && tlsPort != nil }
 
