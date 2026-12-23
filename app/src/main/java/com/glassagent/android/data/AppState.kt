@@ -145,6 +145,19 @@ object AppState {
     lateinit var workApp: StrPref
     lateinit var clipHistory: BoolPref // nhớ các đoạn vừa copy, người dùng tự bật
     lateinit var lumiSaver: BoolPref // Lumi chuyển động 24 hình mỗi giây cho đỡ tốn pin
+    lateinit var lumiEase: BoolPref // tự chuyển sang 24 hình khi pin dưới 30%
+    lateinit var lumiGaze: BoolPref // mắt Lumi nhìn theo ngón tay
+    lateinit var miniNote: StrPref // một dòng ghim trên Mini-Bar
+    lateinit var oneHand: BoolPref // hạ cả giao diện xuống nửa dưới màn hình
+    lateinit var softTouch: BoolPref // rung nhẹ hơn khi bấm
+    lateinit var appLock: BoolPref // hỏi vân tay, khuôn mặt hoặc mã khóa máy khi mở app
+    lateinit var noticeToPc: BoolPref // gửi thông báo của điện thoại lên góc màn hình máy tính
+    lateinit var widgetGlass: StrPref // light, liquid, dark; rỗng là theo app
+    lateinit var widgetGreet: BoolPref // lời chào đổi theo giờ trên widget Lumi
+    lateinit var pcMac: StrPref // địa chỉ card mạng của máy tính, để đánh thức từ xa
+
+    /** Pin dưới 30% và không cắm sạc; MainActivity cập nhật mỗi phút. */
+    var weakBattery by mutableStateOf(false)
 
     // ----- An toàn -----
     lateinit var riskGreen: BoolPref
@@ -191,6 +204,9 @@ object AppState {
 
     /** Phiên vừa xong mà người dùng chưa mở xem. */
     var unseen: Set<String> by mutableStateOf(emptySet())
+
+    /** Phiên tạm: không ghi xuống máy, đóng app là mất. */
+    var tempSession: String? by mutableStateOf(null)
 
     /** Phiên vừa bấm xóa, còn hoàn tác được trong [UNDO_MS]. */
     var trash: Session? by mutableStateOf(null)
@@ -303,6 +319,16 @@ object AppState {
         workApp = StrPref(sp, "workApp", "")
         clipHistory = BoolPref(sp, "clipHistory", false)
         lumiSaver = BoolPref(sp, "lumiSaver", false)
+        lumiEase = BoolPref(sp, "lumiEase", false)
+        lumiGaze = BoolPref(sp, "lumiGaze", true)
+        miniNote = StrPref(sp, "miniNote", "")
+        oneHand = BoolPref(sp, "oneHand", false)
+        softTouch = BoolPref(sp, "softTouch", false)
+        appLock = BoolPref(sp, "appLock", false)
+        noticeToPc = BoolPref(sp, "noticeToPc", false)
+        widgetGlass = StrPref(sp, "widgetGlass", "")
+        widgetGreet = BoolPref(sp, "widgetGreet", false)
+        pcMac = StrPref(sp, "pcMac", "")
 
         riskGreen = BoolPref(sp, "riskGreen", true)
         riskOrange = BoolPref(sp, "riskOrange", true)
@@ -441,6 +467,25 @@ object AppState {
         drawerOpen = false
     }
 
+    fun startTemp() {
+        dropTemp()
+        newSession()
+        tempSession = currentSessionId
+    }
+
+    /** Xóa hẳn phiên tạm, không qua bước hoàn tác. Trả về false nếu không có phiên nào. */
+    fun dropTemp(): Boolean {
+        val id = tempSession ?: return false
+        gone.add(id)
+        onSessionDeleted(id)
+        sessions = sessions.filter { it.id != id }
+        problems.remove(id)
+        unseen = unseen - id
+        tempSession = null
+        if (currentSessionId == id) currentSessionId = newId()
+        return true
+    }
+
     fun openSession(id: String) {
         val s = session(id) ?: return
         mode = Mode.fromKey(s.mode)
@@ -511,7 +556,7 @@ object AppState {
     private fun saveSessions() {
         try {
             val arr = JSONArray()
-            sessions.forEach { s ->
+            sessions.filter { it.id != tempSession }.forEach { s ->
                 val o = JSONObject()
                 o.put("id", s.id).put("mode", s.mode).put("title", s.title)
                 o.put("pinned", s.pinned).put("updatedAt", s.updatedAt).put("codeHtml", s.codeHtml)

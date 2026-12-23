@@ -22,10 +22,10 @@ private const val MAX_SCROLLS = 60
 private const val MAX_SHOTS = 10
 private const val MAX_TALL = 16_000
 
-private fun service() = GlassAccessibilityService.instance ?: throw LocalError("Bạn bật Dịch vụ Trợ năng của GlassAgent trước nhé, trong Cài đặt, mục Quyền.")
+internal fun service() = GlassAccessibilityService.instance ?: throw LocalError("Bạn bật Dịch vụ Trợ năng của GlassAgent trước nhé, trong Cài đặt, mục Quyền.")
 
 /** Đưa ứng dụng người dùng đang xem ra trước mặt. Khung trợ lý tự đóng (xem PICKS), còn đang ở GlassAgent thì về ứng dụng ngay trước đó. */
-private suspend fun toTheApp(s: GlassAccessibilityService) {
+internal suspend fun toTheApp(s: GlassAccessibilityService) {
     delay(700)
     if (!AppForeground.inApp.value) return
     back(s)

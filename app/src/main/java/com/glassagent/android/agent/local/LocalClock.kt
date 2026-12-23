@@ -5,6 +5,8 @@ import com.glassagent.android.agent.local.LocalMath.number
 import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 
 /** Giờ và ngày nói bằng tiếng Việt. Cùng cách tính với clock.py (PC) và LocalClock.swift (iPhone). */
@@ -112,6 +114,10 @@ object LocalClock {
     }
 
     /** 1500 thành "25 phút", 5400 thành "1 giờ 30 phút". */
+    /** Lần tới sau [now] của ngày [day] hằng tháng, đúng giờ [at]. Tháng thiếu ngày thì lấy ngày cuối tháng. */
+    fun monthly(day: Int, at: LocalTime, now: LocalDateTime): LocalDateTime =
+        generateSequence(YearMonth.from(now)) { it.plusMonths(1) }.map { it.atDay(minOf(day, it.lengthOfMonth())).atTime(at.withSecond(0).withNano(0)) }.first { it > now }
+
     fun spokenLength(seconds: Int): String =
         listOf(seconds / 3600 to "giờ", seconds / 60 % 60 to "phút", seconds % 60 to "giây")
             .filter { it.first > 0 }.joinToString(" ") { "${it.first} ${it.second}" }.ifEmpty { "0 giây" }

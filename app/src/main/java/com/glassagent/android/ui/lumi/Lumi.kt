@@ -99,8 +99,8 @@ fun Lumi(size: Dp, light: Boolean, modifier: Modifier = Modifier, mood: LumiMood
                 val ms = ns / 1_000_000
                 val m = motion ?: LumiMotion(ms).also { motion = it }
                 // Lumi nhỏ trên đầu trang và trong ô nhập chỉ cần 30 hình mỗi giây, lúc tiết kiệm pin là 24.
-                if (ms - now >= if (AppState.lumiSaver.value) 41 else if (small) 32 else 0) {
-                    val to = if (follow && LumiGaze.finger.isSpecified && at[0].isSpecified) (LumiGaze.finger - at[0]) / dp else Offset.Zero
+                if (ms - now >= if (AppState.lumiSaver.value || (AppState.lumiEase.value && AppState.weakBattery)) 41 else if (small) 32 else 0) {
+                    val to = if (follow && AppState.lumiGaze.value && LumiGaze.finger.isSpecified && at[0].isSpecified) (LumiGaze.finger - at[0]) / dp else Offset.Zero
                     val near = to != Offset.Zero && to.getDistance() <= NEAR_DP
                     val f = m.frame
                     f.gazeX += ((to.x / 90).coerceIn(-1f, 1f) - f.gazeX) * 0.14f

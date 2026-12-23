@@ -50,7 +50,7 @@ internal suspend fun pcReply(phrase: String, allowed: Boolean = false): RemoteCo
     return r
 }
 
-private fun also(n: Int) = if (n > 0) " Đã nhờ $n máy khác làm cùng." else " Chưa có máy nào đang nối nên chỉ đổi trên máy này."
+internal fun also(n: Int) = if (n > 0) " Đã nhờ $n máy khác làm cùng." else " Chưa có máy nào đang nối nên chỉ đổi trên máy này."
 
 private fun sendClipboard(m: LocalMatch, ctx: Context): LocalReply {
     val copied = Clips.read(ctx)
@@ -73,22 +73,26 @@ private suspend fun openOnPc(ctx: Context): LocalReply {
     return LocalReply("Đã mở $url trên máy tính.")
 }
 
-private fun lastPhoto(ctx: Context): Uri? {
+/** Quyền xem ảnh trong máy. Chưa có thì hỏi quyền. */
+internal fun needPhotos(ctx: Context) {
+    val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
+    if (ctx.checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) return
+    Perms.ask?.invoke(perm) {}
+    throw LocalError("Bạn cho phép GlassAgent xem ảnh rồi nói lại nhé.")
+}
+
+/** Ảnh mới nhất: ảnh chụp màn hình khi [screen], còn lại chỉ lấy ảnh do máy ảnh chụp. */
+internal fun lastPhoto(ctx: Context, screen: Boolean = false): Uri? {
     val table = if (Build.VERSION.SDK_INT >= 29) MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY) else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
     @Suppress("DEPRECATION") val path = if (Build.VERSION.SDK_INT >= 29) MediaStore.MediaColumns.RELATIVE_PATH else MediaStore.MediaColumns.DATA
-    // Chỉ ảnh do máy ảnh chụp, không lấy ảnh chụp màn hình hay ảnh tải về.
-    return ctx.contentResolver.query(
-        table, arrayOf(MediaStore.MediaColumns._ID), "$path LIKE ? AND $path NOT LIKE ?", arrayOf("%DCIM/%", "%creenshot%"), "${MediaStore.MediaColumns.DATE_ADDED} DESC",
-    )?.use { c -> if (c.moveToFirst()) ContentUris.withAppendedId(table, c.getLong(0)) else null }
+    val (which, words) = if (screen) "$path LIKE ?" to arrayOf("%creenshot%") else "$path LIKE ? AND $path NOT LIKE ?" to arrayOf("%DCIM/%", "%creenshot%")
+    return ctx.contentResolver.query(table, arrayOf(MediaStore.MediaColumns._ID), which, words, "${MediaStore.MediaColumns.DATE_ADDED} DESC")
+        ?.use { c -> if (c.moveToFirst()) ContentUris.withAppendedId(table, c.getLong(0)) else null }
 }
 
 private fun sendPhoto(ctx: Context): LocalReply {
     needPc()
-    val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_IMAGES else Manifest.permission.READ_EXTERNAL_STORAGE
-    if (ctx.checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
-        Perms.ask?.invoke(perm) {}
-        throw LocalError("Bạn cho phép GlassAgent xem ảnh rồi nói lại nhé.")
-    }
+    needPhotos(ctx)
     val photo = lastPhoto(ctx) ?: throw LocalError("Không thấy ảnh nào do máy ảnh chụp.")
     PcFiles.send(ctx, listOf(photo))
     return LocalReply("Đang gửi ảnh chụp gần nhất sang máy tính.")

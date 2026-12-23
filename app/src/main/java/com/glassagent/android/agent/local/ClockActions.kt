@@ -20,14 +20,14 @@ import java.time.temporal.ChronoUnit
 private const val WATER = "Uống nước"
 private const val STRETCH = "Đứng dậy giãn cơ"
 
-private fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+internal fun millis(t: LocalDateTime) = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
-private fun inSeconds(sec: Int) = System.currentTimeMillis() + sec * 1000L
+internal fun inSeconds(sec: Int) = System.currentTimeMillis() + sec * 1000L
 
 private fun sec(m: LocalMatch) = m.args.getValue("sec").toInt()
 
 /** Câu nối thêm khi điện thoại chưa cho báo chuông, để người dùng không chờ một tiếng chuông không bao giờ tới. */
-private fun caveat(ctx: Context): String {
+internal fun caveat(ctx: Context): String {
     if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) {
         if (Build.VERSION.SDK_INT >= 33) Perms.ask?.invoke(Manifest.permission.POST_NOTIFICATIONS) {}
         return " Bạn cho phép GlassAgent gửi thông báo thì chuông mới kêu nhé."

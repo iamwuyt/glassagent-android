@@ -39,6 +39,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
     private val time = label(11.5f, bold = true)
     private val title = label(11f, bold = true)
     private val desc = label(10.5f)
+    private val note = label(10.5f)
     private val wave = HarmonicWaveView(ctx)
     private val read = label(10.5f, bold = true)
     private val pause = icon(R.drawable.ic_bar_pause, "Tạm dừng") { on.togglePause() }
@@ -88,6 +89,9 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         side.addView(head)
         side.addView(title)
         side.addView(desc)
+        side.addView(note)
+        note.maxLines = 2
+        pin("")
         side.addView(foot, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
         addView(top)
 
@@ -161,6 +165,12 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
 
     private var numberText = ""
 
+    /** Dòng ghi chú người dùng ghim lại, rỗng thì ẩn. */
+    fun pin(words: String) {
+        note.text = words
+        note.visibility = if (words.isEmpty()) GONE else VISIBLE
+    }
+
     /** [light] là chữ tối trên nền sáng; kính lỏng đổi theo màn hình bên dưới. */
     fun theme(mode: GlassMode, light: Boolean) {
         this.mode = mode
@@ -194,6 +204,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         }
         for (t in listOf(status, time, title, askText, always)) t.setTextColor(main)
         desc.setTextColor(sub)
+        note.setTextColor(if (light) 0xFFC2410C.toInt() else 0xFFFDBA74.toInt())
         read.setTextColor(main)
         read.background = round(soft, 13)
         for (b in listOf(pause, glass, stop)) {

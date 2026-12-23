@@ -37,6 +37,14 @@ object Clips {
 
     fun forget() = synchronized(items) { items.clear() }
 
+    fun forget(one: String) {
+        synchronized(items) { items.remove(one) }
+    }
+
+    /** Xóa trắng clipboard. Android 8 chưa có lệnh xóa nên chép đè một đoạn rỗng. */
+    fun wipe(ctx: Context) =
+        if (Build.VERSION.SDK_INT >= 28) manager(ctx).clearPrimaryClip() else manager(ctx).setPrimaryClip(ClipData.newPlainText(LABEL, ""))
+
     internal fun add(copied: String) {
         if (copied.isBlank() || copied.length > MAX_CHARS) return
         synchronized(items) {

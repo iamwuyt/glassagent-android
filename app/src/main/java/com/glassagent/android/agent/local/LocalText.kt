@@ -195,6 +195,88 @@ object LocalText {
     /** Mốc Unix trong đoạn chữ, nhận cả giây lẫn mili giây. */
     fun unixSeconds(text: String): Double? = UNIX.matchEntire(text)?.groupValues?.get(1)?.let { it.toLong() / if (it.length > 10) 1000.0 else 1.0 }
 
+    // ---------- lọc và xếp dòng ----------
+    private val EMAIL = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+")
+    private val PHONE = Regex("(?<![0-9])(?:\\+?84|0)(?:[ .()-]{0,2}[0-9]){9,10}(?![0-9])")
+    private const val WORD = "\\p{L}\\p{N}_"
+    private val NUMBER = Regex("(?<![$WORD.,/])(-?)([0-9][0-9.,]*)(?![0-9.,]) ?(k|tr|triệu|đ|vnđ|vnd|%)?(?![$WORD/])", RegexOption.IGNORE_CASE)
+
+    fun addresses(text: String): List<String> = EMAIL.findAll(text).map { it.value.trimEnd('.', '-').lowercase() }.toList()
+
+    fun emails(text: String): String = addresses(text).distinct().joinToString("\n")
+
+    /** Các link trong đoạn, mỗi link một dòng, không lặp. */
+    fun allLinks(text: String): String = links(text).distinct().joinToString("\n")
+
+    /** Số điện thoại Việt Nam, viết lại dạng 0901234567. */
+    fun phones(text: String): String = PHONE.findAll(text).map { m -> m.value.filter { it in '0'..'9' } }
+        .map { if (it.startsWith("84")) "0" + it.drop(2) else it }.filter { it.length in 10..11 }.distinct().joinToString("\n")
+
+    /** Bỏ dấu tiếng Việt, giữ chữ hoa, chữ thường. */
+    fun noTone(text: String): String = Normalizer.normalize(
+        Normalizer.normalize(text.replace('đ', 'd').replace('Đ', 'D'), Normalizer.Form.NFD).replace(Regex("[\u0300-\u036f]"), ""), Normalizer.Form.NFC,
+    )
+
+    fun slug(text: String): String = noTone(text).lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+
+    private fun full(text: String) = text.split(NEWLINE).map { it.trim() }.filter { it.isNotEmpty() }
+
+    fun oneLine(text: String): String = full(text).joinToString(", ") { it.trimEnd(',', ';') }
+
+    /** Đánh số các dòng có chữ. Dòng đã có số ở đầu thì đánh lại. */
+    fun numberLines(text: String): String = full(text).mapIndexed { i, line -> "${i + 1}. ${line.replace(Regex("^[0-9]+[.)] +"), "")}" }.joinToString("\n")
+
+    fun aroundLines(text: String, words: String, end: Boolean): String =
+        text.split(NEWLINE).joinToString("\n") { if (it.isBlank()) it else if (end) "$it $words" else "$words $it" }
+
+    private val HTML_SKIP = Regex("<!--[\\s\\S]*?-->|<(script|style)\\b[\\s\\S]*?</\\1\\s*>", RegexOption.IGNORE_CASE)
+    private val HTML_BREAK = Regex("<br\\b[^>]*>|</(?:p|div|li|tr|h[1-6]|ul|ol|table|section|article)\\s*>", RegexOption.IGNORE_CASE)
+    private val HTML_TAG = Regex("</?[a-z][^>]*>", RegexOption.IGNORE_CASE)
+
+    /** Chữ trong một đoạn HTML, mỗi khối một dòng. [decode] đổi các mã như &amp;nbsp; thành chữ. */
+    fun noHtml(text: String, decode: (String) -> String): String =
+        tidy(decode(text.replace(HTML_SKIP, "").replace(Regex("\\s+"), " ").replace(HTML_BREAK, "\n").replace(HTML_TAG, "")))
+
+    /** Các số đứng riêng trong đoạn, hiểu cả 1.250.000đ, 1.250,5 và 45k. */
+    fun numbers(text: String): List<Double> = NUMBER.findAll(text).mapNotNull { m ->
+        val (minus, digits, unit) = m.destructured
+        val scale = when (unit.lowercase()) {
+            "k" -> 1e3
+            "tr", "triệu" -> 1e6
+            else -> 1.0
+        }
+        LocalMath.written(digits.trimEnd('.', ','))?.let { (if (minus.isEmpty()) it else -it) * scale }
+    }.toList()
+
+    // ---------- đọc số ----------
+    private val DIGITS = listOf("không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín")
+
+    /** Đọc số dưới 1000. [full]: đứng sau một nhóm lớn hơn nên phải đọc cả "không trăm". */
+    private fun three(n: Int, full: Boolean): List<String> {
+        val hundred = n / 100
+        val ten = n / 10 % 10
+        val one = n % 10
+        val out = ArrayList<String>()
+        if (hundred > 0 || full) out += listOf(DIGITS[hundred], "trăm")
+        if (ten > 0) out += if (ten == 1) listOf("mười") else listOf(DIGITS[ten], "mươi")
+        else if (one > 0 && out.isNotEmpty()) out += "linh"
+        if (one > 0) out += if (one == 1 && ten > 1) "mốt" else if (one == 5 && ten > 0) "lăm" else DIGITS[one]
+        return out
+    }
+
+    private fun spoken(n: Long): List<String> {
+        val out = ArrayList<String>()
+        if (n >= 1_000_000_000) out += spoken(n / 1_000_000_000) + "tỷ"
+        for ((size, name) in listOf(1_000_000L to "triệu", 1_000L to "nghìn", 1L to "")) {
+            val part = (n % 1_000_000_000 / size % 1000).toInt()
+            if (part > 0) out += three(part, out.isNotEmpty()) + listOf(name).filter { it.isNotEmpty() }
+        }
+        return out
+    }
+
+    /** 1250000 thành "Một triệu hai trăm năm mươi nghìn đồng". */
+    fun moneyWords(n: Long): String = spoken(n).ifEmpty { listOf("không") }.joinToString(" ").replaceFirstChar { it.uppercase() } + " đồng"
+
     /** Một dòng ngắn để nhắc lại đoạn chữ trong câu trả lời. */
     fun short(text: String, limit: Int = 160): String {
         val line = text.trim().split(Regex("\\s+")).joinToString(" ")

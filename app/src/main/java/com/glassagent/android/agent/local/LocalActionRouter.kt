@@ -7,12 +7,22 @@ import java.text.Normalizer
 import java.util.Locale
 import java.util.regex.Pattern
 
-/** Một câu đã nhận ra: tác vụ nào, làm gì ([op]) và với thông số nào. */
+/** Một câu đã nhận ra: tác vụ nào, làm gì ([op]) và với thông số nào. [data]: phần dành cho các hàm dùng chung, xem CommonActions. */
 data class LocalMatch(
     val id: String, val name: String, val tier: String, val op: String = "", val args: Map<String, String> = emptyMap(),
+    val data: Map<String, String> = emptyMap(),
     /** Việc nhờ máy khác trong mạng LAN làm. */
     val lan: Boolean = false,
-)
+) {
+    /** Hàm sẽ chạy: tác vụ có sẵn mà luật trỏ tới, một hàm dùng chung, hoặc hàm riêng của tác vụ. */
+    val act: String
+        get() = data["as"] ?: when {
+            "do" in data || "then" in data -> "do"
+            "open" in data -> "open"
+            "say" in data -> "say"
+            else -> id
+        }
+}
 
 /**
  * Nhận ra câu lệnh làm được ngay tại máy, không cần hỏi AI. Luật nằm trong local-actions/rules.json, dùng chung nguyên văn cho
@@ -20,7 +30,9 @@ data class LocalMatch(
  * Câu có dấu so với luật có dấu, câu gõ không dấu so với luật đã bỏ dấu.
  */
 class LocalActionRouter(json: String, private val platform: String = "android") {
-    private class Rule(val id: String, val name: String, val tier: String, val lan: Boolean, val op: String, val fixed: Map<String, String>, re: Pattern) {
+    private class Rule(
+        val id: String, val name: String, val tier: String, val lan: Boolean, val op: String, val fixed: Map<String, String>, val data: Map<String, String>, re: Pattern,
+    ) {
         val pattern: Pattern = re
         val groups: List<String> = GROUP.findAll(re.pattern()).map { it.groupValues[1] }.toList()
     }
@@ -33,6 +45,18 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
     private val zones = lists(data.getJSONObject("zones"))
     private val days = lists(data.getJSONObject("days"))
     private val spots = lists(data.getJSONObject("spots"))
+
+    /** Ký hiệu tiền và các cách gọi, ví dụ USD: đô, đô la. */
+    val fx = lists(data.getJSONObject("fx"))
+
+    /** Nhóm chi tiêu và từ khóa của từng nhóm. */
+    val spend = lists(data.getJSONObject("spend"))
+    val stretch: List<String> = list(data.getJSONArray("stretch"))
+    val lunch: List<String> = list(data.getJSONArray("lunch"))
+    val trip: List<String> = list(data.getJSONArray("trip"))
+
+    /** (hãng, mẫu mã vận đơn), mẫu chặt đứng trước. */
+    val carriers: List<Pair<String, Regex>> = data.getJSONArray("carriers").let { a -> (0 until a.length()).map { a.getJSONArray(it) }.map { it.getString(0) to Regex(it.getString(1)) } }
 
     /** Các mùng 1 Tết sắp tới, dạng 2027-02-06. */
     val tet: List<String> = list(data.getJSONArray("tet"))
@@ -49,10 +73,8 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
         val site = list(data.getJSONArray("site")).map { compile(it, plain) }
         val rules: List<Rule> = objects(data.getJSONArray("actions")).filter { here(it) }.flatMap { a ->
             objects(a.getJSONArray("rules")).filter { !it.has("on") || here(it) }.map { r ->
-                Rule(
-                    a.getString("id"), a.getString("name"), a.getString("tier"), a.optBoolean("lan"), r.optString("op"),
-                    r.optJSONObject("set")?.let { strings(it) } ?: emptyMap(), compile(r.getString("re"), plain),
-                )
+                val (kept, fixed) = split(a, r)
+                Rule(a.getString("id"), a.getString("name"), a.getString("tier"), a.optBoolean("lan"), r.optString("op"), fixed, kept, compile(r.getString("re"), plain))
             }
         }
     }
@@ -62,6 +84,11 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
 
     /** Tầng an toàn của từng tác vụ có trên máy này. */
     val tiers: Map<String, String> = objects(data.getJSONArray("actions")).filter { here(it) }.associate { it.getString("id") to it.getString("tier") }
+
+    /** Hàm mà các luật của máy này trỏ tới, kèm tầng an toàn, để kiểm thử biết mã nào còn thiếu hàm. */
+    internal val acts: Set<Pair<String, String>> by lazy {
+        marked.rules.map { LocalMatch(it.id, it.name, it.tier, data = it.data).act to it.tier }.toSet() + listOf("59", "138").map { it to tiers.getValue(it) }
+    }
 
     val names: Map<String, String> = objects(data.getJSONArray("actions")).associate { it.getString("id") to it.getString("name") }
 
@@ -80,6 +107,16 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
 
     private fun here(o: JSONObject) = platform in list(o.getJSONArray("on"))
 
+    /** Tách phần dữ liệu cho hàm dùng chung và phần thông số. Mục trùng tên nền tảng thì chỉ nền tảng đó dùng, chuỗi rỗng nghĩa là bỏ khóa đó. */
+    private fun split(action: JSONObject, rule: JSONObject): Pair<Map<String, String>, Map<String, String>> {
+        val parts = listOfNotNull(action.optJSONObject("data"), rule.optJSONObject("set"))
+        val all = LinkedHashMap<String, String>()
+        for (o in parts) o.keys().asSequence().filter { it !in PLATFORMS }.forEach { all[it] = o.getString(it) }
+        for (o in parts.mapNotNull { it.optJSONObject(platform) }) o.keys().forEach { all[it] = o.getString(it) }
+        val (kept, fixed) = all.entries.partition { it.key in DATA }
+        return kept.filter { it.value.isNotEmpty() }.associate { it.toPair() } to fixed.associate { it.toPair() }
+    }
+
     private fun compile(pattern: String, plain: Boolean): Pattern {
         var p = pattern
         repeat(4) { p = MACRO.replace(p) { m -> macros.getValue(m.groupValues[1]) } }
@@ -92,12 +129,18 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
         val raw = Normalizer.normalize(text, Normalizer.Form.NFC).trim()
         url.matchEntire(raw)?.let { return fixed("59", "url", mapOf("url" to it.groupValues[1])) }
         site(raw.trimEnd('?', '!', '.', ' '))?.let { return fixed("138", "", mapOf("site" to it)) }
-        if (text.length > MAX_LENGTH || '\n' in text.trim()) return null
-        var said = clean(text)
+        // [clean] bỏ dấu chấm và hai chấm nên cất link, địa chỉ email đi trước.
+        val link = LINK.find(raw)?.value
+        val short = if (link == null) text else text.replace(link, if ('@' in link && "://" !in link) MAIL_MARK else LINK_MARK)
+        if (short.length > MAX_LENGTH || '\n' in short.trim()) return null
+        var said = clean(short)
         val book = if (fold(said) == said.lowercase(Locale.ROOT)) unmarked else marked
         // Thử cả câu gốc trước, vì "giúp", "cho tôi" đôi khi thuộc về nội dung cần nhắc.
         while (said.isNotEmpty()) {
-            find(said, book)?.let { return withCommas(it, raw) }
+            find(said, book)?.let { m ->
+                val full = if (link == null) m else m.copy(args = m.args.mapValues { it.value.replace(MAIL_MARK, link).replace(LINK_MARK, link) })
+                return withCommas(full, raw)
+            }
             val shorter = book.after.matcher(book.before.matcher(said).replaceAll("")).replaceAll("")
             if (shorter == said) return null
             said = shorter
@@ -117,6 +160,10 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
     /** Trả lại dấu phẩy mà [clean] đã bỏ, để tách được "sữa, trứng" thành hai món. */
     private fun withCommas(m: LocalMatch, raw: String): LocalMatch {
         val text = m.args["text"]
+        if ("raw" in m.data && text != null) { // chữ ký, ghi chú: giữ nguyên mọi dấu câu người dùng đã gõ
+            val spoken = Regex(text.split(Regex("\\s+")).joinToString("[\\s.,:!?;\"“”…]+") { Regex.escape(it) }).find(tones(raw))?.value ?: return m
+            return m.copy(args = m.args + ("text" to spoken))
+        }
         if (m.id !in LISTS || text == null || ',' !in raw) return m
         val spoken = Regex(text.split(Regex("\\s+")).joinToString("[\\s,]+") { Regex.escape(it) })
             .find(clean(raw.replace(", ", " 0,0 ")).replace(" 0,0 ", ", "))?.value ?: return m
@@ -129,9 +176,9 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
             if (!m.matches()) continue
             val g = rule.groups.mapNotNull { k -> m.group(k)?.takeIf { it.isNotEmpty() }?.let { k to it } }.toMap()
             // Câu nhắc tới máy khác thì không làm trên máy này, trừ khi chữ đó nằm trong nội dung cần nhắc.
-            if (!rule.lan && book.other.matcher(g["text"]?.let { said.replace(it, " ") } ?: said).find()) return null
+            if (!rule.lan && "here" !in rule.data && book.other.matcher(g["text"]?.let { said.replace(it, " ") } ?: said).find()) return null
             val args = args(rule, g, book) ?: continue
-            return LocalMatch(rule.id, rule.name, rule.tier, rule.op, rule.fixed - "sure" + args, rule.lan)
+            return LocalMatch(rule.id, rule.name, rule.tier, rule.op, rule.fixed - "sure" + args, rule.data, rule.lan)
         }
         return null
     }
@@ -164,7 +211,12 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
             out[k] = whole.toInt().toString()
         }
         for (k in listOf("cut", "end")) g[k]?.let { out[k] = LocalMath.plain(LocalClock.mark(it) ?: return null) }
-        g["vnd"]?.let { out["vnd"] = (LocalMath.money(it) ?: return null).toString() }
+        for (k in listOf("vnd", "vndb")) g[k]?.let { out[k] = (LocalMath.money(it) ?: return null).toString() }
+        for (k in listOf("x", "y", "z")) g[k]?.let { out[k] = LocalMath.plain((if (it[0].isDigit()) LocalMath.written(it.trimEnd('.', ',')) else LocalMath.number(it)) ?: return null) }
+        for (k in listOf("hex", "hexb")) g[k]?.let {
+            val code = it.trimStart('#').uppercase()
+            out[k] = if (code.length == 6) code else code.map { c -> "$c$c" }.joinToString("")
+        }
         g["spot"]?.let { out["spot"] = (lookup(it, spots) ?: return null).first }
         if ("a" in g) out["sec"] = (LocalClock.duration(g) ?: return null).toString()
         if ("h" in g) out += LocalClock.timeOfDay(g) ?: return null
@@ -173,6 +225,7 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
             out["text"] = book.textTail.matcher(it).replaceAll("").trim().ifEmpty { return null }
             if (rule.id in ASKABLE && book.asks.matcher(out.getValue("text")).matches()) return null
         }
+        g["cur"]?.let { said -> out["cur"] = fx.entries.first { (_, names) -> names.any { fold(it) == fold(said) } }.key }
         g["place"]?.let {
             val zone = lookup(it, zones) ?: return null
             out["zone"] = zone.first
@@ -184,7 +237,7 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
             if (tel.trimStart('+').length < 3) return null
             out["tel"] = tel
         }
-        g["q"]?.let { out["q"] = it.lowercase(Locale.ROOT) }
+        for (k in listOf("q", "more")) g[k]?.let { out[k] = it.lowercase(Locale.ROOT) }
         g["expr"]?.let {
             if (rule.op == "calc" && "sure" !in rule.fixed && LocalMath.looksLikeDate(it)) return null
             val value = LocalMath.calculate(it) ?: return null
@@ -208,6 +261,14 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
     companion object {
         const val MAX_LENGTH = 120
 
+        private val PLATFORMS = setOf("pc", "android", "ios")
+
+        /** Phần dữ liệu của luật, dành cho các hàm dùng chung. */
+        private val DATA = setOf("as", "do", "then", "open", "say", "key", "name", "how", "many", "raw", "here", "hint")
+        private val LINK = Regex("https?://\\S+|[\\p{L}\\p{N}_.+-]+@[\\p{L}\\p{N}_-]+(?:\\.[\\p{L}\\p{N}_-]+)+", RegexOption.IGNORE_CASE)
+        private const val LINK_MARK = "httpslink"
+        private const val MAIL_MARK = "a@b"
+
         /** Nội dung là danh sách, mỗi món cách nhau bằng dấu phẩy. */
         private val LISTS = setOf("167")
 
@@ -223,9 +284,10 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
             .flatMap { it.split(" ").chunked(2) }.associate { it[0] to it[1] }
         private val TONE = Regex("(?<![qQ])(?:" + TONES.keys.joinToString("|") + ")(?!\\p{L})")
 
+        private fun tones(text: String) = text.replace(TONE) { TONES.getValue(it.value) }
+
         /** Bỏ dấu câu, giữ dấu chấm, phẩy, hai chấm nằm giữa hai chữ số. */
-        fun clean(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFC)
-            .replace(TONE) { TONES.getValue(it.value) }
+        fun clean(text: String): String = tones(Normalizer.normalize(text, Normalizer.Form.NFC))
             .replace(Regex("[!?;\"“”…]+"), " ")
             .replace(Regex("(?<![0-9])[.,:]+|[.,:]+(?![0-9])"), " ")
             .replace(Regex("[\\s\\u00A0]+"), " ").trim()

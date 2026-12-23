@@ -67,20 +67,43 @@ object Tones {
         }
     }
 
-    private fun track(data: ShortArray, loop: Boolean): AudioTrack = AudioTrack.Builder()
+    private fun track(data: ShortArray, loop: Boolean, stereo: Boolean = false): AudioTrack = AudioTrack.Builder()
         .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-        .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+        .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(if (stereo) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO).build())
         .setTransferMode(AudioTrack.MODE_STATIC).setBufferSizeInBytes(data.size * 2).build().apply {
             write(data, 0, data.size)
-            if (loop) setLoopPoints(0, data.size, -1)
+            if (loop) setLoopPoints(0, data.size, -1) // chỉ lặp tiếng một kênh nên số mẫu bằng số khung
         }
 
     internal fun loop(kind: String): AudioTrack = track(noise(kind), loop = true)
 
-    fun ring() {
-        val data = chime()
-        val t = track(data, loop = false)
-        t.notificationMarkerPosition = data.size - 1
+    /** Thử tai nghe: nốt trầm bên trái, rồi nốt cao bên phải. Mẫu trái, phải nằm xen kẽ. */
+    fun sides(): ShortArray {
+        val each = RATE * 9 / 10
+        val gap = RATE * 3 / 10
+        val out = ShortArray((each * 2 + gap) * 2)
+        for ((k, freq) in listOf(440.0, 660.0).withIndex()) for (i in 0 until each) {
+            val edge = minOf(1.0, i / (RATE * 0.02), (each - i) / (RATE * 0.12))
+            out[(k * (each + gap) + i) * 2 + k] = (sin(2 * PI * freq * i / RATE) * 0.35 * edge * 32_000).toInt().toShort()
+        }
+        return out
+    }
+
+    fun ears() = once(sides(), stereo = true)
+
+    fun ring() = once(chime())
+
+    /** Một phách của máy đếm nhịp: tiếng gõ ngắn rồi im tới phách sau. */
+    fun beat(pace: Int): ShortArray = ShortArray(RATE * 60 / pace) { i ->
+        val t = i.toDouble() / RATE
+        if (t > 0.05) 0 else (sin(2 * PI * 1000 * t) * 0.6 * minOf(1.0, t / 0.001) * exp(-90 * t) * 32_000).toInt().toShort()
+    }
+
+    internal fun ticking(pace: Int): AudioTrack = track(beat(pace), loop = true)
+
+    private fun once(data: ShortArray, stereo: Boolean = false) {
+        val t = track(data, loop = false, stereo)
+        t.notificationMarkerPosition = data.size / (if (stereo) 2 else 1) - 1
         t.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
             override fun onMarkerReached(track: AudioTrack) = track.release()
             override fun onPeriodicNotification(track: AudioTrack) {}

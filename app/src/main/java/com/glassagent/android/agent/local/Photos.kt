@@ -57,6 +57,9 @@ internal object Photos {
         }
     }
 
+    /** Cỡ tệp, 0 nếu hệ thống không nói. */
+    fun bytes(ctx: Context, uri: Uri): Long = runCatching { ctx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } }.getOrNull()?.coerceAtLeast(0) ?: 0
+
     fun fit(w: Int, h: Int, edge: Int): Pair<Int, Int> {
         val long = maxOf(w, h)
         if (edge <= 0 || long <= edge) return w to h
@@ -74,9 +77,9 @@ internal object Photos {
     }
 
     @Suppress("DEPRECATION")
-    fun write(bmp: Bitmap, kind: String, out: OutputStream) = when (kind) {
+    fun write(bmp: Bitmap, kind: String, out: OutputStream, quality: Int = 88) = when (kind) {
         "png" -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out).let { }
         "webp" -> bmp.compress(if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP, 88, out).let { }
-        else -> writeJpeg(bmp, out)
+        else -> writeJpeg(bmp, out, quality)
     }
 }

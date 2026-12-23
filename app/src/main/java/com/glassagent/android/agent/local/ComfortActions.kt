@@ -86,7 +86,7 @@ private fun fontSize(m: LocalMatch, ctx: Context): LocalReply {
 }
 
 /** Mở một màn hình yên tĩnh trong GlassAgent. Đang ở ứng dụng khác thì mở GlassAgent lên trước. */
-private fun show(ctx: Context, view: CalmView, said: String): LocalReply {
+internal fun showCalm(ctx: Context, view: CalmView, said: String): LocalReply {
     Calm.view = view
     val opened = !AppForeground.inApp.value
     if (opened && !open(ctx, Intent(ctx, MainActivity::class.java))) {
@@ -106,7 +106,7 @@ private fun workout(m: LocalMatch, ctx: Context): LocalReply {
     val rest = m.args.getValue("rest").toInt()
     val rounds = m.args.getValue("n").toDouble().toInt()
     if (work !in 5..600 || rest !in 5..600 || rounds !in 1..50) throw LocalError("Mỗi lượt tập hoặc nghỉ từ 5 đến 600 giây, tối đa 50 hiệp nhé.")
-    return show(ctx, CalmView.Workout(work, rest, rounds), "Bắt đầu $rounds hiệp, mỗi hiệp $work giây tập và $rest giây nghỉ, hết khoảng ${LocalClock.spokenLength((work + rest) * rounds - rest)}.")
+    return showCalm(ctx, CalmView.Workout(work, rest, rounds), "Bắt đầu $rounds hiệp, mỗi hiệp $work giây tập và $rest giây nghỉ, hết khoảng ${LocalClock.spokenLength((work + rest) * rounds - rest)}.")
 }
 
 /** Mở một trang cài đặt cho việc Android không để ứng dụng tự làm. */
@@ -159,7 +159,7 @@ internal val comfortActions: Map<String, LocalHandler> = mapOf(
         }
         LocalReply("Đã đổi hình nền GlassAgent sang màu ${if (m.op == "white") "trắng" else "đen"}.")
     },
-    "160" to { _, ctx -> show(ctx, CalmView.Clock, "Đã mở đồng hồ toàn màn hình. Chạm vào màn hình để đóng.") },
-    "163" to { _, ctx -> show(ctx, CalmView.Breathe, "Mình thở cùng nhau một phút nhé: hít vào 4 giây, giữ 7 giây, thở ra 8 giây.") },
+    "160" to { _, ctx -> showCalm(ctx, CalmView.Clock, "Đã mở đồng hồ toàn màn hình. Chạm vào màn hình để đóng.") },
+    "163" to { _, ctx -> showCalm(ctx, CalmView.Breathe, "Mình thở cùng nhau một phút nhé: hít vào 4 giây, giữ 7 giây, thở ra 8 giây.") },
     "164" to { m, ctx -> workout(m, ctx) },
 )

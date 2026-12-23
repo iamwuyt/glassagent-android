@@ -23,7 +23,7 @@ import kotlin.coroutines.resume
 private const val BUSY_TEXT = "Mình đang bận lái xe, lát gọi lại nhé"
 private val QR_APPS = listOf("MoMo", "ZaloPay", "VNPAY", "Viettel Money")
 
-private fun view(uri: String) = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+internal fun view(uri: String) = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
 
 private fun go(m: LocalMatch, ctx: Context, saved: StrPref, name: String): LocalReply {
     if (m.op == "save") {
@@ -83,15 +83,20 @@ private suspend fun locate(ctx: Context): Location? {
     return on.mapNotNull { lm.getLastKnownLocation(it) }.maxByOrNull { it.time }
 }
 
-/** Mở bảng chia sẻ có sẵn liên kết bản đồ; người dùng tự chọn người nhận và bấm gửi. */
-private suspend fun shareLocation(ctx: Context): LocalReply {
+/** Vị trí hiện tại; chưa có quyền thì hỏi quyền và báo lý do. */
+internal suspend fun whereAmI(ctx: Context): Location {
     val allowed = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         .any { ctx.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
     if (!allowed) {
         Perms.ask?.invoke(Manifest.permission.ACCESS_COARSE_LOCATION) {}
         throw LocalError("Bạn cho phép GlassAgent xem vị trí rồi nói lại nhé.")
     }
-    val at = locate(ctx) ?: throw LocalError("Chưa lấy được vị trí. Bạn bật Vị trí của máy rồi thử lại nhé.")
+    return locate(ctx) ?: throw LocalError("Chưa lấy được vị trí. Bạn bật Vị trí của máy rồi thử lại nhé.")
+}
+
+/** Mở bảng chia sẻ có sẵn liên kết bản đồ; người dùng tự chọn người nhận và bấm gửi. */
+private suspend fun shareLocation(ctx: Context): LocalReply {
+    val at = whereAmI(ctx)
     val link = "https://www.google.com/maps?q=%.5f,%.5f".format(Locale.US, at.latitude, at.longitude)
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Vị trí của mình: $link")
     if (!open(ctx, Intent.createChooser(send, "Gửi vị trí cho"))) throw LocalError("Không mở được bảng chia sẻ.")

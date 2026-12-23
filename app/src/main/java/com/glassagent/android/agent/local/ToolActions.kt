@@ -46,7 +46,7 @@ private fun status(m: LocalMatch, ctx: Context): LocalReply = LocalReply(
     }.joinToString("\n") { "$it." },
 )
 
-private fun mediaKey(ctx: Context, code: Int) {
+internal fun mediaKey(ctx: Context, code: Int) {
     val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) am.dispatchMediaKeyEvent(KeyEvent(action, code))
 }

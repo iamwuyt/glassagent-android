@@ -31,19 +31,24 @@ typealias LocalPlanner = suspend (LocalMatch, Context) -> Plan
 object LocalActionRegistry {
     val handlers: Map<String, LocalHandler> = LinkedHashMap<String, LocalHandler>().apply {
         for (group in listOf(systemActions, fileActions, clipActions, clockActions, webActions, mediaActions, lanActions, placeActions, toolActions, macroActions,
-            docActions, videoActions, photoActions, netActions, comfortActions, dailyActions, screenActions, remoteActions, adminActions)) {
+            docActions, videoActions, photoActions, netActions, comfortActions, dailyActions, screenActions, remoteActions, adminActions,
+            commonActions, lineActions, purseActions, noteActions, meetingActions, habitActions, studyActions, pictureActions, gearActions, privacyActions, peerActions, lumiActions)) {
             for ((id, handler) in group) require(put(id, handler) == null) { "Tác vụ $id đăng ký hai lần" }
         }
     }
 
     /** Các việc Tầng Cam, chỉ chạy sau khi hỏi người dùng. */
-    val plans: Map<String, LocalPlanner> = filePlans + lanPlans + placePlans + netPlans + remotePlans
+    val plans: Map<String, LocalPlanner> = filePlans + lanPlans + placePlans + netPlans + remotePlans + gearPlans + privacyPlans + peerPlans + lumiPlans
 
     /** Các việc mở trình chọn, máy quét hoặc thao tác trên ứng dụng phía sau: khung trợ lý phải nhường chỗ. */
     val PICKS = setOf(
         "24", "64", "65", "66", "69", "101", "102", "103", "106", "110", "111", "112", "113", "116", "117", "120", "121", "122", "124", "126", "127", "129",
         "172", "174", "175", "176", "177", "178", "197",
+        "228", "306", "312", "315", "316", "317", "319", "379", "456", "457", "458", "463", "468",
     )
+
+    /** Tính theo hàm sẽ chạy, vì nhiều câu của nhóm mới dùng lại hàm của nhóm cũ. */
+    fun picks(m: LocalMatch): Boolean = m.act in PICKS || savesImage(m)
 
     val router: LocalActionRouter by lazy { LocalActionRouter(AppState.app.assets.open("rules.json").bufferedReader().use { it.readText() }) }
 
@@ -57,7 +62,7 @@ object LocalActionRegistry {
 
     /** Chạy một tác vụ. [allowed] hỏi người dùng trước việc Tầng Cam; luôn do mã quyết định, không phải AI. */
     suspend fun perform(m: LocalMatch, ctx: Context, allowed: suspend (String) -> Boolean): LocalReply {
-        val planner = plans[m.id] ?: return call(ctx, m.name) { handlers.getValue(m.id)(m, ctx) }
+        val planner = plans[m.act] ?: return call(ctx, m.name) { handlers.getValue(m.act)(m, ctx) }
         val plan = planner(m, ctx)
         if (plan.ask.isNotEmpty() && !allowed(plan.ask)) throw LocalError("Bạn không cho phép nên mình chưa làm gì cả.")
         return call(ctx, m.name) { plan.run() }

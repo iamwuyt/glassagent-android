@@ -19,7 +19,7 @@ private val PLACES = mapOf(
     "pictures" to Place("Ảnh", "Pictures"), "glassagent" to Place("GlassAgent", "Documents/GlassAgent"),
 )
 
-private fun folderPage(path: String) = Intent(Intent.ACTION_VIEW)
+internal fun folderPage(path: String) = Intent(Intent.ACTION_VIEW)
     .setDataAndType(DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$path"), DocumentsContract.Document.MIME_TYPE_DIR)
     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 

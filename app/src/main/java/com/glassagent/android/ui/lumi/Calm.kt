@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.agent.local.LocalClock
 import com.glassagent.android.sound.Sounds
@@ -49,6 +50,7 @@ sealed interface CalmView {
     data object Clock : CalmView
     data object Breathe : CalmView
     data class Workout(val work: Int, val rest: Int, val rounds: Int) : CalmView
+    data class Stretch(val moves: List<String>, val sec: Int) : CalmView
 }
 
 /** Đang ở đâu trong nhịp thở hoặc bài tập. [fill] đi từ 0 đến 1. */
@@ -89,6 +91,16 @@ object Calm {
         return if (inside < w.work) CalmStep("Tập", ceil(w.work - inside).toInt(), round + 1, inside / w.work, "work")
         else CalmStep("Nghỉ", ceil(w.work + w.rest - inside).toInt(), round + 1, (inside - w.work) / w.rest, "rest")
     }
+
+    /** Giãn cổ, vai: mỗi động tác [CalmView.Stretch.sec] giây, nối liền nhau. */
+    fun stretchAt(sec: Double, s: CalmView.Stretch): CalmStep? {
+        if (sec < READY_SEC) return CalmStep("Chuẩn bị", ceil(READY_SEC - sec).toInt(), 1, sec / READY_SEC, "ready")
+        val at = sec - READY_SEC
+        val round = (at / s.sec).toInt()
+        if (round >= s.moves.size) return null
+        val inside = at - round * s.sec
+        return CalmStep(s.moves[round], ceil(s.sec - inside).toInt(), round + 1, inside / s.sec, "work")
+    }
 }
 
 internal fun motionOff(ctx: Context) = Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -116,6 +128,7 @@ fun CalmScreen(view: CalmView, light: Boolean, startAt: Double = 0.0, onClose: (
             CalmView.Clock -> ClockFace(ink, light)
             CalmView.Breathe -> Paced(ink, "Vòng", Calm.BREATH_ROUNDS, startAt, Calm::breathAt, onClose)
             is CalmView.Workout -> Paced(ink, "Hiệp", view.rounds, startAt, { Calm.workoutAt(it, view) }, onClose)
+            is CalmView.Stretch -> Paced(ink, "Động tác", view.moves.size, startAt, { Calm.stretchAt(it, view) }, onClose)
         }
         Canvas(Modifier.align(Alignment.TopEnd).padding(14.dp).size(44.dp).tap(onClose).semantics { contentDescription = "Đóng" }) {
             val a = size.width * 0.36f
@@ -191,7 +204,7 @@ private fun Paced(ink: Color, unit: String, total: Int, startAt: Double, at: (Do
             }
             GText("${step.left}", size = 76f, weight = FontWeight.Light, color = ink)
         }
-        GText(step.label, Modifier.padding(top = 30.dp, bottom = 5.dp), size = 27f, weight = FontWeight.Medium, color = ink)
+        GText(step.label, Modifier.padding(start = 24.dp, end = 24.dp, top = 30.dp, bottom = 5.dp), size = if (step.label.length > 24) 20f else 27f, weight = FontWeight.Medium, color = ink, align = TextAlign.Center)
         GText("$unit ${step.round} trên $total", size = 14f, color = ink, alpha = 0.68f)
     }
 }

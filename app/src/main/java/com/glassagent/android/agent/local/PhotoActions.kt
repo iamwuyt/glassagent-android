@@ -16,11 +16,11 @@ private const val GRID_EDGE = 1200
 private const val GRID_GAP = 16
 
 /** Vùng che theo phần của ảnh: trái, trên, phải, dưới. Cùng bảng với images.py và iPhone. */
-private val SPOTS = mapOf(
+internal val SPOTS = mapOf(
     "tl" to listOf(0f, 0f, .5f, .34f), "tr" to listOf(.5f, 0f, 1f, .34f), "bl" to listOf(0f, .66f, .5f, 1f), "br" to listOf(.5f, .66f, 1f, 1f),
     "top" to listOf(0f, 0f, 1f, .5f), "bottom" to listOf(0f, .5f, 1f, 1f), "left" to listOf(0f, 0f, .5f, 1f), "right" to listOf(.5f, 0f, 1f, 1f), "mid" to listOf(.2f, .25f, .8f, .75f),
 )
-private val SPOT_NAMES = mapOf(
+internal val SPOT_NAMES = mapOf(
     "tl" to "góc trên bên trái", "tr" to "góc trên bên phải", "bl" to "góc dưới bên trái", "br" to "góc dưới bên phải",
     "top" to "nửa trên", "bottom" to "nửa dưới", "left" to "nửa trái", "right" to "nửa phải", "mid" to "phần giữa",
 )
@@ -95,7 +95,7 @@ internal object Edits {
 }
 
 private suspend fun many(ctx: Context, label: String, tail: String, done: (Int) -> String, change: (Bitmap) -> Bitmap): LocalReply {
-    val (n, missed) = convert(ctx, label, 0, "", tail, change)
+    val (n, missed) = convert(ctx, label, 0, "", tail, change = change)
     return LocalReply("${done(n)}, để ở Ảnh/GlassAgent. Ảnh gốc giữ nguyên.${unread(missed)}")
 }
 

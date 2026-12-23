@@ -1,5 +1,6 @@
 package com.glassagent.android.bridge
 
+import com.glassagent.android.data.AppState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -246,6 +247,7 @@ class LanLink(
                 "auth_ok" -> {
                     val upgrade = p.fp.isEmpty() && PinnedTls.isFingerprint(payload.optString("fp", ""))
                     if (!upgrade) announce(payload)
+                    payload.optString("mac", "").takeIf { it.isNotEmpty() }?.let { AppState.onMain { AppState.pcMac.set(it) } }
                     auth.complete(Auth.Ok(payload))
                 }
                 "auth_error" -> auth.complete(Auth.Refused(payload.optString("message", "").ifBlank { WRONG_CODE }))

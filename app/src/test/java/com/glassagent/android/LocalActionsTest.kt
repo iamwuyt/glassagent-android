@@ -5,6 +5,7 @@ import com.glassagent.android.agent.local.LocalActionRouter
 import com.glassagent.android.agent.local.LocalClock
 import com.glassagent.android.agent.local.LocalMath
 import com.glassagent.android.agent.local.LocalMatch
+import com.glassagent.android.agent.local.LocalSums
 import com.glassagent.android.agent.local.LocalText
 import com.glassagent.android.assist.VoiceRouter
 import com.glassagent.android.data.DailySkills
@@ -66,20 +67,27 @@ class LocalActionsTest {
         assertEquals("06:30 ngày mai", LocalClock.spokenTime(LocalDateTime.parse("2026-12-24T06:30"), now))
     }
 
-    /** Mỗi mã có trong luật phải có đúng một hàm làm việc, và 30 tác vụ cốt lõi đều có mặt. */
+    /** Mỗi luật phải trỏ tới đúng một hàm làm việc, và việc Tầng Cam luôn đi qua bước xin phép. */
     @Test fun registryIsComplete() {
-        assertEquals(router.tiers.keys, LocalActionRegistry.handlers.keys + LocalActionRegistry.plans.keys)
+        val (asked, plain) = router.acts.partition { it.second == "orange" }
+        assertEquals(asked.map { it.first }.toSet(), LocalActionRegistry.plans.keys)
+        assertEquals(plain.map { it.first }.toSet(), LocalActionRegistry.handlers.keys)
         assertEquals(emptySet<String>(), LocalActionRegistry.handlers.keys intersect LocalActionRegistry.plans.keys)
         assertEquals(router.tiers.filterValues { it == "orange" }.keys, LocalActionRegistry.plans.keys)
-        assertEquals(setOf("22", "79", "84", "86", "139", "184"), LocalActionRegistry.plans.keys)
+        assertEquals(setOf("22", "79", "84", "86", "139", "184", "234", "416", "420", "465", "471", "500"), LocalActionRegistry.plans.keys)
     }
 
-    /** Đủ mã 01 đến 200 trong danh sách, không trùng mã; mã nào không có trên Android thì có ở máy khác. */
+    /** Đủ mã 01 đến 500 trong danh sách, không trùng mã; mã nào không có trên Android thì có ở máy khác. */
     @Test fun actionsAreListedOnce() {
         val a = JSONObject(rules).getJSONArray("actions")
         val ids = (0 until a.length()).map { a.getJSONObject(it).getString("id") }
-        assertEquals(ids.size, ids.toSet().size)
-        assertTrue(ids.containsAll((1..200).map { "%02d".format(it) }))
+        assertEquals((1..500).map { "%02d".format(it) }, ids.sortedBy { it.toInt() })
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            val name = o.getString("name")
+            assertTrue(name, name.length in 3..80 && name == name.trim() && name[0].isUpperCase() && name.none { it in "&<>{}\u2014" })
+            assertTrue(name, o.getString("tier") in setOf("green", "orange") && o.getInt("group") in 1..50)
+        }
     }
 
     @Test fun textToolsMatchThePc() {
@@ -101,15 +109,68 @@ class LocalActionsTest {
                 "to_url" -> LocalText.toUrl(t)
                 "from_url" -> LocalText.fromUrl(t)
                 "unix" -> LocalText.unixSeconds(t)
+                "emails" -> LocalText.emails(t)
+                "phones" -> LocalText.phones(t)
+                "all_links" -> LocalText.allLinks(t)
+                "no_tone" -> LocalText.noTone(t)
+                "slug" -> LocalText.slug(t)
+                "one_line" -> LocalText.oneLine(t)
+                "number_lines" -> LocalText.numberLines(t)
+                "no_html" -> LocalText.noHtml(t) { it.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&") }
+                "numbers" -> LocalText.numbers(t).map { it.toString() }
                 else -> LocalText.recase(t, op)
             }
             val want: Any? = when (val o = c.get("out")) {
                 JSONObject.NULL -> null
                 is Number -> o.toDouble()
-                is JSONArray -> (0 until o.length()).map { o.get(it) }
+                is JSONArray -> (0 until o.length()).map { if (c.getString("do") == "numbers") o.getDouble(it).toString() else o.get(it) }
                 else -> o
             }
             assertEquals(c.toString(), want, out)
+        }
+    }
+
+    private fun plain(v: Any?): Any? = when (v) {
+        JSONObject.NULL -> null
+        is JSONArray -> (0 until v.length()).map { plain(v.get(it)) }
+        else -> v
+    }
+
+    /** Các phép tính phải ra đúng từng chữ như trên PC. */
+    @Test fun sumsMatchThePc() {
+        val cases = rows("sums")
+        assertTrue(cases.size >= 80)
+        for (c in cases) {
+            val a = plain(c.getJSONArray("in")) as List<*>
+            fun n(i: Int) = (a[i] as Number).toDouble()
+            fun long(i: Int) = (a[i] as Number).toLong()
+            fun int(i: Int) = (a[i] as Number).toInt()
+            fun s(i: Int) = a[i] as String
+            @Suppress("UNCHECKED_CAST") fun ints(i: Int) = a[i] as List<Int>
+            val out: Any? = when (val what = c.getString("do")) {
+                "margin" -> LocalSums.margin(long(0), long(1))
+                "price" -> LocalSums.price(long(0), n(1))
+                "saving" -> LocalSums.saving(long(0), n(1), n(2))
+                "loan" -> LocalSums.loan(long(0), n(1), n(2))
+                "per_unit" -> LocalSums.perUnit(long(0), n(1), s(2), long(3), n(4), s(5))
+                "frame" -> LocalSums.frame(int(0), int(1))
+                "side" -> LocalSums.side(int(0), int(1), int(2), s(3))
+                "color" -> LocalSums.color(a.map { (it as Number).toInt() })
+                "read_color" -> LocalSums.readColor(s(0))
+                "column" -> LocalSums.column((a[0] as List<*>).map { (it as Number).toDouble() })
+                "travel" -> LocalSums.travel(n(0), n(1)).toInt()
+                "bmi" -> LocalSums.bmi(n(0), n(1))
+                "water_need" -> LocalSums.waterNeed(n(0))
+                "cycles" -> LocalSums.cycles(int(0), a[1] as Boolean)
+                "streak" -> LocalSums.streak((a[0] as List<*>).map { it as String }, s(1))
+                "contrast" -> LocalSums.contrast(ints(0), ints(1))
+                "gpa" -> LocalSums.gpa(s(0))
+                "money_words" -> LocalText.moneyWords(long(0))
+                "around_lines" -> LocalText.aroundLines(s(0), s(1), a[2] as Boolean)
+                "group_of" -> LocalSums.groupOf(s(0), router.spend)
+                else -> error("thiếu $what")
+            }
+            assertEquals(c.toString(), plain(c.get("out")), out)
         }
     }
 

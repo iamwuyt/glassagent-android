@@ -10,6 +10,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
+import androidx.media3.effect.ScaleAndRotateTransformation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.EditedMediaItem
@@ -176,6 +177,16 @@ private suspend fun cover(m: LocalMatch, ctx: Context): LocalReply = PickActivit
     LocalReply("Đã lấy ảnh bìa, lưu thành Ảnh/GlassAgent/$name")
 }
 
+private val SPINS = mapOf("left" to (90f to "xoay 90° sang trái"), "right" to (-90f to "xoay 90° sang phải"), "upside" to (180f to "xoay 180°"))
+
+@OptIn(UnstableApi::class)
+private suspend fun spin(m: LocalMatch, ctx: Context): LocalReply {
+    val (degrees, name) = SPINS.getValue(m.op) // Media3 tính góc ngược chiều kim đồng hồ
+    return convert(ctx, "Xoay video", name, make = { uri, _, _ ->
+        plain(uri).setEffects(Effects(emptyList(), listOf(ScaleAndRotateTransformation.Builder().setRotationDegrees(degrees).build()))).build()
+    }) { where, _, _ -> "Đã $name, lưu thành $where. Video gốc giữ nguyên." }
+}
+
 /** Nhóm 12: video. Dùng bộ mã hóa có sẵn của máy nên không cần tải thêm gì. */
 @OptIn(UnstableApi::class)
 internal val videoActions: Map<String, LocalHandler> = mapOf(
@@ -195,6 +206,7 @@ internal val videoActions: Map<String, LocalHandler> = mapOf(
         }) { where, _, _ -> "Đã bỏ tiếng, lưu thành $where. Video gốc giữ nguyên." }
     },
     "117" to { m, ctx -> cover(m, ctx) },
+    "306" to { m, ctx -> spin(m, ctx) },
     "120" to { _, ctx ->
         convert(ctx, "Đổi video sang MP4", "MP4", make = { uri, _, with ->
             with.setVideoMimeType(MimeTypes.VIDEO_H264).setAudioMimeType(MimeTypes.AUDIO_AAC)

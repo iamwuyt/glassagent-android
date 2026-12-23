@@ -198,7 +198,7 @@ object Assistant {
     }
 
     private suspend fun runLocal(ctx: Context, m: LocalMatch, said: String, close: () -> Unit): Boolean {
-        if (m.id in LocalActionRegistry.PICKS) {
+        if (LocalActionRegistry.picks(m)) {
             runBehind(ctx, m, said, close)
             return true
         }

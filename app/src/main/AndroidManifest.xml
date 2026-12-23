@@ -34,6 +34,11 @@
         android:maxSdkVersion="32" />
     <!-- Gửi ảnh vừa chụp sang máy tính. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- Xem lịch họp hôm nay, tìm số để gọi: chỉ hỏi khi dùng tới, chỉ đọc trên máy. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Khóa GlassAgent bằng vân tay hoặc khuôn mặt (quyền thường, không cần hỏi). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
@@ -132,6 +137,28 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Thanh Mini-Bar noi va cau noi LAN cho tac vu Agent" />
         </service>
+
+        <!-- Đưa thông báo lên màn hình máy tính. Người dùng phải tự bật Truy cập thông báo trong Cài đặt của máy. -->
+        <service
+            android:name=".agent.NoticeService"
+            android:exported="true"
+            android:label="GlassAgent"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Mở một tệp bằng ứng dụng khác. -->
+        <provider
+            android:name=".bridge.SharedFiles"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
 
         <service
             android:name=".bridge.FileTransferService"

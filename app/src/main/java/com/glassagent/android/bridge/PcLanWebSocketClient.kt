@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -19,6 +20,7 @@ import com.glassagent.android.data.PcPlaybook
 import com.glassagent.android.data.SkillRepository
 import com.glassagent.android.overlay.AppForeground
 import com.glassagent.android.sound.Sounds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -94,6 +97,9 @@ object PcBridge {
     private const val PING_MS = 4000L
     private const val KEY_SYNC_TIMEOUT_MS = 15000L
     private const val MAX_COMMANDS = 8
+    private const val SPEED_BYTES = 256 * 1024
+    private const val SPEED_ROUNDS = 16
+    private const val SPEED_WAIT_MS = 8000L
 
     @Volatile
     private var online = false
@@ -253,6 +259,33 @@ object PcBridge {
                 delay(PING_MS)
             }
         }
+    }
+
+    /** Gói đo tốc độ đang chờ PC trả lời; gói này nặng nên không tính vào độ trễ. */
+    @Volatile
+    private var measuring: Echo? = null
+
+    private class Echo(private val ts: Long) {
+        val end = CompletableDeferred<Unit>()
+        fun complete(got: Long) = got == ts && end.complete(Unit)
+    }
+
+    /** Số byte mỗi giây truyền được tới PC, đo bằng [SPEED_ROUNDS] gói lớn nối tiếp nhau; null nếu PC không trả lời. */
+    suspend fun speed(): Double? {
+        val pad = "0".repeat(SPEED_BYTES)
+        val from = SystemClock.elapsedRealtimeNanos()
+        val stamp = System.currentTimeMillis()
+        try {
+            for (i in 0 until SPEED_ROUNDS) {
+                val echo = Echo(stamp + i)
+                measuring = echo
+                if (!send("ping", JSONObject().put("ts", stamp + i).put("pad", pad))) return null
+                withTimeoutOrNull(SPEED_WAIT_MS) { echo.end.await() } ?: return null
+            }
+        } finally {
+            measuring = null
+        }
+        return SPEED_BYTES.toDouble() * SPEED_ROUNDS / ((SystemClock.elapsedRealtimeNanos() - from) / 1e9)
     }
 
     // ---------------- Gửi ----------------
@@ -473,6 +506,7 @@ object PcBridge {
                 "pong" -> {
                     val ts = p.optLong("ts", 0L)
                     outbox.onPong(ts)
+                    if (measuring?.complete(ts) == true) return
                     if (ts > 0) AppState.onMain { latencyMs = (System.currentTimeMillis() - ts).toInt().coerceAtLeast(1) }
                 }
                 "ping" -> send("pong", JSONObject().put("ts", p.optLong("ts", System.currentTimeMillis())))

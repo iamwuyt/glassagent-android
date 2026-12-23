@@ -3,6 +3,7 @@ package com.glassagent.android.agent
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Base64
+import com.glassagent.android.data.AppState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
@@ -121,6 +122,8 @@ object RunLog {
 
     /** Lưu lần chạy; tác vụ tại máy đếm riêng để vài câu lệnh ngắn không đẩy mất nhật ký của Agent. */
     private fun store(ctx: Context, r: Run) {
+        // Phiên tạm không để lại dấu vết trên máy.
+        if (r.sessionId.isNotEmpty() && r.sessionId == AppState.tempSession) return
         try {
             File(dir(ctx), r.id + ".json").writeText(toJson(r).toString())
             dir(ctx).listFiles().orEmpty().groupBy { it.name.endsWith("$LOCAL.json") }.values
@@ -219,8 +222,11 @@ object RunLog {
             .put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("runs", a).toString(2)
     }
 
+    fun count(ctx: Context) = dir(ctx).listFiles().orEmpty().size
+
     fun clear(ctx: Context) {
         dir(ctx).listFiles()?.forEach { it.delete() }
+        changed.update { it + 1 }
     }
 
     fun fmt(t: Long): String = SimpleDateFormat("dd/MM HH:mm:ss", Locale.US).format(Date(t))

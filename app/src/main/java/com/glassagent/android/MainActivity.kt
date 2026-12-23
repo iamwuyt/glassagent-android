@@ -1,13 +1,17 @@
 package com.glassagent.android
 
+import android.app.KeyguardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -20,7 +24,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -35,11 +41,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.glassagent.android.agent.GlassAccessibilityService
+import com.glassagent.android.agent.local.Battery
 import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bridge.QrPairingScanner
 import com.glassagent.android.bridge.RemoteMicCamStreamer
@@ -53,8 +62,10 @@ import com.glassagent.android.ui.components.Perms
 import com.glassagent.android.ui.components.RunLogSheet
 import com.glassagent.android.ui.components.SettingsSheet
 import com.glassagent.android.ui.components.TopBar
+import com.glassagent.android.ui.lumi.AppLock
 import com.glassagent.android.ui.lumi.IntroScreen
 import com.glassagent.android.ui.lumi.LanMeet
+import com.glassagent.android.ui.lumi.LockScreen
 import com.glassagent.android.ui.lumi.LumiFlightLayer
 import com.glassagent.android.ui.lumi.Splash
 import com.glassagent.android.ui.lumi.CalmLayer
@@ -72,6 +83,9 @@ import com.glassagent.android.ui.theme.RippleLayer
 import com.journeyapps.barcodescanner.ScanContract
 import java.io.File
 import kotlinx.coroutines.launch
+
+/** Chế độ một tay hạ giao diện xuống chừng này chiều cao màn hình. */
+private const val ONE_HAND = 0.3f
 
 class MainActivity : ComponentActivity() {
     private var streamer: RemoteMicCamStreamer? = null
@@ -123,6 +137,10 @@ class MainActivity : ComponentActivity() {
         val c = res?.contents
         if (c != null) AppState.lastPairing.set(c)
         qrCb?.invoke(c); qrCb = null
+    }
+    private var proof: ((Boolean) -> Unit)? = null
+    private val proofLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        proof?.invoke(r.resultCode == RESULT_OK); proof = null
     }
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         AppState.permTick++
@@ -217,6 +235,11 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        AppLock.asker = ::prove
+        lifecycleScope.launch {
+            // Khi khóa, ảnh xem trước ở danh sách ứng dụng gần đây cũng không được lộ nội dung.
+            snapshotFlow { AppState.appLock.value }.collect { on -> if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(!on) }
+        }
         lifecycleScope.launch {
             snapshotFlow { AppState.micToPc }.collect { on -> if (on) streamer?.startMic() else streamer?.stopMic() }
         }
@@ -226,8 +249,36 @@ class MainActivity : ComponentActivity() {
 
         if (savedInstanceState == null) Welcome.onLaunch(this)
         setContent {
-            GlassTheme { Root() }
+            GlassTheme { if (AppLock.locked) LockScreen(AppState.isLightGlass()) else Root() }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppLock.entered(this)
+    }
+
+    override fun onStop() {
+        // Hộp nhập mã khóa của hệ thống cũng che app, đừng tính là đã rời app khi còn đang khóa.
+        if (!AppLock.locked) AppLock.left()
+        super.onStop()
+    }
+
+    /** Hỏi vân tay, khuôn mặt hoặc mã khóa máy bằng hộp của hệ thống. */
+    private fun prove(title: String, done: (Boolean) -> Unit) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            val box = BiometricPrompt.Builder(this).setTitle(title)
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
+            box.authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = done(true)
+                override fun onAuthenticationError(code: Int, words: CharSequence) = done(false)
+            })
+            return
+        }
+        @Suppress("DEPRECATION")
+        val ask = getSystemService(KeyguardManager::class.java)?.createConfirmDeviceCredentialIntent(title, null) ?: return done(false)
+        proof = done
+        proofLauncher.launch(ask)
     }
 
     override fun onResume() {
@@ -291,12 +342,16 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) {
             while (true) {
                 AppState.tickClock()
+                AppState.weakBattery = Battery.read(this@MainActivity).let { !it.charging && it.level in 0 until Battery.WEAK }
                 kotlinx.coroutines.delay(60_000)
             }
         }
+        // Chế độ một tay: hạ cả giao diện xuống. Bàn phím đang mở thì trả lại chỗ, vì lúc đó phần dưới đã bị che.
+        val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val drop by animateDpAsState(if (AppState.oneHand.value && !typing) (LocalConfiguration.current.screenHeightDp * ONE_HAND).dp else 0.dp, tween(220), label = "oneHand")
         Box(Modifier.fillMaxSize().lumiGazeSource()) {
             AppBackground(wallpaper)
-            RippleLayer(AppState.ripple.value) {
+            RippleLayer(AppState.ripple.value, Modifier.padding(top = drop)) {
                 Column(
                     Modifier.fillMaxSize()
                         .then(if (behindBlur > 0.dp) Modifier.blur(behindBlur) else Modifier)

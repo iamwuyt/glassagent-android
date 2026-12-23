@@ -15,7 +15,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import kotlin.math.roundToInt
 
-private typealias Step = suspend (Context) -> LocalReply
+internal typealias Step = suspend (Context) -> LocalReply
 
 private val MEETING = listOf("Zoom", "Google Meet", "Meet", "Microsoft Teams", "Teams")
 
@@ -24,7 +24,7 @@ private fun step(id: String, op: String = "", vararg args: Pair<String, String>)
 }
 
 /** Chạy lần lượt, bước hỏng không chặn bước sau. Hoàn tác một lần là trả lại cả chuỗi. */
-private suspend fun chain(ctx: Context, name: String, steps: List<Step>, head: String = ""): LocalReply {
+internal suspend fun chain(ctx: Context, name: String, steps: List<Step>, head: String = ""): LocalReply {
     val start = Undo.snapshot()
     var opened = false
     val done = steps.map { one ->

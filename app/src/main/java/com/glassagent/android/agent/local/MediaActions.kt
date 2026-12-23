@@ -28,9 +28,10 @@ private fun output(ctx: Context): LocalReply {
 
 internal fun unread(n: Int) = if (n > 0) " Có $n ảnh bị hỏng nên mình bỏ qua." else ""
 
-/** Làm bản mới của từng ảnh trong Ảnh/GlassAgent, ảnh gốc giữ nguyên. [kind] rỗng: giữ định dạng gốc. [change] sửa từng ảnh. */
+/** Làm bản mới của từng ảnh trong Ảnh/GlassAgent, ảnh gốc giữ nguyên. [kind] rỗng: giữ định dạng gốc. [change] sửa từng ảnh, [wrote] nhận cỡ tệp cũ và mới. */
 internal suspend fun convert(
-    ctx: Context, label: String, edge: Int, kind: String, tail: String = if (edge > 0) " ${edge}px" else "", change: (Bitmap) -> Bitmap = { it },
+    ctx: Context, label: String, edge: Int, kind: String, tail: String = if (edge > 0) " ${edge}px" else "", quality: Int = 88,
+    wrote: (Long, Long) -> Unit = { _, _ -> }, change: (Bitmap) -> Bitmap = { it },
 ): Pair<Int, Int> = PickActivity.use(ctx, Pick.IMAGES) { uris ->
     val made = ArrayList<Uri>()
     var done = 0
@@ -43,9 +44,12 @@ internal suspend fun convert(
             val sink = MediaSaver.open(ctx, name, if (type == "jpg") "image/jpeg" else "image/$type")
             try {
                 val new = change(bmp)
-                Photos.write(new, type, sink.out)
+                Photos.write(new, type, sink.out, quality)
                 if (new !== bmp) new.recycle()
-                sink.commit()?.let { made += it }
+                sink.commit()?.let {
+                    made += it
+                    wrote(Photos.bytes(ctx, uri), Photos.bytes(ctx, it))
+                }
                 done++
             } catch (e: Throwable) {
                 sink.abort()

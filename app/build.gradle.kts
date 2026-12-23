@@ -108,6 +108,8 @@ dependencies {
 
     // Quét giấy tờ bằng máy quét có sẵn của Google; máy không có Dịch vụ Google Play thì dùng máy ảnh.
     implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    // Đọc chữ trong ảnh ngay trên máy, bộ đọc do Dịch vụ Google Play tải về.
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 
     implementation("androidx.camera:camera-core:1.3.4")
     implementation("androidx.camera:camera-camera2:1.3.4")

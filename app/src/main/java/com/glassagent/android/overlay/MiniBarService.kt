@@ -16,6 +16,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import com.glassagent.android.MainActivity
 import com.glassagent.android.agent.AgentRuntime
@@ -116,6 +117,7 @@ class MiniBarService : Service() {
             buildViews()
             scope.launch { AgentRuntime.ui.collect { render(it) } }
             scope.launch { sampleBackground() }
+            scope.launch { snapshotFlow { AppState.miniNote.value }.collect { root?.pin(it) } }
             scope.launch { AppForeground.inApp.collect { onAppForeground(it) } }
         }
         if (intent?.hasExtra("bubble") == true) {
