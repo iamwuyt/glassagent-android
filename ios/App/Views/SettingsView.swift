@@ -157,6 +157,7 @@ private struct LookSections: View {
             Picker("Màu giao diện", selection: $app.settings.look) { ForEach(Look.allCases) { Text($0.label).tag($0) } }
             NavigationLink { WallpaperPage() } label: { row("Hình nền", "photo", app.settings.wallpaperAuto == .off ? app.wallpaper.label : app.settings.wallpaperAuto.label) }
             Picker("Màu mắt Lumi", selection: $app.settings.lumiEyes) { ForEach(LumiEyes.allCases) { Text($0.label).tag($0) } }
+            NavigationLink { GreetingsPage() } label: { row("Câu chào", "text.bubble", "\(DaySlot.allCases.flatMap(Greetings.list).count) câu") }
             NavigationLink { SoundPage() } label: { row("Âm thanh", "speaker.wave.2", app.settings.soundOn ? "Bật" : "Tắt") }
         }
         Section {
@@ -166,6 +167,24 @@ private struct LookSections: View {
             Toggle("Lumi chào khi mở app", isOn: $app.settings.introOnOpen)
             Button("Xem lại hướng dẫn 8 bước") { app.replayTour() }
         }
+    }
+}
+
+/// Xem trước mọi câu chào theo khung giờ, với tên của người dùng.
+private struct GreetingsPage: View {
+    @Environment(AppModel.self) private var app
+
+    private static let hours: [DaySlot: String] = [.morning: "Sáng, 5 đến 11 giờ", .afternoon: "Chiều, 12 đến 17 giờ", .evening: "Tối, 18 đến 21 giờ", .night: "Đêm, 22 đến 4 giờ"]
+
+    var body: some View {
+        List {
+            ForEach(DaySlot.allCases, id: \.self) { slot in
+                Section(Self.hours[slot] ?? "") {
+                    ForEach(Greetings.list(slot), id: \.self) { Text(Greetings.fill($0, name: app.settings.userName)).font(.subheadline) }
+                }
+            }
+        }
+        .navigationTitle("Câu chào").navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -429,10 +448,12 @@ struct KeysPage: View {
 
 struct ModelsPage: View {
     @Environment(AppModel.self) private var app
+    @State private var onlyFree = false
 
     var body: some View {
         @Bindable var app = app
         List {
+            Section { Toggle("Chỉ hiện model miễn phí", isOn: $onlyFree) } footer: { Text("Model đang dùng luôn hiện, kể cả khi có phí. DeepSeek và Claude không có model miễn phí.") }
             Section("Chat, Code Web và trợ lý giọng nói") { picker($app.settings.chatModel) }
             Section("Agent") { picker($app.settings.agentModel) }
             Section {
@@ -445,14 +466,15 @@ struct ModelsPage: View {
     private func picker(_ value: Binding<String>) -> some View {
         Picker("Model", selection: value) {
             ForEach(Providers.all, id: \.self) { p in
-                Section(Providers.label(p)) { ForEach(options(p, value.wrappedValue), id: \.self) { Text($0).tag($0) } }
+                let list = options(p, value.wrappedValue)
+                if !list.isEmpty { Section(Providers.label(p)) { ForEach(list, id: \.self) { Text($0).tag($0) } } }
             }
         }
         .pickerStyle(.navigationLink)
     }
 
     private func options(_ p: String, _ selected: String) -> [String] {
-        let list = app.models(p)
+        let list = app.models(p).filter { !onlyFree || Providers.isFree($0) }
         return Providers.providerOf(selected) == p && !list.contains(selected) ? [selected] + list : list
     }
 }
@@ -557,11 +579,12 @@ private struct LinkSections: View {
         }
         Section {
             Button("Gửi nội dung vừa sao chép", systemImage: "doc.on.clipboard") { link.sendClipboard() }.disabled(!link.online)
+            Toggle("Tự nhận từ PC khi app đang mở", isOn: $app.settings.takeClipboard)
             if !link.clipboard.isEmpty {
                 Text(link.clipboard).lineLimit(4)
                 Button("Sao chép vào iPhone", systemImage: "doc.on.doc") { UIPasteboard.general.string = link.clipboard }
             }
-        } header: { Text("Bộ nhớ tạm") } footer: { Text("Nội dung sao chép trên PC hiện ở đây.") }
+        } header: { Text("Bộ nhớ tạm") } footer: { Text("Nội dung sao chép trên PC hiện ở đây. Bật tự nhận thì dán được ngay ở app khác.") }
     }
 }
 

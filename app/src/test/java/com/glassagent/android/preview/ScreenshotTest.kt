@@ -9,6 +9,7 @@ import org.junit.Rule
 import com.glassagent.android.ai.AiProblem
 import com.glassagent.android.ui.preview.PreviewAgent
 import com.glassagent.android.ui.preview.PreviewAssistListening
+import com.glassagent.android.ui.preview.PreviewAttach
 import com.glassagent.android.ui.preview.PreviewAssistProblem
 import com.glassagent.android.ui.preview.PreviewChat
 import com.glassagent.android.ui.preview.PreviewChatDark
@@ -101,6 +102,7 @@ class ScreenshotTest(private val name: String) {
             "31-het-luot-ai", "32-mat-quyen-tro-nang", "33-nhieu-phien", "34-nhat-ky-agent", "35-mat-mang-toi", "36-sai-key-kinh-long", "37-ghep-bang-pin",
             "38-mini-bar", "39-mini-bar-toi", "40-mini-bar-kinh-long", "41-widget", "42-widget-kinh-long", "43-widget-toi", "44-man-chao-1", "45-man-chao-2", "46-man-chao-toi", "47-cai-dat-cap-nhat",
             "48-kinh-khuc-xa", "49-hai-lumi", "50-ba-lumi-toi", "51-net-mat", "52-net-mat-toi",
+            "53-dinh-kem-tep",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -156,6 +158,7 @@ private fun Screen(name: String) {
         "50-ba-lumi-toi" -> PreviewLanMeet(listOf("MAY-TINH-NHA", "iPhone 17"), 2.0, false)
         "51-net-mat" -> PreviewFaces(true)
         "52-net-mat-toi" -> PreviewFaces(false)
+        "53-dinh-kem-tep" -> PreviewAttach()
         else -> PreviewSettingsPerm()
     }
 }

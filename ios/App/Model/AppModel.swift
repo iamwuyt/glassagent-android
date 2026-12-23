@@ -18,7 +18,7 @@ enum Mode: String, Codable, CaseIterable, Identifiable {
 
     var hint: String {
         switch self {
-        case .chat: return "Trò chuyện, tìm kiếm, đọc ảnh"
+        case .chat: return "Trò chuyện, tìm kiếm, đọc ảnh và tệp"
         case .image: return "Vẽ ảnh từ lời mô tả"
         case .agent: return "Điều phối chia việc cho Sub-Agent"
         case .code: return "Viết trang web và xem thử ngay"
@@ -65,6 +65,9 @@ struct Message: Codable, Identifiable, Equatable {
     var by = ""
     var failed = false
     var imageCount = 0
+    /// Tên và chữ của các tệp gửi kèm. Để trống được vì các cuộc đã lưu từ bản cũ không có.
+    var files: [String]?
+    var fileText: String?
     var parts: [Part] = []
     /// Lệnh gửi sang máy khác.
     var commandId: String?
@@ -139,6 +142,8 @@ struct Settings: Codable, Equatable {
     var tourDone = false
     var lastIntro = ""
     var acceptCommands = true
+    /// Chữ vừa sao chép trên máy khác vào thẳng bộ nhớ tạm của iPhone.
+    var takeClipboard = true
     var shareKeys = true
     var receiveFiles = true
     /// Báo khi việc xong hoặc cần duyệt trong lúc app đang ẩn.
@@ -171,6 +176,8 @@ final class AppModel {
     var draft = ""
     /// Ảnh JPEG chờ gửi kèm.
     var pendingImages: [Data] = []
+    /// Tài liệu đã đọc xong, chờ gửi kèm.
+    var pendingFiles: [Attached] = []
     /// Các cuộc đang chờ AI trả lời; nhiều cuộc chạy cùng lúc được.
     private(set) var busyIds: Set<UUID> = []
     /// Cuộc đang mở có đang chờ AI trả lời không.
@@ -379,6 +386,7 @@ final class AppModel {
     func start(_ mode: Mode) {
         current = Conversation(mode: mode)
         pendingImages = []
+        pendingFiles = []
     }
 
     func open(_ c: Conversation) {
@@ -517,23 +525,58 @@ final class AppModel {
     static let chatSystem = "Bạn là Lumi, trợ lý AI của app GlassAgent, trả lời bằng tiếng Việt, ngắn gọn, rõ ràng, thân thiện. Không dùng emoji."
 
     static func turns(_ messages: [Message]) -> [ChatTurn] {
-        messages.filter { !$0.failed && !$0.text.isEmpty }.suffix(12).map { ChatTurn($0.fromUser ? .user : .assistant, $0.text) }
+        messages.filter { !$0.failed && !$0.text.isEmpty }.suffix(12).map { ChatTurn($0.fromUser ? .user : .assistant, $0.text + ($0.fileText ?? "")) }
+    }
+
+    /// Đọc các tệp vừa chọn. Tệp là ảnh thì vào chung với ảnh đính kèm.
+    func attach(_ urls: [URL]) {
+        Task {
+            for url in urls {
+                do { add(try await AttachReader.read(url)) } catch {
+                    sounds.sfx("confused_tilt")
+                    link.notice = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func add(_ f: Attached) {
+        if f.text.isEmpty, f.images.count == 1, !f.name.lowercased().hasSuffix(".pdf") { pendingImages += f.images } else { pendingFiles.append(f) }
+        sounds.sfx("file_drop")
+    }
+
+    /// Ảnh hoặc tệp từ nút Chia sẻ hay Phím tắt: mở cuộc trò chuyện mới, chờ người dùng gõ câu hỏi.
+    func receive(shared url: URL) {
+        skipWelcome()
+        showAssistant = false
+        if current.mode != .chat || !current.messages.isEmpty { start(.chat) }
+        attach([url])
+    }
+
+    func receive(shared name: String, _ data: Data) throws {
+        let f = try AttachReader.read(name, data)
+        skipWelcome()
+        showAssistant = false
+        if current.mode != .chat || !current.messages.isEmpty { start(.chat) }
+        add(f)
     }
 
     func send() {
         let text = draft.trimmed
-        guard !busy, !(text.isEmpty && pendingImages.isEmpty) else { return }
+        guard !busy, !(text.isEmpty && pendingImages.isEmpty && pendingFiles.isEmpty) else { return }
         draft = ""
         if current.mode == .device {
             link.command(text, to: settings.target)
             return
         }
-        let id = current.id, mode = current.mode, images = pendingImages
+        let id = current.id, mode = current.mode, images = pendingImages, files = mode == .image ? [] : pendingFiles
         pendingImages = []
-        let blank = mode == .image ? "Vẽ lại ảnh này đẹp hơn" : "Mô tả giúp tôi ảnh này"
+        pendingFiles = []
+        let blank = mode == .image ? "Vẽ lại ảnh này đẹp hơn" : files.isEmpty ? "Mô tả giúp tôi ảnh này" : "Tóm tắt giúp tôi tệp này"
+        let fileText = files.filter { !$0.text.isEmpty }.map { DocText.block($0.name, $0.text) }.joined()
         let question = text.isEmpty ? blank : text
         var turns = Self.turns(current.messages)
-        turns.append(ChatTurn(.user, question, images: images.map { $0.base64EncodedString() }))
+        turns.append(ChatTurn(.user, question + fileText, images: (images + files.flatMap(\.images)).map { $0.base64EncodedString() }))
         var q = Question(mode: mode, turns: turns)
         if mode == .image {
             q.prompt = question
@@ -541,7 +584,12 @@ final class AppModel {
             q.style = settings.imageStyle
             q.reference = images.first
         }
-        edit(id) { $0.messages.append(Message(fromUser: true, text: question, imageCount: images.count)) }
+        var asked = Message(fromUser: true, text: question, imageCount: images.count)
+        if !files.isEmpty {
+            asked.files = files.map(\.name)
+            asked.fileText = fileText
+        }
+        edit(id) { $0.messages.append(asked) }
         clearProblem(id)
         if mode == .agent { Notifier.ask() }
         ask(id, q, answerId: UUID(), attempt: 0)

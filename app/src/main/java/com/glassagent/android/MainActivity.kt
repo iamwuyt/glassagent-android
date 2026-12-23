@@ -39,6 +39,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.glassagent.android.agent.GlassAccessibilityService
+import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bridge.QrPairingScanner
 import com.glassagent.android.bridge.RemoteMicCamStreamer
 import com.glassagent.android.data.AppState
@@ -52,6 +53,7 @@ import com.glassagent.android.ui.components.SettingsSheet
 import com.glassagent.android.ui.components.TopBar
 import com.glassagent.android.ui.lumi.IntroScreen
 import com.glassagent.android.ui.lumi.LanMeet
+import com.glassagent.android.ui.lumi.LumiFlightLayer
 import com.glassagent.android.ui.lumi.Splash
 import com.glassagent.android.ui.lumi.Tour
 import com.glassagent.android.ui.lumi.Welcome
@@ -73,6 +75,7 @@ class MainActivity : ComponentActivity() {
 
     private var imageCb: ((Uri?) -> Unit)? = null
     private var mediaCb: ((List<Uri>) -> Unit)? = null
+    private var fileCb: ((Uri?) -> Unit)? = null
     private var importCb: ((String?) -> Unit)? = null
     private var qrCb: ((String?) -> Unit)? = null
     private var permCb: (() -> Unit)? = null
@@ -87,6 +90,9 @@ class MainActivity : ComponentActivity() {
     }
     private val manyMediaLauncher = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         mediaCb?.invoke(uris); mediaCb = null
+    }
+    private val fileLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        fileCb?.invoke(uri); fileCb = null
     }
     private val importLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val text = try {
@@ -142,6 +148,7 @@ class MainActivity : ComponentActivity() {
             mediaCb = cb
             manyMediaLauncher.launch(arrayOf("image/*", "video/*"))
         }
+        Pickers.pickFile = { cb -> fileCb = cb; fileLauncher.launch(arrayOf("*/*")) }
         Pickers.importText = { cb -> importCb = cb; importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) }
         Pickers.exportText = { name, content, _ ->
             if (name.startsWith("image:")) {
@@ -305,11 +312,12 @@ class MainActivity : ComponentActivity() {
                 SettingsSheet()
                 RunLogSheet()
             }
+            LumiFlightLayer(AppState.isLightGlass())
             LaunchedEffect(AppState.busy) { if (AppState.busy) Welcome.stepAside() }
             val steps = remember { Welcome.steps(this@MainActivity) }
             if (Welcome.touring) Tour(steps, AppState.isLightGlass(), onDone = Welcome::closeTour)
             Welcome.intro?.let { IntroScreen(it, Welcome::closeIntro) }
-            if (Welcome.splash) Splash(AppState.userName.value.trim(), AppState.isLightGlass(), Welcome::closeSplash)
+            if (Welcome.splash) Splash(AppState.userName.value.trim(), PcBridge.splashLine(), AppState.isLightGlass(), Welcome::closeSplash)
         }
     }
 }

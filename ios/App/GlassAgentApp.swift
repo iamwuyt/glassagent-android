@@ -23,7 +23,9 @@ struct GlassAgentApp: App {
                 .environment(\.look, app.settings.look)
                 .tint(Color.lumiAccent)
                 .preferredColorScheme(app.settings.look.scheme(over: app.wallpaper))
-                .onOpenURL { url in if url.host() == "assistant" { app.showAssistant = true } }
+                .onOpenURL { url in
+                    if url.isFileURL { app.receive(shared: url) } else if url.host() == "assistant" { app.showAssistant = true }
+                }
         }
         .onChange(of: phase) { _, now in
             switch now {

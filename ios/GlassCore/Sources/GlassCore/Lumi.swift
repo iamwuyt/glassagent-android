@@ -229,8 +229,8 @@ public enum Greetings {
         "Luôn sẵn sàng đồng hành cùng {name} dù đã về khuya",
     ]
 
-    public static func list(hour: Int) -> [String] {
-        switch DaySlot(hour: hour) {
+    public static func list(_ slot: DaySlot) -> [String] {
+        switch slot {
         case .morning: return morning
         case .afternoon: return afternoon
         case .evening: return evening
@@ -239,9 +239,12 @@ public enum Greetings {
     }
 
     public static func pick(name: String, hour: Int, seed: Int) -> String {
-        let all = list(hour: hour)
+        let all = list(DaySlot(hour: hour))
         let i = ((seed % all.count) + all.count) % all.count
-        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return all[i].replacingOccurrences(of: "{name}", with: n.isEmpty ? "Quýt" : n)
+        return fill(all[i], name: name)
+    }
+
+    public static func fill(_ greeting: String, name: String) -> String {
+        greeting.replacingOccurrences(of: "{name}", with: name.trimmed.isEmpty ? "Quýt" : name.trimmed)
     }
 }

@@ -8,6 +8,8 @@ struct Composer: View {
     @Environment(LinkModel.self) private var link
     @State private var picks: [PhotosPickerItem] = []
     @State private var picking = false
+    @State private var choosing = false
+    @Environment(\.accessibilityReduceMotion) private var still
     @FocusState private var focused: Bool
     let openFiles: () -> Void
 
@@ -19,6 +21,7 @@ struct Composer: View {
             if app.current.mode == .image { imageOptions }
             if app.talk.active { talkHint }
             if !app.pendingImages.isEmpty { attachments }
+            if !app.pendingFiles.isEmpty { files }
             HStack(alignment: .bottom, spacing: 8) {
                 field(hint).tourSpot("input")
                 if app.busy {
@@ -39,10 +42,13 @@ struct Composer: View {
             Task {
                 if app.current.mode == .image { app.pendingImages = [] } // chỉ dùng một ảnh tham chiếu
                 for i in items {
-                    if let d = try? await i.loadTransferable(type: Data.self), let jpeg = Self.shrink(d) { app.pendingImages.append(jpeg) }
+                    if let d = try? await i.loadTransferable(type: Data.self), let jpeg = AttachReader.shrink(d) { app.pendingImages.append(jpeg) }
                 }
                 sounds.sfx("file_drop")
             }
+        }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.item], allowsMultipleSelection: true) { found in
+            if let urls = try? found.get() { app.attach(urls) }
         }
         .onChange(of: link.targets.map(\.id)) { _, ids in
             if link.online && !ids.contains(app.settings.target) { app.settings.target = "pc" }
@@ -59,13 +65,16 @@ struct Composer: View {
         }
     }
 
-    private var nothing: Bool { app.draft.trimmed.isEmpty && app.pendingImages.isEmpty }
+    private var nothing: Bool { app.draft.trimmed.isEmpty && app.pendingImages.isEmpty && app.pendingFiles.isEmpty }
 
     private func field(_ hint: String) -> some View {
         @Bindable var app = app
         return HStack(alignment: .bottom, spacing: 2) {
             if !app.current.messages.isEmpty {
                 LumiView(size: 28, light: app.settings.look.scheme(over: app.wallpaper) == .light, mood: app.lumiMood, activity: app.draft)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { LumiFlight.shared.seat = $0 }
+                    .opacity(LumiFlight.shared.from == nil ? 1 : 0)
+                    .onAppear { if !still { LumiFlight.shared.depart() } }
                     .padding(.leading, 8).frame(height: 50)
             }
             plusMenu
@@ -106,6 +115,7 @@ struct Composer: View {
                 Button("Ảnh tham chiếu (cần key Gemini)", systemImage: "photo") { picking = true }
             case .chat, .agent, .code:
                 Button("Đính kèm ảnh", systemImage: "photo") { picking = true }
+                Button("Đính kèm tệp", systemImage: "doc") { choosing = true }
                 Toggle("Tìm kiếm trên mạng (Gemini)", systemImage: "globe", isOn: $app.settings.web)
                 Toggle("Suy nghĩ kỹ", systemImage: "brain", isOn: Binding(get: { app.settings.think }, set: { on in
                     if on { sounds.sfx("ambient_zen_bg") }
@@ -168,6 +178,24 @@ struct Composer: View {
         .scrollClipDisabled()
     }
 
+    /// Tài liệu đã đọc xong, chờ gửi.
+    private var files: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(app.pendingFiles) { f in
+                    HStack(spacing: 8) {
+                        Image(systemName: "doc.text")
+                        Text(f.text.isEmpty ? "\(f.name), \(f.images.count) trang đầu" : f.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220)
+                        Button { app.pendingFiles.removeAll { $0.id == f.id } } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                            .buttonStyle(.plain).accessibilityLabel("Bỏ \(f.name)")
+                    }
+                    .font(.footnote.weight(.medium)).fixedSize().padding(.horizontal, 14).frame(height: 36).glass(Capsule())
+                }
+            }
+        }
+        .scrollClipDisabled()
+    }
+
     private var attachments: some View {
         HStack {
             ForEach(Array(app.pendingImages.enumerated()), id: \.offset) { i, d in
@@ -181,16 +209,6 @@ struct Composer: View {
             }
             Spacer()
         }
-    }
-
-    /// Thu nhỏ còn tối đa 1600 điểm ảnh để gửi nhanh và không vượt giới hạn của hãng.
-    private static func shrink(_ d: Data) -> Data? {
-        guard let img = UIImage(data: d) else { return nil }
-        let k = min(1, 1600 / max(img.size.width, img.size.height))
-        let size = CGSize(width: img.size.width * k, height: img.size.height * k)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
     }
 }
 

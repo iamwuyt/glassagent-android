@@ -52,7 +52,7 @@ object SplashPose {
 
 /** Màn chào mỗi lần mở app từ đầu (lần có đoạn mở đầu của Lumi thì không hiện). */
 @Composable
-fun Splash(name: String, light: Boolean, onDone: () -> Unit) {
+fun Splash(name: String, lan: String, light: Boolean, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val still = remember { Welcome.still(ctx) }
     var ms by remember { mutableFloatStateOf(if (still) SplashPose.READY else 0f) }
@@ -62,11 +62,11 @@ fun Splash(name: String, light: Boolean, onDone: () -> Unit) {
         while (ms < SplashPose.END) withFrameNanos { ms = skip + (it - start) / 1_000_000f }
         onDone()
     }
-    SplashFrame(ms, name, light)
+    SplashFrame(ms, name, lan, light)
 }
 
 @Composable
-fun SplashFrame(ms: Float, name: String, light: Boolean) {
+fun SplashFrame(ms: Float, name: String, lan: String, light: Boolean) {
     val renderer = remember { LumiRenderer() }
     val text = SplashPose.ramp(ms, SplashPose.TITLE, SplashPose.READY)
     val ink = if (light) Color(0xFF0B0F19) else Color(0xFFF8FAFC)
@@ -92,6 +92,7 @@ fun SplashFrame(ms: Float, name: String, light: Boolean) {
             }
             GText("GlassAgent", Modifier.alpha(text), size = 18f, weight = FontWeight.SemiBold, color = ink, maxLines = 1)
             GText(if (name.isBlank()) "Chào bạn" else "Chào $name", Modifier.alpha(text), size = 13f, color = ink.copy(alpha = 0.75f), maxLines = 1)
+            if (lan.isNotEmpty()) GText(lan, Modifier.alpha(text), size = 11f, color = ink.copy(alpha = 0.6f), maxLines = 1)
             Box(Modifier.padding(top = 14.dp).width(128.dp).height(3.dp).clip(RoundedCornerShape(50)).background(Color(0x2E7F7F7F))) {
                 Box(
                     Modifier.fillMaxWidth(SplashPose.bar(ms)).fillMaxHeight().clip(RoundedCornerShape(50))

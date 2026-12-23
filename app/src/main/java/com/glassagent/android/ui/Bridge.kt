@@ -15,6 +15,8 @@ object Pickers {
 
     /** Trình chọn tệp: không giới hạn số lượng, có "Chọn tất cả" trong từng album. */
     var pickManyMedia: ((List<Uri>) -> Unit) -> Unit = { it(emptyList()) }
+    /** Một tệp bất kỳ để đính kèm vào câu hỏi. */
+    var pickFile: ((Uri?) -> Unit) -> Unit = { it(null) }
     var importText: ((String?) -> Unit) -> Unit = { it(null) }
     var exportText: (String, String, String) -> Unit = { _, _, _ -> }
     var scanQr: ((String?) -> Unit) -> Unit = { it(null) }

@@ -509,6 +509,7 @@ object AppState {
                     if (m.imagePath != null) mo.put("imagePath", m.imagePath)
                     mo.put("sources", JSONArray(m.sources))
                     mo.put("attachments", JSONArray(m.attachments))
+                    if (m.fileText.isNotEmpty()) mo.put("fileText", m.fileText)
                     ms.put(mo)
                 }
                 o.put("messages", ms)
@@ -538,6 +539,7 @@ object AppState {
                         sources = if (src != null) (0 until src.length()).map { src.getString(it) } else emptyList(),
                         imagePath = if (mo.has("imagePath")) mo.optString("imagePath") else null,
                         attachments = if (att != null) (0 until att.length()).map { att.getString(it) } else emptyList(),
+                        fileText = mo.optString("fileText"),
                     )
                 }
                 Session(

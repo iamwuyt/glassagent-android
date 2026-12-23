@@ -21,3 +21,5 @@ ios/Widgets/Info.plist
 ios/build*/
 ios/out/
 ios/shots/
+
+.kotlin/

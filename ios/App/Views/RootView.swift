@@ -23,6 +23,7 @@ struct RootView: View {
             }
         }
         .background { FingerSource().allowsHitTesting(false) }
+        .overlay { LumiFlightLayer(light: app.settings.look.scheme(over: app.wallpaper) == .light, mood: app.lumiMood) }
         .overlay(alignment: .top) { LanMeet(ready: app.settled && LiveRun.front(link.runs) == nil).padding(.top, 52) }
         .overlay(alignment: .top) { if !link.notice.isEmpty { NoticeBanner() } }
         .sheet(item: $sheet) { s in
@@ -73,7 +74,7 @@ struct RootView: View {
         let light = app.settings.look.scheme(over: app.wallpaper) == .light
         switch app.opening {
         case .waiting: SplashFrame.ground(light).ignoresSafeArea()
-        case .splash: SplashView(name: app.settings.userName, light: light) { app.closeSplash() }
+        case .splash: SplashView(name: app.settings.userName, lan: link.splashLine, light: light) { app.closeSplash() }
         case .done: EmptyView()
         }
     }
@@ -209,6 +210,9 @@ private struct EmptyState: View {
                     LumiView(size: device ? 88 : 120, light: app.wallpaper.light, mood: app.lumiMood ?? (winking ? .wink : nil), activity: app.draft, follow: true, pokes: pokes)
                         .offset(y: up ? -6 : 0)
                         .tourSpot("lumi")
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { LumiFlight.shared.home = $0 }
+                        .onAppear { LumiFlight.shared.enterHome() }
+                        .onDisappear { LumiFlight.shared.leaveHome() }
                         .onTapGesture { poke() }
                         .accessibilityAddTraits(.isButton).accessibilityLabel("Chạm vào Lumi")
                         .task(id: pokes) {
@@ -332,6 +336,7 @@ struct MessageView: View {
     var body: some View {
         if message.fromUser {
             VStack(alignment: .trailing, spacing: 4) {
+                ForEach(message.files ?? [], id: \.self) { Label($0, systemImage: "doc.text").font(.caption).lineLimit(1).truncationMode(.middle) }
                 if message.imageCount > 0 { Label("\(message.imageCount) ảnh", systemImage: "photo").font(.caption) }
                 Text(message.text).textSelection(.enabled)
             }

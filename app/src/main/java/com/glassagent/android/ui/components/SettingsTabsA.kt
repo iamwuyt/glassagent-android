@@ -42,6 +42,7 @@ import com.glassagent.android.ai.ProviderRouter
 import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.GlassMode
+import com.glassagent.android.data.Greetings
 import com.glassagent.android.data.ThemeInfo
 import com.glassagent.android.data.Themes
 import com.glassagent.android.sound.Sounds
@@ -117,6 +118,13 @@ fun LookTab() {
             listOf("auto" to "Tự động", "morning" to "Sáng", "afternoon" to "Chiều", "evening" to "Tối", "night" to "Đêm").forEach { (k, l) ->
                 OptionBtn(l, AppState.greetSlot.value == k, { AppState.greetSlot.set(k) }, Modifier.weight(1f), size = 9.5f, v = 5.dp)
             }
+        }
+        // Xem trước mọi câu của khung giờ đang chọn, với tên vừa gõ.
+        var open by remember { mutableStateOf(false) }
+        val lines = Greetings.listFor(AppState.currentSlot())
+        GBtn(if (open) "Ẩn các câu chào" else "Xem ${lines.size} câu của khung giờ này (có ${Greetings.total()} câu)", { open = !open }, Modifier.fillMaxWidth(), size = 10.5f, v = 7.dp)
+        if (open) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            lines.indices.forEach { GText(Greetings.pick(name.trim(), AppState.currentSlot(), it), size = 11f, sub = true, lineHeight = 16f) }
         }
     }
     SCard("Màu giao diện") {

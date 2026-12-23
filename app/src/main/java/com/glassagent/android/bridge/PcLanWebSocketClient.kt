@@ -60,6 +60,13 @@ object PcBridge {
     var latencyMs by mutableIntStateOf(-1)
         private set
 
+    /** Dòng cuối của màn chào; để trống khi chưa từng ghép với PC. */
+    fun splashLine(): String = when {
+        connected -> if (latencyMs > 0) "Đã nối $pcName, LAN $latencyMs ms" else "Đã nối $pcName"
+        AppState.pcAuto.value -> PairingCodec.parse(AppState.lastPairing.value)?.let { "Đang nối lại với ${it.pcName}" }.orEmpty()
+        else -> ""
+    }
+
     /** Các máy đang nối chéo, gồm PC; rỗng khi PC là bản cũ. */
     var peers by mutableStateOf<List<Peer>>(emptyList())
         private set

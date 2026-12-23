@@ -116,7 +116,7 @@ final class AssistantModel {
             } else if o.text.isEmpty {
                 app.showAssistant = false
             } else {
-                if !o.ok { sounds.sfx("confused_tilt") } else if !app.settings.speakReplies { sounds.sfx("done") }
+                if !o.ok { sounds.sfx("confused_tilt") } else if !app.settings.speakReplies { sounds.sfx(o.text.trimmed.hasSuffix("?") ? "curious" : "done") }
                 show(o.text, ok: o.ok)
             }
         }

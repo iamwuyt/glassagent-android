@@ -4,6 +4,7 @@ import SwiftUI
 /// Màn chào mỗi lần mở app từ đầu. Lần có đoạn mở đầu của Lumi thì không hiện.
 struct SplashView: View {
     let name: String
+    let lan: String
     let light: Bool
     let onDone: () -> Void
 
@@ -21,7 +22,7 @@ struct SplashView: View {
     var body: some View {
         TimelineView(.animation) { frame in
             let ms = min(last, frame.date.timeIntervalSince(began) * 1000 + (still ? SplashPose.ready : 0))
-            SplashFrame(ms: max(0, ms), name: name, light: light)
+            SplashFrame(ms: max(0, ms), name: name, lan: lan, light: light)
         }
         .accessibilityHidden(true)
         .task {
@@ -35,6 +36,8 @@ struct SplashView: View {
 struct SplashFrame: View {
     let ms: Double
     let name: String
+    /// Tình trạng nối với PC; để trống khi chưa từng ghép.
+    let lan: String
     let light: Bool
 
     private var ink: Color { light ? Color(hex: 0x0B0F19) : Color(hex: 0xF8FAFC) }
@@ -50,6 +53,7 @@ struct SplashFrame: View {
                 Canvas { ctx, s in draw(ctx, s.width) }.frame(width: 150, height: 150)
                 Text(verbatim: "GlassAgent").font(.headline).opacity(words)
                 Text(name.trimmed.isEmpty ? "Chào bạn" : "Chào \(name.trimmed)").font(.footnote).opacity(words * 0.75)
+                if !lan.isEmpty { Text(lan).font(.caption2).monospacedDigit().opacity(words * 0.6) }
                 bar.padding(.top, 14)
             }
             .foregroundStyle(ink)

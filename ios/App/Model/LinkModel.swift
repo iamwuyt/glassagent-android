@@ -58,6 +58,13 @@ final class LinkModel {
     private(set) var runs: [LiveRun] = []
     var notice = ""
 
+    /// Dòng cuối của màn chào; để trống khi chưa từng ghép với PC.
+    var splashLine: String {
+        guard let pairing else { return "" }
+        guard online else { return "Đang nối lại với \(pairing.pcName)" }
+        return latency > 0 ? "Đã nối \(pairing.pcName), LAN \(latency) ms" : "Đã nối \(pairing.pcName)"
+    }
+
     /// Micro và máy ảnh của iPhone cho PC dùng.
     @ObservationIgnored private(set) lazy var senses = PcSenses(link: self)
 
@@ -211,7 +218,10 @@ final class LinkModel {
             notice = message
         case .routeError(let type, let id, let message):
             if !id.isEmpty { update(id, .rejected, message) } else if type.hasPrefix("key_sync") { keyAsked = nil; keyNote = message } else { notice = message }
-        case .clipboard(let text, _): clipboard = text
+        case .clipboard(let text, _):
+            clipboard = text
+            // iOS chỉ cho ghi bộ nhớ tạm khi app đang mở.
+            if app.settings.takeClipboard, UIApplication.shared.applicationState == .active { UIPasteboard.general.string = text }
         case .command(let id, let prompt, let from, let name): runCommand(id, prompt, from, name)
         case .keyRequest(let from): answerKeys(from)
         case .keys(let from, let list, let refused):

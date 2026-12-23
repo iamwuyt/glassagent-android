@@ -29,6 +29,9 @@ enum Demo {
                     .init(id: 2, title: "Tổng hợp đánh giá", by: "", state: "failed", note: "Hết hạn mức gọi (HTTP 429)."),
                 ]),
             ]
+        case "attach":
+            c.messages = [Message(fromUser: true, text: "Tóm tắt giúp tôi tệp này", files: ["bang-gia.xlsx"]), Message(fromUser: false, text: "Bảng giá có 12 mặt hàng. Bút bi rẻ nhất, **5.000 đồng**, còn máy in đắt nhất, **4.200.000 đồng**.")]
+            app.pendingFiles = [Attached(name: "bao-cao-tuan.docx", text: "Doanh thu tăng 12%"), Attached(name: "hop-dong-scan.pdf", images: [Data(), Data(), Data()])]
         case "device":
             c.mode = .device
             c.messages = [

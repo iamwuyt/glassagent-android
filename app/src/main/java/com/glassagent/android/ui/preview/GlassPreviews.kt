@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,10 +46,12 @@ import com.glassagent.android.ai.SubAgentSlot
 import com.glassagent.android.assist.AssistPanel
 import com.glassagent.android.assist.Assistant
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.Attached
 import com.glassagent.android.data.Mode
 import com.glassagent.android.data.Msg
 import com.glassagent.android.data.PendingProblem
 import com.glassagent.android.data.Session
+import com.glassagent.android.ui.ChatController
 import com.glassagent.android.ui.components.HistoryDrawer
 import com.glassagent.android.ui.components.ModeMenu
 import com.glassagent.android.ui.components.RunLogContent
@@ -465,7 +468,19 @@ fun PreviewWidgets(glass: String) {
 }
 
 @Composable
-fun PreviewSplash(ms: Float, light: Boolean) = SplashFrame(ms, "Quýt", light)
+fun PreviewSplash(ms: Float, light: Boolean) = SplashFrame(ms, "Quýt", if (light) "Đang nối lại với MAY-TINH-NHA" else "", light)
+
+/** Hai loại tệp chờ gửi trong ô nhập, và tin nhắn đã kèm tệp. */
+@Composable
+fun PreviewAttach() {
+    ChatController.pendingFiles.clear()
+    ChatController.pendingFiles += Attached("bao-cao-tuan.docx", "Doanh thu tăng 12%")
+    ChatController.pendingFiles += Attached("hop-dong-scan.pdf", images = listOf("", "", ""))
+    DisposableEffect(Unit) { onDispose { ChatController.pendingFiles.clear() } }
+    GlassPreviewScreen(Mode.CHAT) {
+        AppState.sessions = AppState.sessions.map { s -> if (s.id == AppState.currentSessionId) s.copy(messages = listOf(Msg("user", "Tóm tắt giúp tôi tệp này", attachments = listOf(Msg.PHOTO, "bang-gia.xlsx"))) + s.messages.drop(1)) else s }
+    }
+}
 
 @Composable
 fun PreviewSettingsUpdate() = GlassPreviewScreen(Mode.CHAT, settingsTab = 6)

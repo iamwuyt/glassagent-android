@@ -95,6 +95,7 @@ import com.glassagent.android.ui.components.tap
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.LumiMood
 import com.glassagent.android.ui.lumi.rememberLumiMood
+import com.glassagent.android.ui.lumi.lumiHome
 import com.glassagent.android.ui.lumi.tourSpot
 import com.glassagent.android.ui.theme.backdropBlur
 import com.glassagent.android.ui.theme.LocalGlass
@@ -128,7 +129,7 @@ private fun LumiHome(suggestions: List<Pair<String, String>>) {
         }
         Lumi(
             108.dp, p.wpLight,
-            Modifier.tourSpot("lumi").graphicsLayer { translationY = dy.dp.toPx() }.semantics { contentDescription = "Chạm vào Lumi" }
+            Modifier.tourSpot("lumi").lumiHome().graphicsLayer { translationY = dy.dp.toPx() }.semantics { contentDescription = "Chạm vào Lumi" }
                 .tap { Sounds.sfx(Cues.poke(pokes)); pokes++ },
             mood = rememberLumiMood() ?: if (wink) LumiMood.WINK else null, follow = true, pokes = pokes,
         )
@@ -176,7 +177,9 @@ private fun Bubble(m: Msg) {
                 }
             }
             if (m.attachments.isNotEmpty()) {
-                Chip2("Đính kèm " + m.attachments.size + " ảnh", Color(0xFFFB923C))
+                val photos = m.attachments.count { it == Msg.PHOTO || it == "ảnh tham chiếu" }
+                if (photos > 0) Chip2("Đính kèm $photos ảnh", Color(0xFFFB923C))
+                (m.attachments - setOf(Msg.PHOTO, "ảnh tham chiếu")).forEach { Chip2(it, Color(0xFFFB923C)) }
             }
             if (m.text.isNotBlank()) {
                 // Chỉ câu trả lời của AI có Markdown; chữ người dùng gõ thì giữ nguyên.
@@ -276,6 +279,16 @@ private fun PendingImages() {
     }
 }
 
+@Composable
+private fun PendingFiles() {
+    ChatController.pendingFiles.toList().forEach { f ->
+        Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            GText(f.name + if (f.text.isEmpty()) ", ${f.images.size} trang đầu" else "", Modifier.weight(1f, fill = false), size = 10.5f, sub = true, maxLines = 1)
+            GText("  ✕", modifier = Modifier.semantics { contentDescription = "Bỏ ${f.name}" }.tap { ChatController.pendingFiles.remove(f) }, size = 11f, weight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+}
+
 private fun pickAttachImage(ctx: android.content.Context, single: Boolean) {
     Pickers.pickImage { uri ->
         if (uri != null) ImageUtil.uriToBase64(ctx, uri)?.let {
@@ -300,6 +313,7 @@ fun ChatWorkspace() {
                 } else MessageList()
             }
             PendingImages()
+            PendingFiles()
             CapsuleComposer(
                 hint = "Hỏi Lumi...",
                 onSend = { ChatController.send(ctx) },
@@ -319,9 +333,7 @@ fun ChatWorkspace() {
                 GBtn("Tải ảnh lên", { AppState.plusMenuOpen = false; pickAttachImage(ctx, false) }, Modifier.weight(1f), warm = true, size = 11f, v = 8.dp)
                 GBtn("Tải tệp lên", {
                     AppState.plusMenuOpen = false
-                    Pickers.importText { t ->
-                        if (t != null) AppState.composerDraft = (if (AppState.composerDraft.isBlank()) "" else AppState.composerDraft + "\n") + t.take(6000)
-                    }
+                    Pickers.pickFile { uri -> if (uri != null) ChatController.attach(ctx, uri) }
                 }, Modifier.weight(1f), size = 11f, v = 8.dp)
             }
         }

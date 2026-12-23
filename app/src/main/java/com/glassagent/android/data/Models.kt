@@ -74,8 +74,13 @@ data class Msg(
     val thinking: String? = null,
     val sources: List<String> = emptyList(),
     val imagePath: String? = null,
+    /** Tên các tệp gửi kèm; ảnh thì ghi là [PHOTO]. */
     val attachments: List<String> = emptyList(),
-)
+    /** Chữ đọc được trong tệp gửi kèm, giữ lại để hỏi tiếp về tệp đó. */
+    val fileText: String = "",
+) {
+    companion object { const val PHOTO = "ảnh" }
+}
 
 data class Session(
     val id: String,

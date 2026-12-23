@@ -61,6 +61,7 @@ import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.data.AppState
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.Lumi
+import com.glassagent.android.ui.lumi.lumiSeat
 import com.glassagent.android.ui.lumi.rememberLumiMood
 import com.glassagent.android.ui.lumi.tourSpot
 import com.glassagent.android.ui.theme.BeVietnam
@@ -187,7 +188,7 @@ fun CapsuleComposer(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (AppState.currentMessages().isNotEmpty()) {
-                Lumi(28.dp, p.light, mood = rememberLumiMood(voice.holding))
+                Lumi(28.dp, p.light, Modifier.lumiSeat(), mood = rememberLumiMood(voice.holding))
             }
             if (onPlus != null) {
                 Box(

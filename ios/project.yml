@@ -48,6 +48,12 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # Nút Chia sẻ của Ảnh, Tệp và các app khác: mở ảnh hoặc tài liệu bằng GlassAgent.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Ảnh và tài liệu
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image, com.adobe.pdf, public.text, org.openxmlformats.wordprocessingml.document, org.openxmlformats.spreadsheetml.sheet, org.openxmlformats.presentationml.presentation]
         CFBundleURLTypes:
           - CFBundleURLName: com.glassagent.ios
             CFBundleURLSchemes: [glassagent]
