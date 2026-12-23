@@ -1,6 +1,6 @@
 package com.glassagent.android.ui.lumi
 
-/** Nét mặt của Lumi, tên giống bản PC (desktop/src/lumi/drawLumi.js) và iPhone (ios/App/Views/LumiView.swift). */
+/** Nét mặt của Lumi, tên giống bản PC (desktop/src/lumi/drawLumi.js) và iPhone (ios/Shared/LumiDrawing.swift). */
 enum class LumiMood {
     HAPPY, BLINK_CALM, LOOK_LEFT, ZEN, SLEEPY, SMILE, SLEEP,
     CURIOUS, WINK, CUTE, ASK, THINK, VOICE, INFINITE, DONE, AGENT_TIMER, PAUSE, RESUME, FREEZE, RED_LOCK;

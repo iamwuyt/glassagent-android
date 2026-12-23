@@ -187,4 +187,10 @@ public struct HeardText: Sendable {
         if t.count * 2 < live.count, t.prefix(4).lowercased() != live.prefix(4).lowercased() { kept = text }
         live = t
     }
+
+    /// Hết một lượt nhận dạng; lượt sau bắt đầu lại từ đầu nên phần này được cất đi.
+    public mutating func close() {
+        kept = text
+        live = ""
+    }
 }

@@ -38,8 +38,25 @@ enum Demo {
                 Message(fromUser: false, text: "", commandId: "b", commandState: .running, device: "PC của Quýt"),
             ]
         case "device-empty": c.mode = .device
-        case "minibar", "minibar-ask", "minibar-pill", "minibar-orb": runs(app, name)
+        case "minibar", "minibar-ask", "minibar-red", "minibar-pill", "minibar-orb": runs(app, name)
         case "assistant": app.showAssistant = true
+        case "image-empty": c.mode = .image
+        case "image":
+            c.mode = .image
+            c.messages = [
+                Message(fromUser: true, text: "Hồ nước trên núi lúc bình minh, sương mỏng"),
+                Message(fromUser: false, text: "", by: "pollinations-flux (miễn phí) · 1:1 · Điện ảnh", image: picture()),
+            ]
+        case "code":
+            c.mode = .code
+            c.html = page
+            c.messages = [
+                Message(fromUser: true, text: "Viết trang giới thiệu cho quán cà phê Sương Sớm"),
+                Message(fromUser: false, text: "Đã viết xong trang, xem ở khung phía trên.", by: "Gemini · gemini-4-hydrogen"),
+            ]
+        case "lan": c.mode = .device; app.link.demo([], online: true, latency: 6)
+        case "video": app.settings.wallpaperAuto = .off
+        case "talk": app.draft = "Mở Chrome trên máy tính tìm giá vàng"; app.talk.demo()
         case "sound": Task { try? await Task.sleep(for: .seconds(1)); sounds.sfx("done"); sounds.track("sunset") }
         case "quota", "key", "offline":
             c.messages = [Message(fromUser: true, text: "Viết giúp mình 3 ý tưởng bài đăng cho fanpage")]
@@ -52,8 +69,9 @@ enum Demo {
             }
         default: break
         }
-        app.settings.look = name == "dark" ? .dark : name == "liquid" ? .liquid : .light
-        app.settings.theme = name == "dark" ? .black : name == "liquid" ? .sunset : .white
+        app.settings.look = name == "dark" || name == "minibar-red" ? .dark : name == "liquid" || name == "video" ? .liquid : .light
+        app.settings.theme = name == "dark" ? .black : name == "liquid" ? .sunset : name == "video" ? .classic : .white
+        app.settings.wallpaperAuto = .off
         // Báo cho screenshots.sh biết app đã chạy, vì máy CI có lúc mất cả phút để mở app.
         let ready = URL.temporaryDirectory.appending(path: "demo-ready")
         try? FileManager.default.removeItem(at: ready)
@@ -93,9 +111,28 @@ enum Demo {
         return r
     }
 
+    private static var locked: LiveRun {
+        var r = working
+        r.apply(.paused, "Trang này hỏi mật khẩu. Lumi không làm việc này, bạn tự nhập rồi bấm Tiếp tục.", CommandProgress(remaining: 200, limit: 300, control: true, guarded: "red"))
+        return r
+    }
+
+    /// Ảnh mẫu vẽ tại chỗ, để chụp mà không cần mạng.
+    private static func picture() -> String? {
+        let r = ImageRenderer(content: WallpaperArt(theme: .classic).frame(width: 512, height: 512))
+        return r.uiImage?.pngData().flatMap(Pictures.save)
+    }
+
+    private static let page = """
+    <!doctype html><html lang="vi"><meta name="viewport" content="width=device-width"><style>
+    body{margin:0;font-family:-apple-system;background:#fff7ed;color:#431407}header{padding:36px 22px;background:linear-gradient(135deg,#fdba74,#fef3c7)}
+    h1{margin:0 0 8px;font-size:30px}p{line-height:1.5}a{display:inline-block;background:#d4470c;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none}main{padding:22px}
+    </style><header><h1>Cà phê Sương Sớm</h1><p>Rang mộc mỗi sáng, mở cửa từ 6 giờ.</p><a href="#menu">Xem thực đơn</a></header><main id="menu"><h2>Hôm nay có gì</h2><p>Bạc xỉu, cà phê muối, bánh mì nướng.</p></main></html>
+    """
+
     private static func runs(_ app: AppModel, _ name: String) {
         app.settings.miniBar = name == "minibar-pill" ? .pill : name == "minibar-orb" ? .orb : .full
-        app.link.demo([name == "minibar-ask" ? ask : working], online: true)
+        app.link.demo([name == "minibar-ask" ? ask : name == "minibar-red" ? locked : working], online: true)
     }
 }
 
@@ -128,6 +165,34 @@ struct LockScreenDemo: View {
     private func card(_ run: LiveRun, asleep: Bool = false) -> some View {
         RunCard(run: run.id, device: run.device, state: .init(card: run.card(), asleep: asleep))
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+    }
+}
+
+/// Mọi nét mặt của Lumi trên một màn hình, để so với bản PC và Android.
+struct FacesDemo: View {
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 5)
+
+    var body: some View {
+        ScrollView {
+            LazyVGrid(columns: columns, spacing: 6) {
+                ForEach(0..<LumiFaces.count, id: \.self) { still(LumiFrame(face: $0, flow: 0.4)) }
+                ForEach([LumiMood.ask, .voice, .redLock, .freeze, .sleep, .curious, .agentTimer, .pause, .infinite], id: \.self) { still(LumiFrame(mood: $0, flow: 0.4)) }
+                still(done)
+            }
+            .padding(8)
+            LanMeetCard(names: ["iPhone này", "PC của Quýt", "Galaxy S24"], latency: 6, from: 4) {}
+        }
+        .background(Color.white.ignoresSafeArea())
+    }
+
+    private var done: LumiFrame {
+        var f = LumiFrame(mood: .done, flow: 0.4)
+        f.age = 1.2
+        return f
+    }
+
+    private func still(_ f: LumiFrame) -> some View {
+        Canvas { ctx, s in LumiDrawing(time: 0.4, frame: f, light: true).draw(in: ctx, size: s.width) }.aspectRatio(1, contentMode: .fit)
     }
 }
 #endif

@@ -5,6 +5,7 @@ import GlassCore
 import Photos
 import Speech
 import SwiftUI
+import UserNotifications
 
 /// Sáu mục Cài đặt, cùng thứ tự với bản PC và Android.
 enum SettingsGroup: String, CaseIterable, Identifiable {
@@ -154,7 +155,8 @@ private struct LookSections: View {
         Section {
             TextField("Tên của bạn", text: $app.settings.userName)
             Picker("Màu giao diện", selection: $app.settings.look) { ForEach(Look.allCases) { Text($0.label).tag($0) } }
-            NavigationLink { WallpaperPage() } label: { row("Hình nền", "photo", app.settings.theme.label) }
+            NavigationLink { WallpaperPage() } label: { row("Hình nền", "photo", app.settings.wallpaperAuto == .off ? app.wallpaper.label : app.settings.wallpaperAuto.label) }
+            Picker("Màu mắt Lumi", selection: $app.settings.lumiEyes) { ForEach(LumiEyes.allCases) { Text($0.label).tag($0) } }
             NavigationLink { SoundPage() } label: { row("Âm thanh", "speaker.wave.2", app.settings.soundOn ? "Bật" : "Tắt") }
         }
         Section {
@@ -277,8 +279,9 @@ private struct AccessSections: View {
                 if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) }
             }
         } header: { Text("Quyền") } footer: { Text("Quyền chưa hỏi thì iPhone sẽ hỏi khi cần dùng lần đầu.") }
-        .onAppear { rights = Self.read() }
-        .onChange(of: phase) { _, now in if now == .active { rights = Self.read() } }
+        .task { rights = await Self.read() }
+        .onChange(of: phase) { _, now in if now == .active { Task { rights = await Self.read() } } }
+        SafetySection()
         Section { NavigationLink { AssistantPage() } label: { row("Trợ lý và Siri", "waveform", "") } }
         Section {
             LabeledContent("Phiên bản", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion").map { "1.0 (\($0))" } ?? "")
@@ -299,7 +302,8 @@ private struct AccessSections: View {
         }
     }
 
-    private static func read() -> [Right] {
+    private static func read() async -> [Right] {
+        let notes = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         let mic = AVAudioApplication.shared.recordPermission
         let speech = SFSpeechRecognizer.authorizationStatus()
         let camera = AVCaptureDevice.authorizationStatus(for: .video)
@@ -307,12 +311,13 @@ private struct AccessSections: View {
         let reminders = EKEventStore.authorizationStatus(for: .reminder)
         let calendar = EKEventStore.authorizationStatus(for: .event)
         return [
-            Right(name: "Micro", icon: "mic", use: "Nghe bạn nói với Lumi", state: mic == .granted ? .on : mic == .denied ? .off : .unasked),
+            Right(name: "Micro", icon: "mic", use: "Nghe bạn nói với Lumi hoặc ra lệnh cho PC", state: mic == .granted ? .on : mic == .denied ? .off : .unasked),
             Right(name: "Nhận giọng nói", icon: "waveform", use: "Đổi lời nói thành chữ", state: speech == .authorized ? .on : speech == .notDetermined ? .unasked : .off),
-            Right(name: "Máy ảnh", icon: "camera", use: "Quét mã QR trên PC", state: camera == .authorized ? .on : camera == .notDetermined ? .unasked : .off),
+            Right(name: "Máy ảnh", icon: "camera", use: "Quét mã QR, cho PC xem hình khi bạn bật", state: camera == .authorized ? .on : camera == .notDetermined ? .unasked : .off),
             Right(name: "Thêm ảnh", icon: "photo", use: "Lưu ảnh, video nhận từ máy khác", state: photos == .authorized ? .on : photos == .notDetermined ? .unasked : .off),
             Right(name: "Lời nhắc", icon: "checklist", use: "Tạo lời nhắc khi bạn nhờ", state: reminders == .fullAccess ? .on : reminders == .notDetermined ? .unasked : .off),
             Right(name: "Lịch", icon: "calendar", use: "Thêm sự kiện khi bạn nhờ", state: calendar == .fullAccess || calendar == .writeOnly ? .on : calendar == .notDetermined ? .unasked : .off),
+            Right(name: "Thông báo", icon: "bell", use: "Báo việc xong hoặc cần duyệt", state: notes == .authorized || notes == .provisional ? .on : notes == .notDetermined ? .unasked : .off),
             Right(name: "Hoạt động trực tiếp", icon: "lock.iphone", use: "Tiến độ trên màn hình khóa", state: ActivityAuthorizationInfo().areActivitiesEnabled ? .on : .off),
         ]
     }
@@ -323,18 +328,36 @@ struct WallpaperPage: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
 
     var body: some View {
+        @Bindable var app = app
         ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Tự đổi hình nền").font(.subheadline.weight(.medium))
+                Picker("Tự đổi hình nền", selection: $app.settings.wallpaperAuto) { ForEach(WallpaperAuto.allCases) { Text($0.label).tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden()
+                Text(note).font(.footnote).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16).padding(.top, 12)
             LazyVGrid(columns: columns, spacing: 16) { ForEach(Theme.allCases) { tile($0) } }.padding(16)
         }
+        .onChange(of: app.settings.wallpaperAuto) { sounds.sfx("theme_switch") }
         .navigationTitle("Hình nền").navigationBarTitleDisplayMode(.inline)
     }
 
+    private var note: String {
+        switch app.settings.wallpaperAuto {
+        case .off: return "Năm nền cuối là hình động, tự đứng yên khi iPhone tiết kiệm pin."
+        case .time: return "Sáng Đào, chiều Chiều xanh, tối Hoàng hôn, khuya Đêm LŪMEN."
+        case .mode: return "Mỗi chế độ một nền: Chat, Tạo ảnh, Agent, Code Web, Máy tính."
+        }
+    }
+
     private func tile(_ t: Theme) -> some View {
-        let on = app.settings.theme == t
+        let on = app.wallpaper == t
         let shape = RoundedRectangle(cornerRadius: 16)
         return Button {
-            app.settings.theme = t
-            sounds.sfx("theme_switch")
+            // Đang tự đổi thì công tắc ở trên đã có tiếng.
+            if app.settings.wallpaperAuto == .off { sounds.sfx("theme_switch") }
+            app.pickWallpaper(t)
         } label: {
             VStack(spacing: 6) {
                 WallpaperArt(theme: t).frame(height: 128).clipShape(shape)
@@ -410,8 +433,11 @@ struct ModelsPage: View {
     var body: some View {
         @Bindable var app = app
         List {
-            Section("Chat và trợ lý giọng nói") { picker($app.settings.chatModel) }
+            Section("Chat, Code Web và trợ lý giọng nói") { picker($app.settings.chatModel) }
             Section("Agent") { picker($app.settings.agentModel) }
+            Section {
+                Picker("Nguồn", selection: $app.settings.imageModel) { ForEach(ImageMaker.models, id: \.self) { Text(ImageMaker.label($0)).tag($0) } }
+            } header: { Text("Tạo ảnh") } footer: { Text("Nguồn này lỗi thì Lumi tự thử nguồn khác. Lời mô tả ảnh được gửi tới nguồn đang dùng.") }
         }
         .navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
     }
@@ -575,6 +601,27 @@ private struct PinSection: View {
             }
             busy = false
         }
+    }
+}
+
+/// Hỏi Face ID và báo việc xong.
+private struct SafetySection: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        @Bindable var app = app
+        Section {
+            Toggle("Hỏi Face ID trước khi cho phép", systemImage: "faceid", isOn: Binding(get: { app.settings.faceID }, set: { on in
+                guard !on else {
+                    app.settings.faceID = true
+                    return
+                }
+                // Tắt lớp bảo vệ thì cũng phải đúng là chủ máy.
+                Task { if await Owner.confirm("Xác nhận để tắt việc hỏi Face ID.") { app.settings.faceID = false } }
+            }))
+            Toggle("Báo khi xong việc hoặc cần duyệt", systemImage: "bell", isOn: $app.settings.notify)
+        } footer: { Text("Áp dụng cho các việc iPhone giao sang PC. Bấm Cho phép trên màn hình khóa thì iPhone luôn bắt mở khóa trước. iOS cho app ngủ sau vài chục giây, nên việc rất dài có thể chỉ báo khi bạn mở lại app.") }
+        .onChange(of: app.settings.notify) { _, on in if on { Notifier.ask() } }
     }
 }
 

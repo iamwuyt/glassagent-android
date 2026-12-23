@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import UIKit
 
 /// API key và mã ghép nối nằm trong Keychain của iPhone, không ghi ra tệp thường.
 enum Keychain {
@@ -28,6 +29,26 @@ enum Keychain {
         q[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
+}
+
+/// Ảnh Lumi đã vẽ, mỗi ảnh một tệp trong thư mục riêng của app.
+enum Pictures {
+    static func url(_ name: String) -> URL { folder.appending(path: name) }
+
+    private static var folder: URL { URL.applicationSupportDirectory.appending(path: "images") }
+
+    /// Trả về tên tệp; nil nếu dữ liệu không phải ảnh hoặc không ghi được.
+    static func save(_ data: Data) -> String? {
+        guard UIImage(data: data) != nil else { return nil }
+        let name = UUID().uuidString + ".img"
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: url(name), options: .atomic)
+            return name
+        } catch { return nil }
+    }
+
+    static func delete(_ names: [String]) { names.forEach { try? FileManager.default.removeItem(at: url($0)) } }
 }
 
 /// Lưu JSON trong thư mục riêng của app.

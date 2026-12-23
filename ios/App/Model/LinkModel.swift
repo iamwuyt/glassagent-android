@@ -58,6 +58,9 @@ final class LinkModel {
     private(set) var runs: [LiveRun] = []
     var notice = ""
 
+    /// Micro và máy ảnh của iPhone cho PC dùng.
+    @ObservationIgnored private(set) lazy var senses = PcSenses(link: self)
+
     @ObservationIgnored private unowned let app: AppModel
     @ObservationIgnored private var link: PcLink!
     @ObservationIgnored private var keyAsked: String?
@@ -67,6 +70,7 @@ final class LinkModel {
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
     @ObservationIgnored private let lockScreen = RunActivityCenter()
+    @ObservationIgnored private var sendingFrame = false
 
     init(app: AppModel) {
         self.app = app
@@ -150,9 +154,10 @@ final class LinkModel {
         background = .invalid
     }
 
-    /// iOS chỉ cho chạy nền thêm vài chục giây: đủ để xong nốt tệp nhỏ hoặc nhận kết quả lệnh ngắn.
+    /// iOS chỉ cho chạy nền thêm vài chục giây: đủ để xong nốt tệp nhỏ, câu trả lời đang chờ hoặc nhận kết quả lệnh ngắn.
     func enterBackground() {
-        guard online, background == .invalid else { return }
+        senses.stopAll()
+        guard online || !app.busyIds.isEmpty, background == .invalid else { return }
         background = UIApplication.shared.beginBackgroundTask { [weak self] in
             guard let self else { return }
             for run in self.runs { self.lockScreen.show(run, online: true, asleep: true) }
@@ -181,6 +186,7 @@ final class LinkModel {
                 latency = 0
                 if keyAsked != nil { keyNote = "Mất kết nối giữa chừng."; keyAsked = nil }
                 for i in runs.indices { runs[i].pending = false }
+                senses.stopAll()
             }
         case .pairing(let p):
             pairing = p
@@ -241,6 +247,7 @@ final class LinkModel {
         saveRuns()
         if let run = runs.last { lockScreen.show(run, online: online) }
         sounds.sfx("step")
+        Notifier.ask()
         Task {
             var payload: JSONObject = ["cmdId": cmd]
             if let playbook { payload["playbookId"] = playbook.id } else if let skill { payload["skillId"] = skill.id } else { payload["prompt"] = prompt }
@@ -270,9 +277,30 @@ final class LinkModel {
             m.failed = state == .error || state == .rejected
         }
         if changed {
-            sounds.play(Cue.command(state))
+            // Tầng Đỏ có tiếng riêng để biết đây là việc phải tự làm.
+            sounds.play(runs.first { $0.id == id }?.guarded == "red" ? Cue.sfx("red_siren_calm") : Cue.command(state))
+            announce(id, state)
             app.assistant.commandChanged(id, state, message)
             if state == .done { app.celebrate() }
+        }
+    }
+
+    /// Báo ra màn hình khóa khi lệnh xong hoặc cần người dùng, chỉ khi app đang ẩn.
+    private func announce(_ id: String, _ state: CommandState) {
+        guard app.settings.notify, let run = runs.first(where: { $0.id == id }), state.finished || state == .approval || run.guarded != nil else { return }
+        let c = run.card()
+        let owner = app.conversations.first { $0.messages.contains { $0.commandId == id } }
+        // Cùng một lệnh thì tin mới thay tin cũ.
+        Notifier.post(c.title, c.line, open: owner?.id, id: id)
+    }
+
+    /// Một khung hình máy ảnh cho PC. Mạng chậm thì bỏ bớt khung thay vì dồn lại.
+    func sendFrame(_ jpeg: Data) {
+        guard online, !sendingFrame else { return }
+        sendingFrame = true
+        Task {
+            await link.send("remote_camera_frame", ["jpegBase64": jpeg.base64EncodedString()])
+            sendingFrame = false
         }
     }
 
@@ -301,10 +329,20 @@ final class LinkModel {
     }
 
     func control(_ id: String, _ action: RunAction) {
+        guard let run = runs.first(where: { $0.id == id }), !run.pending else { return }
+        guard action == .allow, app.settings.faceID else { return perform(id, action, run.ask) }
+        sounds.sfx("shield_pulse")
+        Task {
+            // Hỏi đúng chủ máy trước khi cho phép; câu hỏi đã đổi trong lúc chờ thì thôi.
+            guard await Owner.confirm("Xác nhận để cho phép việc này trên \(run.device)."), runs.first(where: { $0.id == id })?.ask == run.ask else { return }
+            perform(id, action, run.ask)
+        }
+    }
+
+    private func perform(_ id: String, _ action: RunAction, _ ask: String) {
         guard let i = runs.firstIndex(where: { $0.id == id }), !runs[i].pending else { return }
         runs[i].pending = true
         sounds.sfx(action == .allow ? "approve_ok" : action == .resume ? "resume" : action == .pause ? "blink" : "reject_cancel")
-        let ask = runs[i].ask
         Task {
             if !(await send(id, action, ask)) { notice = "Chưa gửi được, đang nối lại với PC." }
             // PC im lặng thì mở lại nút để bấm tiếp.
@@ -337,8 +375,10 @@ final class LinkModel {
     }
 
     #if DEBUG
-    func demo(_ list: [LiveRun], online: Bool) {
+    func demo(_ list: [LiveRun], online: Bool, latency: Int = 0, peers: [Peer] = []) {
         runs = list
+        self.latency = latency
+        self.peers = peers
         if online { state = .online(host: "192.168.1.42", secure: true) }
     }
     #endif

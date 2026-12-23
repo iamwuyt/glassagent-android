@@ -78,8 +78,10 @@ struct SplashFrame: View {
         if open > 0 {
             var layer = ctx
             layer.opacity = open
-            let blink = 1 - SplashPose.ramp(ms, SplashPose.title - 60, SplashPose.ready - 40)
-            LumiDrawing(time: ms / 1000, mood: .happy, light: light, speed: 1, blink: blink, symbols: false).draw(in: layer, size: size)
+            var frame = LumiFrame(flow: ms / 1000)
+            // Mắt mở ra cùng lúc lời chào hiện.
+            frame.lidY = 0.08 + 0.92 * SplashPose.ramp(ms, SplashPose.title - 60, SplashPose.ready - 40)
+            LumiDrawing(time: ms / 1000, frame: frame, light: light, symbols: false).draw(in: layer, size: size)
         }
     }
 }

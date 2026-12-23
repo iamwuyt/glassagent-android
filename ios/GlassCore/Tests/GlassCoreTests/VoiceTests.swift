@@ -50,6 +50,9 @@ final class VoiceTests: XCTestCase {
         var h = HeardText()
         for t in ["mở", "mở chrome", "mở Chrome tìm giá vàng hôm nay", "rồi", "rồi ghi lại vào sổ"] { h.update(t) }
         XCTAssertEqual(h.text, "mở Chrome tìm giá vàng hôm nay rồi ghi lại vào sổ")
+        h.close()
+        h.update("rồi ghi lại nữa")
+        XCTAssertEqual(h.text, "mở Chrome tìm giá vàng hôm nay rồi ghi lại vào sổ rồi ghi lại nữa")
         var same = HeardText()
         for t in ["mở Chrome tìm giá vàng", "mở Chrome", "mở Chrome tìm giá bạc", ""] { same.update(t) }
         XCTAssertEqual(same.text, "mở Chrome tìm giá bạc")

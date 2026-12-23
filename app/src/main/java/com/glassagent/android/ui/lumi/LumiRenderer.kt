@@ -20,7 +20,7 @@ import kotlin.math.sin
 
 /**
  * Vẽ Lumi: vòng kính nhiều lớp và đôi mắt. Mọi số đo theo khung thiết kế 260 đơn vị.
- * Cùng công thức với desktop/src/lumi/drawLumi.js và ios/App/Views/LumiView.swift; sửa một nơi thì sửa cả ba.
+ * Cùng công thức với desktop/src/lumi/drawLumi.js và ios/Shared/LumiDrawing.swift; sửa một nơi thì sửa cả ba.
  */
 class LumiRenderer {
     /** Lệch pha, lệch bán kính, bề rộng, màu đầu, màu cuối. */

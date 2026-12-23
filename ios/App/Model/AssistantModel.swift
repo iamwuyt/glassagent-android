@@ -42,6 +42,9 @@ final class AssistantModel {
         heard = ""
         needsPermission = false
         phase = .listening
+        // Micro chỉ phục vụ được một nơi.
+        app.link.senses.setMic(false)
+        app.talk.cancel()
         sounds.stopMusic()
         sounds.sfx("voice")
         job = Task {
@@ -55,6 +58,8 @@ final class AssistantModel {
                         if text.isEmpty { phase = .idle } else { handle(text) }
                     }
                 )
+            } catch is CancellationError {
+                // Đã đóng khung trợ lý hoặc nghe lại từ đầu trong lúc chờ xin quyền.
             } catch {
                 listener.stop()
                 let p = error as? Listener.Problem

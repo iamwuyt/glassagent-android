@@ -1,0 +1,268 @@
+import GlassCore
+import PhotosUI
+import SwiftUI
+
+/// Ô nhập, nút gửi và các tùy chọn của từng chế độ.
+struct Composer: View {
+    @Environment(AppModel.self) private var app
+    @Environment(LinkModel.self) private var link
+    @State private var picks: [PhotosPickerItem] = []
+    @State private var picking = false
+    @FocusState private var focused: Bool
+    let openFiles: () -> Void
+
+    var body: some View {
+        let device = app.current.mode == .device
+        VStack(spacing: 8) {
+            if device && (link.senses.micOn || link.senses.cameraOn) { SensesCard() }
+            if device && link.targets.count > 1 { targetPicker }
+            if app.current.mode == .image { imageOptions }
+            if app.talk.active { talkHint }
+            if !app.pendingImages.isEmpty { attachments }
+            HStack(alignment: .bottom, spacing: 8) {
+                field(hint).tourSpot("input")
+                if app.busy {
+                    circle("stop.fill", "Dừng") {
+                        app.stop()
+                        sounds.sfx("reject_cancel")
+                    }
+                } else {
+                    SendButton { focused = nothing; app.send() }.tourSpot("send")
+                }
+            }
+        }
+        .padding(.horizontal, 14).padding(.bottom, 8)
+        .photosPicker(isPresented: $picking, selection: $picks, maxSelectionCount: app.current.mode == .image ? 1 : 4, matching: .images)
+        .onChange(of: picks) { _, items in
+            guard !items.isEmpty else { return }
+            picks = []
+            Task {
+                if app.current.mode == .image { app.pendingImages = [] } // chỉ dùng một ảnh tham chiếu
+                for i in items {
+                    if let d = try? await i.loadTransferable(type: Data.self), let jpeg = Self.shrink(d) { app.pendingImages.append(jpeg) }
+                }
+                sounds.sfx("file_drop")
+            }
+        }
+        .onChange(of: link.targets.map(\.id)) { _, ids in
+            if link.online && !ids.contains(app.settings.target) { app.settings.target = "pc" }
+        }
+    }
+
+    private var hint: String {
+        switch app.current.mode {
+        case .chat: return "Hỏi Lumi…"
+        case .image: return "Mô tả ảnh muốn vẽ…"
+        case .agent: return "Giao việc cho Lumi…"
+        case .code: return app.current.html == nil ? "Mô tả trang web…" : "Muốn sửa gì trên trang?"
+        case .device: return "Ra lệnh cho \(link.name(of: app.settings.target))…"
+        }
+    }
+
+    private var nothing: Bool { app.draft.trimmed.isEmpty && app.pendingImages.isEmpty }
+
+    private func field(_ hint: String) -> some View {
+        @Bindable var app = app
+        return HStack(alignment: .bottom, spacing: 2) {
+            if !app.current.messages.isEmpty {
+                LumiView(size: 28, light: app.settings.look.scheme(over: app.wallpaper) == .light, mood: app.lumiMood, activity: app.draft)
+                    .padding(.leading, 8).frame(height: 50)
+            }
+            plusMenu
+            TextField(hint, text: $app.draft, axis: .vertical).lineLimit(1...6).focused($focused).padding(.vertical, 14)
+            if nothing && link.online {
+                Text(verbatim: link.latency > 0 ? "LAN \(link.latency) ms" : "LAN").font(.caption2.weight(.medium)).monospacedDigit()
+                    .foregroundStyle(.secondary).fixedSize().frame(height: 50)
+                    .accessibilityLabel("Đang nối máy tính")
+            }
+            if nothing && !app.busy && !app.talk.active {
+                Button { focused = false; app.showAssistant = true } label: {
+                    Image(systemName: "mic").font(.system(size: 18, weight: .medium)).frame(width: 42, height: 50).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Nói với Lumi")
+            }
+        }
+        .padding(.horizontal, 6)
+        .glass(RoundedRectangle(cornerRadius: 25))
+    }
+
+    private func circle(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(width: 50, height: 50).background(Color.lumiOrange, in: Circle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(label)
+    }
+
+    private var plusMenu: some View {
+        Menu {
+            @Bindable var app = app
+            switch app.current.mode {
+            case .device:
+                Button("Gửi ảnh, video", systemImage: "photo.on.rectangle") { openFiles() }
+                Button("Gửi nội dung vừa sao chép", systemImage: "doc.on.clipboard") { link.sendClipboard() }
+                Toggle("Micro cho PC", systemImage: "mic", isOn: Binding(get: { link.senses.micOn }, set: { link.senses.setMic($0) })).disabled(!link.online)
+                Toggle("Máy ảnh cho PC", systemImage: "camera", isOn: Binding(get: { link.senses.cameraOn }, set: { link.senses.setCamera($0) })).disabled(!link.online)
+            case .image:
+                Button("Ảnh tham chiếu (cần key Gemini)", systemImage: "photo") { picking = true }
+            case .chat, .agent, .code:
+                Button("Đính kèm ảnh", systemImage: "photo") { picking = true }
+                Toggle("Tìm kiếm trên mạng (Gemini)", systemImage: "globe", isOn: $app.settings.web)
+                Toggle("Suy nghĩ kỹ", systemImage: "brain", isOn: Binding(get: { app.settings.think }, set: { on in
+                    if on { sounds.sfx("ambient_zen_bg") }
+                    app.settings.think = on
+                }))
+            }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).frame(width: 42, height: 50).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel("Thêm")
+    }
+
+    private var talkHint: some View {
+        HStack(spacing: 10) {
+            Text(app.talk.hint).font(.footnote.weight(.medium))
+            if app.talk.phase == .locked { Button("Hủy") { app.talk.cancel() }.font(.footnote.weight(.semibold)).tint(.lumiAccent) }
+        }
+        .padding(.horizontal, 16).frame(height: 36).glass(Capsule())
+        .transition(.opacity)
+    }
+
+    /// Khung hình và phong cách của ảnh sắp vẽ.
+    private var imageOptions: some View {
+        @Bindable var app = app
+        let ratio = ImageMaker.ratios.first { $0.0 == app.settings.imageRatio } ?? ImageMaker.ratios[0]
+        return HStack(spacing: 8) {
+            option("\(ratio.1) \(ratio.0)", "aspectratio", "Khung hình") {
+                Picker("Khung hình", selection: $app.settings.imageRatio) { ForEach(ImageMaker.ratios, id: \.0) { Text("\($0.1) \($0.0)").tag($0.0) } }
+            }
+            option(app.settings.imageStyle, "paintbrush", "Phong cách") {
+                Picker("Phong cách", selection: $app.settings.imageStyle) { ForEach(ImageMaker.styles, id: \.self) { Text($0).tag($0) } }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func option<Choices: View>(_ text: String, _ icon: String, _ name: String, @ViewBuilder _ choices: () -> Choices) -> some View {
+        Menu(content: choices) {
+            Label(text, systemImage: icon).font(.footnote.weight(.medium)).padding(.horizontal, 14).frame(height: 36).contentShape(Capsule())
+        }
+        .buttonStyle(.plain).glass(Capsule(), interactive: true)
+        .accessibilityLabel("\(name): \(text)")
+    }
+
+    private var targetPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(link.targets) { p in
+                    let on = p.id == app.settings.target
+                    Button { app.settings.target = p.id } label: {
+                        Label(p.name, systemImage: p.platform == "pc" ? "desktopcomputer" : "iphone.gen2")
+                            .font(.footnote.weight(on ? .semibold : .regular)).padding(.horizontal, 14).frame(height: 36)
+                            .foregroundStyle(on ? Color.lumiAccent : Color.primary)
+                    }
+                    .buttonStyle(.plain).glass(Capsule(), interactive: true)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
+        .scrollClipDisabled()
+    }
+
+    private var attachments: some View {
+        HStack {
+            ForEach(Array(app.pendingImages.enumerated()), id: \.offset) { i, d in
+                if let img = UIImage(data: d) {
+                    Image(uiImage: img).resizable().scaledToFill().frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(alignment: .topTrailing) {
+                            Button { app.pendingImages.remove(at: i) } label: { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.6)) }
+                                .accessibilityLabel("Bỏ ảnh")
+                        }
+                }
+            }
+            Spacer()
+        }
+    }
+
+    /// Thu nhỏ còn tối đa 1600 điểm ảnh để gửi nhanh và không vượt giới hạn của hãng.
+    private static func shrink(_ d: Data) -> Data? {
+        guard let img = UIImage(data: d) else { return nil }
+        let k = min(1, 1600 / max(img.size.width, img.size.height))
+        let size = CGSize(width: img.size.width * k, height: img.size.height * k)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+    }
+}
+
+/// Chạm để gửi, giữ để nói. Đang nói mà vuốt lên thì khóa lại, chạm lần nữa để gửi.
+private struct SendButton: View {
+    @Environment(AppModel.self) private var app
+    /// Đoạn ngón tay đã vuốt lên; nil khi không chạm. iOS tự trả về nil cả khi thao tác bị ngắt giữa chừng.
+    @GestureState private var lift: Double?
+    @State private var touch = Touch.tap
+    let send: () -> Void
+
+    /// Lần chạm này để làm gì: gửi chữ, giữ để nói, hay gửi lời đang nói lúc đã khóa.
+    private enum Touch { case tap, talk, unlock }
+
+    private static let holdAfter = 0.35
+    private static let lockAt = 56.0
+
+    var body: some View {
+        let talk = app.talk
+        Image(systemName: talk.active ? "waveform" : "arrow.up")
+            .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+            .frame(width: 50, height: 50).background(Color.lumiOrange, in: Circle())
+            .scaleEffect(talk.active ? 1.14 : lift == nil ? 1 : 0.94)
+            .animation(.spring(duration: 0.25), value: talk.active)
+            .overlay(alignment: .top) {
+                if talk.phase == .held { Image(systemName: "lock").font(.footnote.weight(.semibold)).foregroundStyle(Color.lumiAccent).offset(y: -30 - min(18, (lift ?? 0) / 3)) }
+            }
+            .contentShape(Circle())
+            .gesture(
+                DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                    .updating($lift) { v, lift, _ in lift = max(0, -v.translation.height) }
+                    .onEnded { v in
+                        switch touch {
+                        case .tap: if !talk.active, hypot(v.translation.width, v.translation.height) < 30 { send() }
+                        case .talk: break
+                        case .unlock: talk.release()
+                        }
+                    }
+            )
+            .onChange(of: lift == nil) { _, idle in if !idle { touch = talk.phase == .locked ? .unlock : .tap } }
+            .task(id: lift == nil) {
+                guard lift != nil else {
+                    if talk.phase == .held { talk.release() }
+                    return
+                }
+                guard (try? await Task.sleep(for: .seconds(Self.holdAfter))) != nil, touch == .tap, !talk.active else { return }
+                touch = .talk
+                talk.begin()
+            }
+            .onChange(of: lift) { _, now in if let now, now > Self.lockAt { talk.lock() } }
+            .accessibilityElement().accessibilityAddTraits(.isButton)
+            .accessibilityLabel(talk.active ? "Gửi lời vừa nói" : "Gửi").accessibilityHint("Giữ để nói")
+            .accessibilityAction { if talk.active { talk.release() } else { send() } }
+    }
+}
+
+/// Micro hoặc máy ảnh đang phục vụ PC. Luôn hiện khi đang bật, để người dùng biết và tắt được ngay.
+private struct SensesCard: View {
+    @Environment(LinkModel.self) private var link
+
+    var body: some View {
+        let s = link.senses
+        HStack(spacing: 12) {
+            if s.cameraOn { CameraPreview(session: s.session).frame(width: 48, height: 64).clipShape(RoundedRectangle(cornerRadius: 12)).accessibilityHidden(true) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(s.micOn && s.cameraOn ? "PC đang dùng micro và máy ảnh" : s.micOn ? "PC đang dùng micro" : "PC đang dùng máy ảnh").font(.footnote.weight(.semibold))
+                Text(s.micOn ? (s.hearing.isEmpty ? "Mỗi câu bạn nói thành một lệnh cho PC." : s.hearing) : "PC thấy hình này, mỗi giây vài khung.").font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 4)
+            Button("Tắt") { s.stopAll() }.font(.footnote.weight(.semibold)).tint(.lumiAccent)
+        }
+        .padding(12)
+        .glass(RoundedRectangle(cornerRadius: 22))
+    }
+}

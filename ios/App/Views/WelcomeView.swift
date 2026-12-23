@@ -8,6 +8,7 @@ struct IntroView: View {
 
     /// Xem hết đoạn mở đầu thì tự vào app sau chừng này giây, không bắt bấm nút.
     private static let linger = 1.6
+    private static let stings = ["minimal": "intro_zen", "dynamic": "intro_pulse", "cute": "intro_cute", "cinematic": "intro_cine"]
     private static let ink = Color(hex: 0x0F172A)
     private static let soft = Color(hex: 0x475569)
 
@@ -49,6 +50,8 @@ struct IntroView: View {
     private func play() async {
         began = Date()
         sounds.track(intro.track)
+        // Đang tắt nhạc thì vẫn có một tiếng mở màn ngắn hợp với từng đoạn.
+        if AppModel.shared.settings.musicVolume <= 0 { sounds.sfx(Self.stings[intro.id] ?? "intro_zen") }
         for (i, b) in intro.beats.enumerated() {
             guard await wait(until: b.at) else { return }
             withAnimation(.easeOut(duration: 0.42)) { beat = i }
@@ -114,10 +117,11 @@ struct IntroView: View {
         eyes.step()
         let gaze = pose.follow ? eyes.now : CGPoint(x: pose.gaze, y: 0)
         if awake { pose.sparkles = true }
-        let drawing = LumiDrawing(
-            time: date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600), mood: awake ? .smile : intro.beats[beat].mood,
-            light: true, speed: pose.speed, blink: 0, symbols: true, pose: pose, gaze: gaze
-        )
+        let time = date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600)
+        var look = LumiFrame(mood: awake ? .smile : intro.beats[beat].mood, flow: time * pose.speed)
+        look.gazeX = gaze.x
+        look.gazeY = gaze.y
+        let drawing = LumiDrawing(time: time, frame: look, light: true, pose: pose)
         return Canvas { ctx, s in drawing.draw(in: ctx, size: s.width) }
             .rotationEffect(.radians(pose.tilt))
             .scaleEffect(x: pose.scaleX, y: pose.scaleY)

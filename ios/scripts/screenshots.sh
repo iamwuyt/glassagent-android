@@ -8,7 +8,7 @@ xcrun simctl status_bar booted override --time 9:41 --batteryState charged --bat
 xcrun simctl install booted "$app"
 mkdir -p shots
 ready="$(xcrun simctl get_app_container booted com.glassagent.ios data)/tmp/demo-ready"
-for name in empty intro tour tour-send chat agent device device-empty assistant sound files history quota key offline liquid dark splash minibar minibar-ask minibar-pill minibar-orb live settings-model settings-skills settings-link settings-look settings-log settings-access; do
+for name in empty faces lan intro tour tour-send chat image-empty image code talk video agent device device-empty assistant sound files history quota key offline liquid dark splash minibar minibar-ask minibar-red minibar-pill minibar-orb live settings-model settings-skills settings-link settings-look settings-log settings-access; do
   xcrun simctl terminate booted com.glassagent.ios 2>/dev/null || true
   rm -f "$ready"
   xcrun simctl launch booted com.glassagent.ios -demo "$name" >/dev/null
