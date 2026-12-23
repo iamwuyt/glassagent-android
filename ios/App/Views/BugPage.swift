@@ -10,7 +10,7 @@ struct BugPage: View {
     var body: some View {
         Form {
             WriteSection(note: $note)
-            if app.bugs.account == nil { ConnectSection { note = .init(text: "Đã nối kho \(app.bugs.account?.repo ?? "").", ok: true) } }
+            if app.bugs.account == nil { ConnectSection { note = BugModel.Note(text: "Đã nối kho \(app.bugs.account?.repo ?? "").", ok: true) } }
             sent
         }
         .scrollDismissesKeyboard(.interactively)
@@ -122,7 +122,7 @@ private struct ConnectSection: View {
             Text("3. Dán mã vào đây. Mã chỉ nằm trên các máy của bạn.")
             SecureField("github_pat_...", text: $token).textInputAutocapitalization(.never).autocorrectionDisabled()
             TextField("Tên kho", text: $repo).textInputAutocapitalization(.never).autocorrectionDisabled()
-            if !error.isEmpty { NoteText(note: .init(text: error)) }
+            if !error.isEmpty { NoteText(note: BugModel.Note(text: error)) }
             BusyButton(title: "Kiểm tra và lưu", busy: "Đang kiểm tra kho...") {
                 do {
                     try await app.bugs.connect(token: token, repo: repo)
