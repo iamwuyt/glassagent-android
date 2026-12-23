@@ -121,6 +121,39 @@ public enum LocalClock {
         return day >= start ? day : date(year + 1, p[1], p[0])
     }
 
+    /// "2026-12-23", dùng làm khóa của ngày.
+    public static func stamp(_ d: Date, _ cal: Calendar = .local) -> String {
+        let c = cal.dateComponents([.year, .month, .day], from: d)
+        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+    }
+
+    /// Đầu ngày của "2026-12-23".
+    public static func date(_ stamp: String, _ cal: Calendar = .local) -> Date? {
+        let p = stamp.split(separator: "-").compactMap { Int($0) }
+        return p.count == 3 ? cal.date(from: DateComponents(year: p[0], month: p[1], day: p[2])) : nil
+    }
+
+    /// Lần tới sau `now` của ngày `day` hằng tháng, đúng `hour` giờ `minute` phút. Tháng thiếu ngày thì lấy ngày cuối tháng.
+    public static func monthly(_ day: Int, hour: Int, minute: Int, now: Date, _ cal: Calendar = .local) -> Date {
+        var c = cal.dateComponents([.year, .month], from: now)
+        while true {
+            let first = cal.date(from: c)!, last = cal.range(of: .day, in: .month, for: first)!.count
+            let at = cal.date(from: DateComponents(year: c.year, month: c.month, day: min(day, last), hour: hour, minute: minute))!
+            if at > now { return at }
+            c = cal.dateComponents([.year, .month], from: cal.date(byAdding: .month, value: 1, to: first)!)
+        }
+    }
+
+    /// Lần tới sau `now` lúc `hour` giờ `minute` phút, của các ngày trong tuần `days` (thứ hai là 0). Rỗng là mọi ngày.
+    public static func daily(hour: Int, minute: Int, now: Date, days: Set<Int> = [], _ cal: Calendar = .local) -> Date {
+        for n in 0...7 {
+            let day = cal.date(byAdding: .day, value: n, to: cal.startOfDay(for: now))!
+            let at = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day)!
+            if at > now, days.isEmpty || days.contains((cal.component(.weekday, from: day) + 5) % 7) { return at }
+        }
+        return now
+    }
+
     /// 1500 thành "25 phút", 5400 thành "1 giờ 30 phút".
     public static func spokenLength(_ s: Int) -> String {
         let parts = [(s / 3600, "giờ"), (s / 60 % 60, "phút"), (s % 60, "giây")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }

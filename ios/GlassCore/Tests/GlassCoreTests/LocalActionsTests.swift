@@ -55,13 +55,12 @@ final class LocalActionsTests: XCTestCase {
     }
 
     func testCoreActionsAndTiers() {
-        let all = (1...200).map { String(format: "%02d", $0) }
+        let all = (1...500).map { String(format: "%02d", $0) }
         XCTAssertTrue(Set(all).isSubset(of: actions.names.keys))
-        // Đúng những việc iPhone làm được, theo cột "on" trong rules.json.
-        let core = (Array(1...10) + Array(31...38) + Array(41...51) + [59, 61, 62, 66, 68, 69] + Array(71...94) + [96, 97, 99, 100]).map { String(format: "%02d", $0) }
-        let second = ([101, 107, 110, 121, 124, 126, 127, 129, 131, 134, 137, 138, 139, 142, 144, 145, 146, 151] + Array(153...158) + Array(160...173) + [175, 179] + Array(181...200)).map(String.init)
-        XCTAssertEqual(Set(core + second + ["283"]), Set(actions.tiers.keys))
-        XCTAssertEqual(Set(actions.tiers.filter { $0.value == "orange" }.keys), ["79", "84", "86", "139", "184"])
+        // Cột "on" của rules.json là danh sách việc iPhone làm được; những con số chốt ở đây để không việc nào lặng lẽ biến mất.
+        XCTAssertEqual(Set((1...500).map { String(format: "%02d", $0) }), Set(actions.names.keys))
+        XCTAssertEqual(Set(actions.tiers.values), ["green", "orange"])
+        XCTAssertEqual(actions.tiers.count, 291)
     }
 
     func testUndoFollowsTheSharedRules() {
@@ -120,11 +119,66 @@ final class LocalActionsTests: XCTestCase {
             case "to_url": XCTAssertEqual(LocalText.toUrl(give), row.str("out"))
             case "from_url": XCTAssertEqual(LocalText.fromUrl(give), row["out"] as? String, give)
             case "unix": XCTAssertEqual(LocalText.unixSeconds(give), (row["out"] as? NSNumber)?.doubleValue, give)
+            case "emails": XCTAssertEqual(LocalText.emails(give), row.str("out"))
+            case "phones": XCTAssertEqual(LocalText.phones(give), row.str("out"))
+            case "all_links": XCTAssertEqual(LocalText.allLinks(give), row.str("out"))
+            case "no_tone": XCTAssertEqual(LocalText.noTone(give), row.str("out"))
+            case "slug": XCTAssertEqual(LocalText.slug(give), row.str("out"))
+            case "one_line": XCTAssertEqual(LocalText.oneLine(give), row.str("out"))
+            case "number_lines": XCTAssertEqual(LocalText.numberLines(give), row.str("out"))
+            case "no_html": XCTAssertEqual(LocalText.noHtml(give), row.str("out"))
+            case "numbers": XCTAssertEqual(LocalText.numbers(give), (row["out"] as? [NSNumber])?.map(\.doubleValue), give)
             default: XCTAssertEqual(row.str("do"), "suggest")
             }
         }
         XCTAssertEqual(LocalText.short("a\n b", 5), "a b")
         XCTAssertEqual(LocalText.short("abcdef", 4), "abc…")
+    }
+
+    func testSumsMatchThePc() throws {
+        for row in data.list("sums") {
+            let give = row["in"] as! [Any]
+            func n(_ i: Int) -> Int { (give[i] as! NSNumber).intValue }
+            func d(_ i: Int) -> Double { (give[i] as! NSNumber).doubleValue }
+            func t(_ i: Int) -> String { give[i] as! String }
+            let out: Any?
+            switch row.str("do") {
+            case "margin": out = LocalSums.margin(n(0), n(1))
+            case "price": out = LocalSums.price(n(0), d(1))
+            case "saving": out = LocalSums.saving(n(0), d(1), d(2))
+            case "loan": out = LocalSums.loan(n(0), d(1), d(2))
+            case "per_unit": out = LocalSums.perUnit(n(0), d(1), t(2), n(3), d(4), t(5))
+            case "frame": out = LocalSums.frame(n(0), n(1))
+            case "side": out = LocalSums.side(n(0), n(1), n(2), t(3))
+            case "color": out = LocalSums.color([n(0), n(1), n(2)])
+            case "read_color": out = LocalSums.readColor(t(0))
+            case "column": out = LocalSums.column((give[0] as! [NSNumber]).map(\.doubleValue))
+            case "travel": out = LocalSums.travel(d(0), d(1))
+            case "bmi": out = LocalSums.bmi(d(0), d(1))
+            case "water_need": out = LocalSums.waterNeed(d(0))
+            case "cycles": out = LocalSums.cycles(n(0), wake: (give[1] as! NSNumber).boolValue)
+            case "streak": out = LocalSums.streak(give[0] as! [String], today: t(1))
+            case "contrast": out = LocalSums.contrast(give[0] as! [Int], give[1] as! [Int])
+            case "gpa": out = LocalSums.gpa(t(0))
+            case "money_words": out = LocalText.moneyWords(n(0))
+            case "around_lines": out = LocalText.aroundLines(t(0), t(1), end: (give[2] as! NSNumber).boolValue)
+            case "group_of": out = LocalSums.group(of: t(0), actions.spend)
+            default: return XCTFail(row.str("do"))
+            }
+            func text(_ v: Any?) -> String { v.map { $0 is NSNull ? "nil" : ($0 as? [Any]).map { "\($0)" } ?? "\($0)" } ?? "nil" }
+            XCTAssertEqual(text(out), text(row["out"]), "\(row)")
+        }
+    }
+
+    func testMonthlyAndDailyTimes() {
+        var cal = Calendar.local
+        cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        let f = VoiceRouter.formatter(cal.timeZone)
+        func at(_ s: String) -> Date { f.date(from: s)! }
+        XCTAssertEqual(LocalClock.monthly(31, hour: 9, minute: 0, now: at("2027-01-31T09:00"), cal), at("2027-02-28T09:00"))
+        XCTAssertEqual(LocalClock.monthly(5, hour: 9, minute: 0, now: at("2026-12-23T09:00"), cal), at("2027-01-05T09:00"))
+        XCTAssertEqual(LocalClock.daily(hour: 9, minute: 0, now: at("2026-12-23T09:00"), cal), at("2026-12-24T09:00"))
+        XCTAssertEqual(LocalClock.daily(hour: 9, minute: 0, now: at("2026-12-26T08:00"), days: [0, 1, 2, 3, 4], cal), at("2026-12-28T09:00"))
     }
 
     func testRouterOrder() {

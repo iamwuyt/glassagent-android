@@ -228,6 +228,116 @@ public enum LocalText {
         return Double(whole).map { whole.count > 10 ? $0 / 1000 : $0 }
     }
 
+    // MARK: Lọc và xếp dòng
+
+    private static let email = regex(#"[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+"#)
+    private static let phone = regex(#"(?<![0-9])(?:\+?84|0)(?:[ .()-]{0,2}[0-9]){9,10}(?![0-9])"#)
+    private static let number = regex(#"(?<![\p{L}\p{N}_.,/])(-?)([0-9][0-9.,]*)(?![0-9.,]) ?(k|tr|triệu|đ|vnđ|vnd|%)?(?![\p{L}\p{N}_/])"#)
+
+    private static func found(_ re: NSRegularExpression, _ text: String) -> [String] {
+        let s = text as NSString
+        return re.matches(in: text, range: NSRange(location: 0, length: s.length)).map { s.substring(with: $0.range) }
+    }
+
+    private static func once(_ items: [String]) -> String {
+        var seen = Set<String>()
+        return items.filter { seen.insert($0).inserted }.joined(separator: "\n")
+    }
+
+    public static func addresses(_ text: String) -> [String] { found(email, text).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".-")).lowercased() } }
+    public static func emails(_ text: String) -> String { once(addresses(text)) }
+
+    /// Các link trong đoạn, mỗi link một dòng, không lặp.
+    public static func allLinks(_ text: String) -> String { once(links(text)) }
+
+    /// Số điện thoại Việt Nam, viết lại dạng 0901234567.
+    public static func phones(_ text: String) -> String {
+        once(found(phone, text).map { $0.filter { ("0"..."9").contains($0) } }.map { $0.hasPrefix("84") ? "0" + $0.dropFirst(2) : $0 }.filter { (10...11).contains($0.count) })
+    }
+
+    /// Bỏ dấu tiếng Việt, giữ chữ hoa, chữ thường.
+    public static func noTone(_ text: String) -> String {
+        let bare = text.replacingOccurrences(of: "đ", with: "d").replacingOccurrences(of: "Đ", with: "D").decomposedStringWithCanonicalMapping.unicodeScalars
+        return String(String.UnicodeScalarView(bare.filter { !(0x300...0x36F).contains($0.value) })).precomposedStringWithCanonicalMapping
+    }
+
+    public static func slug(_ text: String) -> String {
+        noTone(text).lowercased().replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    }
+
+    private static func full(_ text: String) -> [String] { lines(text).map(\.trimmed).filter { !$0.isEmpty } }
+
+    public static func oneLine(_ text: String) -> String {
+        full(text).map { $0.replacingOccurrences(of: "[,;]+$", with: "", options: .regularExpression) }.joined(separator: ", ")
+    }
+
+    /// Đánh số các dòng có chữ. Dòng đã có số ở đầu thì đánh lại.
+    public static func numberLines(_ text: String) -> String {
+        full(text).enumerated().map { "\($0.offset + 1). " + $0.element.replacingOccurrences(of: "^[0-9]+[.)] +", with: "", options: .regularExpression) }.joined(separator: "\n")
+    }
+
+    public static func aroundLines(_ text: String, _ words: String, end: Bool) -> String {
+        lines(text).map { $0.trimmed.isEmpty ? $0 : end ? "\($0) \(words)" : "\(words) \($0)" }.joined(separator: "\n")
+    }
+
+    private static let entities = ["lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ", "copy": "©", "reg": "®", "hellip": "…", "ndash": "–", "mdash": "—", "bull": "•", "middot": "·", "laquo": "«", "raquo": "»", "ldquo": "“", "rdquo": "”", "lsquo": "‘", "rsquo": "’", "amp": "&"]
+    private static let entity = regex("&(?:#([0-9]{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,8}));")
+
+    private static func decoded(_ text: String) -> String {
+        rewrite(text, entity) { m, found, s in
+            func part(_ i: Int) -> String? { m.range(at: i).location == NSNotFound ? nil : s.substring(with: m.range(at: i)) }
+            let code = part(1).flatMap { UInt32($0) } ?? part(2).flatMap { UInt32($0, radix: 16) }
+            return code.flatMap(Unicode.Scalar.init).map { String(Character($0)) } ?? part(3).flatMap { entities[$0.lowercased()] } ?? found
+        }
+    }
+
+    /// Chữ trong một đoạn HTML, mỗi khối một dòng.
+    public static func noHtml(_ text: String) -> String {
+        let bare = [
+            (#"(?i)<!--[\s\S]*?-->|<(script|style)\b[\s\S]*?</\1\s*>"#, ""), (#"\s+"#, " "),
+            (#"(?i)<br\b[^>]*>|</(?:p|div|li|tr|h[1-6]|ul|ol|table|section|article)\s*>"#, "\n"), (#"(?i)</?[a-z][^>]*>"#, ""),
+        ].reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+        return tidy(decoded(bare))
+    }
+
+    /// Các số đứng riêng trong đoạn, hiểu cả 1.250.000đ, 1.250,5 và 45k.
+    public static func numbers(_ text: String) -> [Double] {
+        let s = text as NSString
+        return number.matches(in: text, range: NSRange(location: 0, length: s.length)).compactMap { m in
+            func part(_ i: Int) -> String { m.range(at: i).location == NSNotFound ? "" : s.substring(with: m.range(at: i)) }
+            let unit = part(3).lowercased(), scale = unit == "k" ? 1e3 : unit == "tr" || unit == "triệu" ? 1e6 : 1
+            return LocalMath.written(part(2).replacingOccurrences(of: "[.,]+$", with: "", options: .regularExpression)).map { (part(1).isEmpty ? $0 : -$0) * scale }
+        }
+    }
+
+    // MARK: Đọc số
+
+    private static let digits = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"]
+
+    /// Đọc số dưới 1000. `full`: đứng sau một nhóm lớn hơn nên phải đọc cả "không trăm".
+    private static func three(_ n: Int, full: Bool) -> [String] {
+        let hundred = n / 100, ten = n / 10 % 10, one = n % 10
+        var out = hundred > 0 || full ? [digits[hundred], "trăm"] : []
+        if ten > 0 { out += ten == 1 ? ["mười"] : [digits[ten], "mươi"] } else if one > 0, !out.isEmpty { out.append("linh") }
+        if one > 0 { out.append(one == 1 && ten > 1 ? "mốt" : one == 5 && ten > 0 ? "lăm" : digits[one]) }
+        return out
+    }
+
+    private static func spoken(_ n: Int) -> [String] {
+        var out = n >= 1_000_000_000 ? spoken(n / 1_000_000_000) + ["tỷ"] : []
+        for (size, name) in [(1_000_000, "triệu"), (1000, "nghìn"), (1, "")] {
+            let part = n % 1_000_000_000 / size % 1000
+            if part > 0 { out += three(part, full: !out.isEmpty) + (name.isEmpty ? [] : [name]) }
+        }
+        return out
+    }
+
+    /// 1250000 thành "Một triệu hai trăm năm mươi nghìn đồng".
+    public static func moneyWords(_ n: Int) -> String {
+        let said = n == 0 ? "không" : spoken(n).joined(separator: " ")
+        return said.prefix(1).uppercased() + said.dropFirst() + " đồng"
+    }
+
     /// Một dòng ngắn để nhắc lại đoạn chữ trong câu trả lời.
     public static func short(_ text: String, _ limit: Int = 160) -> String {
         let line = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
