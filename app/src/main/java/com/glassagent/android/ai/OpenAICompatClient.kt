@@ -16,6 +16,7 @@ object OpenAICompatClient {
         turns: List<ChatTurn>,
         system: String?,
         deepseekThinking: Boolean? = null,
+        json: Boolean = false,
     ): Reply {
         val msgs = JSONArray()
         if (!system.isNullOrBlank()) msgs.put(JSONObject().put("role", "system").put("content", system))
@@ -27,6 +28,7 @@ object OpenAICompatClient {
         if (deepseekThinking != null) {
             body.put("thinking", JSONObject().put("type", if (deepseekThinking) "enabled" else "disabled"))
         }
+        if (json) body.put("response_format", JSONObject().put("type", "json_object"))
         val res = Http.postJson(url, mapOf("Authorization" to "Bearer $key"), body)
         val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
         val text = msg?.optString("content", "")?.takeIf { it != "null" }?.trim() ?: ""
@@ -34,7 +36,7 @@ object OpenAICompatClient {
         val reasoning = (msg?.optString("reasoning_content", "")?.takeIf { it.isNotBlank() && it != "null" }
             ?: msg?.optString("reasoning", "")?.takeIf { it != "null" })?.trim()
         return Reply(
-            if (text.isEmpty()) "(Mô hình không trả về nội dung)" else text,
+            if (text.isEmpty()) Reply.EMPTY else text,
             if (reasoning.isNullOrEmpty()) null else reasoning,
         )
     }

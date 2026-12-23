@@ -41,4 +41,10 @@ class RiskGuardTest {
         assertEquals(RiskTier.GREEN, RiskGuard.classify("Gửi", null, RiskConfig(orangeAsk = false)))
 
     @Test fun maxPicksHigher() = assertEquals(RiskTier.RED, RiskGuard.max(RiskTier.ORANGE, RiskTier.RED))
+
+    @Test fun redStaysLockedWhateverTheSettings() {
+        for (ask in listOf(true, false)) for (text in listOf("Xác nhận thanh toán", "Nhập mã OTP", "Mật khẩu")) {
+            assertEquals(text, RiskTier.RED, RiskGuard.classify(text, null, RiskConfig(orangeAsk = ask)))
+        }
+    }
 }

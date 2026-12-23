@@ -5,7 +5,8 @@ import java.util.Locale
 
 enum class RiskTier(val key: String) { GREEN("green"), ORANGE("orange"), RED("red") }
 
-data class RiskConfig(val orangeAsk: Boolean = true, val redLock: Boolean = true)
+/** Tầng Đỏ luôn khóa nên không có mục cài đặt nào ở đây. */
+data class RiskConfig(val orangeAsk: Boolean = true)
 
 /** Phân 3 tầng an toàn: Xanh tự chạy, Cam xin duyệt, Đỏ khóa cứng. */
 object RiskGuard {
@@ -57,7 +58,7 @@ object RiskGuard {
         val norm = paymentInfo.replace(normalize(text), " ")
         val forRed = if (isBattery(text, packageName)) norm.replace(Regex("\\bpin\\b"), " ") else norm
         val redHit = redWords.any { containsWord(forRed, it) } || isSensitivePackage(packageName)
-        if (redHit) return if (cfg.redLock) RiskTier.RED else RiskTier.ORANGE
+        if (redHit) return RiskTier.RED
         val orangeHit = orangeWords.any { containsWord(low, it) }
         return if (orangeHit && cfg.orangeAsk) RiskTier.ORANGE else RiskTier.GREEN
     }

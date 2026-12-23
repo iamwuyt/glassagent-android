@@ -6,6 +6,7 @@ import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.Halted
 import com.glassagent.android.ai.AiProblem
 import com.glassagent.android.ai.ChatTurn
+import com.glassagent.android.ai.ContextPacker
 import com.glassagent.android.ai.ImageFallbackClient
 import com.glassagent.android.ai.KeyRouter
 import com.glassagent.android.ai.LlmGateway
@@ -35,8 +36,6 @@ object ChatController {
     /** Ảnh đính kèm chờ gửi (JPEG base64) và đường dẫn xem trước. */
     val pendingImages = mutableStateListOf<String>()
 
-    private const val CHAT_SYSTEM =
-        "Bạn là Lumi, trợ lý AI của app GlassAgent, trả lời bằng tiếng Việt, ngắn gọn, rõ ràng, thân thiện. Không dùng emoji."
     private const val CODE_SYSTEM =
         "Bạn là chuyên gia viết website. Trả lời bằng tiếng Việt, kèm đúng một khối mã html đầy đủ dạng ```html ... ``` " +
             "gồm HTML, CSS, JS trong một tệp duy nhất, responsive cho điện thoại, không phụ thuộc tệp ngoài. Không dùng emoji."
@@ -146,7 +145,7 @@ object ChatController {
         AppState.addMsg(Msg("user", ask, attachments = imgs.map { "ảnh" }), sid)
         val turns = turns(sid, ask, imgs)
         launch(sid, "chat") {
-            val r = LlmGateway.complete(AppState.roleChat.value, turns, CHAT_SYSTEM, AppState.webSearch.value, AppState.thinking.value)
+            val r = LlmGateway.complete(AppState.roleChat.value, turns, ContextPacker.chatSystem(AppState.userName.value), AppState.webSearch.value, AppState.thinking.value, fit = true)
             Msg("ai", r.text, thinking = r.thinking, sources = r.sources)
         }
     }

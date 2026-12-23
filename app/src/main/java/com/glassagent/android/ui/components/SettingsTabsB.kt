@@ -364,7 +364,7 @@ private fun ScheduleSub() {
     SCard("3 tầng an toàn theo rủi ro") {
         RiskRow(Color(0xFF10B981), "Xanh", "Tự chạy đọc, tìm, cuộn", AppState.riskGreen.value) { AppState.riskGreen.set(it) }
         RiskRow(Color(0xFFF97316), "Cam", "Hỏi duyệt gửi, đăng, xóa", AppState.riskOrange.value) { AppState.riskOrange.set(it) }
-        RiskRow(Color(0xFFEF4444), "Đỏ", "Khóa cứng tiền, OTP, mật khẩu", AppState.riskRed.value) { AppState.riskRed.set(it) }
+        RiskRow(Color(0xFFEF4444), "Đỏ", "Luôn khóa tiền, OTP, mật khẩu; bạn tự làm bước này")
     }
     SCard("Điều kiện dừng thông minh") {
         ToggleRow("Pin dưới 20%", AppState.lowBattery.value) { AppState.lowBattery.set(it) }
@@ -380,14 +380,14 @@ private fun ScheduleSub() {
 }
 
 @Composable
-private fun RiskRow(color: Color, name: String, desc: String, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun RiskRow(color: Color, name: String, desc: String, on: Boolean = true, onChange: ((Boolean) -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Dot(color, 7)
         Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
             GText(name, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
             GText(desc, size = 9.5f, alpha = 0.7f, maxLines = 2)
         }
-        GSwitch(on, onChange)
+        if (onChange != null) GSwitch(on, onChange) else GText("Luôn bật", size = 9.5f, alpha = 0.7f, maxLines = 1)
     }
 }
 

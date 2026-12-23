@@ -30,7 +30,7 @@ object VisionFallbackEngine {
         val prompt = "Đây là ảnh chụp màn hình điện thoại. Tìm phần tử giao diện có nhãn hoặc ý nghĩa \"$target\". " +
             "Chỉ trả về JSON dạng {\"x\":0.5,\"y\":0.5} là tọa độ tâm theo tỷ lệ 0 đến 1. Nếu không thấy trả {\"x\":-1,\"y\":-1}."
         val out = try {
-            com.glassagent.android.ai.LlmGateway.vision(prompt, b64)
+            com.glassagent.android.ai.LlmGateway.vision(prompt, b64, json = true)
         } catch (e: Exception) {
             AppState.log("Vision", "Không định vị được: " + com.glassagent.android.ai.Http.friendly(e).take(100))
             return null

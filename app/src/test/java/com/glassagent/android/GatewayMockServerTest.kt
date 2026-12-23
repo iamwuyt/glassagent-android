@@ -214,6 +214,57 @@ class GatewayMockServerTest {
         assertEquals("AIzaTEST", keyOf(req))
     }
 
+    private fun askJson(model: String, src: MemoryKeySource, web: Boolean = false) =
+        LlmGateway.completeBlocking(model, listOf(ChatTurn("user", "xin chào")), "sys", web, false, src, json = true)
+
+    @Test fun jsonModeIsSentTheWayEachProviderWants() {
+        val answer = "{\"action\":\"done\"}"
+        route = { r, _ ->
+            when {
+                r.path!!.contains("generateContent") -> MockResponse().setBody("{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"{}\"}]}}]}")
+                r.path!!.endsWith("/messages") -> MockResponse().setBody("{\"content\":[{\"type\":\"text\",\"text\":\"{}\"}]}")
+                else -> ok(answer)
+            }
+        }
+        askJson("openai/gpt-oss-120b", MemoryKeySource(mapOf("groq" to listOf("k"))))
+        assertEquals("json_object", bodies.last().getJSONObject("response_format").getString("type"))
+        askJson("deepseek-flash", MemoryKeySource(mapOf("deepseek" to listOf("k"))))
+        assertEquals("json_object", bodies.last().getJSONObject("response_format").getString("type"))
+        askJson("gemini-4-hydrogen", MemoryKeySource(mapOf("gemini" to listOf("k"))))
+        assertEquals("application/json", bodies.last().getJSONObject("generationConfig").getString("responseMimeType"))
+        // Tìm web không đi chung với chế độ JSON; Claude chỉ nhắc trong prompt.
+        askJson("gemini-4-hydrogen", MemoryKeySource(mapOf("gemini" to listOf("k"))), web = true)
+        assertFalse(bodies.last().has("generationConfig"))
+        askJson("claude-sonnet-5", MemoryKeySource(mapOf("anthropic" to listOf("k"))))
+        assertFalse(bodies.last().has("response_format"))
+        assertEquals(5, bodies.size)
+    }
+
+    @Test fun rejectedOrBlankJsonModeAsksOnceMoreWithoutIt() {
+        for (first in listOf(
+            MockResponse().setResponseCode(400).setBody("{\"error\":{\"message\":\"Failed to generate JSON\",\"code\":\"json_validate_failed\"}}"),
+            MockResponse().setResponseCode(400).setBody("{\"error\":{\"message\":\"response_format is not supported by this model\"}}"),
+            ok(""),
+        )) {
+            bodies.clear()
+            route = { _, _ -> if (bodies.last().has("response_format")) first else ok("{\"action\":\"done\"}") }
+            val r = askJson("openai/gpt-oss-120b", MemoryKeySource(mapOf("groq" to listOf("k"))))
+            assertEquals("{\"action\":\"done\"}", r.text)
+            assertEquals("openai/gpt-oss-120b", r.model)
+            assertEquals(2, bodies.size)
+        }
+    }
+
+    @Test fun longChatIsPackedPerProvider() {
+        route = { _, _ -> ok("ok") }
+        val turns = (1..20).flatMap { listOf(ChatTurn("user", "hỏi $it"), ChatTurn("assistant", "đáp $it " + "chuyện dài ".repeat(400))) } + ChatTurn("user", "câu cuối")
+        LlmGateway.completeBlocking("openai/gpt-oss-120b", turns, "sys", false, false, MemoryKeySource(mapOf("groq" to listOf("k"))), fit = true)
+        val sent = bodies.last().getJSONArray("messages")
+        assertEquals("câu cuối", sent.getJSONObject(sent.length() - 1).getString("content"))
+        val size = (0 until sent.length()).sumOf { com.glassagent.android.ai.TokenBudget.estimate(sent.getJSONObject(it).getString("content")) }
+        assertTrue("$size", size <= 6000)
+    }
+
     @Test fun serverErrorRetriedOnceThenSucceeds() {
         var n = 0
         route = { _, _ -> n++; if (n == 1) MockResponse().setResponseCode(503).setBody("{}") else ok("sau khi thử lại") }

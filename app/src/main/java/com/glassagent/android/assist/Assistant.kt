@@ -172,7 +172,7 @@ object Assistant {
                 val now = SimpleDateFormat("HH:mm EEEE dd/MM/yyyy", Locale("vi", "VN")).format(Date())
                 val r = LlmGateway.complete(
                     AppState.roleAgent.value, history + ChatTurn("user", text),
-                    VoiceRouter.system(now, skills, text), AppState.webSearch.value,
+                    VoiceRouter.system(now, skills, text), AppState.webSearch.value, json = true, fit = true,
                 )
                 act(ctx, VoiceRouter.parse(r.text, text, skills), close)
             } catch (e: CancellationException) {

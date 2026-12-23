@@ -8,7 +8,7 @@ object GeminiClient {
 
     private fun textPart(t: String): JSONObject = JSONObject().put("text", t)
 
-    fun chat(key: String, model: String, turns: List<ChatTurn>, system: String?, web: Boolean): Reply {
+    fun chat(key: String, model: String, turns: List<ChatTurn>, system: String?, web: Boolean, json: Boolean = false): Reply {
         val contents = JSONArray()
         Turns.normalize(turns).forEach {
             val parts = JSONArray()
@@ -26,6 +26,7 @@ object GeminiClient {
         if (!system.isNullOrBlank()) {
             body.put("systemInstruction", JSONObject().put("parts", JSONArray().put(textPart(system))))
         }
+        if (json) body.put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
         if (web) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
         val res = Http.postJson(BASE + model + ":generateContent", mapOf("x-goog-api-key" to key), body)
         val cand = res.optJSONArray("candidates")?.optJSONObject(0)
@@ -46,7 +47,7 @@ object GeminiClient {
         val empty = when {
             blocked.isNotEmpty() -> "(Gemini từ chối câu hỏi: $blocked)"
             cand?.optString("finishReason") == "SAFETY" -> "(Gemini dừng vì bộ lọc an toàn)"
-            else -> "(Mô hình không trả về nội dung)"
+            else -> Reply.EMPTY
         }
         return Reply(text.ifEmpty { empty }, null, sources.take(5))
     }
