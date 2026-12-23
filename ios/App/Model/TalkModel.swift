@@ -22,7 +22,7 @@ final class TalkModel {
         switch phase {
         case .off: return ""
         case .held: return "Đang nghe, thả tay để gửi, vuốt lên để khóa"
-        case .locked: return "Đang nghe, chạm nút cam để gửi"
+        case .locked: return "Đang nghe, chạm ↑ để gửi"
         case .closing: return "Đang viết nốt mấy chữ cuối…"
         }
     }

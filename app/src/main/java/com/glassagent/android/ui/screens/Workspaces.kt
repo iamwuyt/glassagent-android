@@ -315,7 +315,7 @@ fun ChatWorkspace() {
             PendingImages()
             PendingFiles()
             CapsuleComposer(
-                hint = "Hỏi Lumi...",
+                hint = "Hỏi hoặc giao việc Android...",
                 onSend = { ChatController.send(ctx) },
                 voice = voice,
                 onPlus = { AppState.modeMenuOpen = false; AppState.plusMenuOpen = !AppState.plusMenuOpen },
@@ -410,7 +410,7 @@ fun ImageWorkspace() {
             }
             PendingImages()
             CapsuleComposer(
-                hint = "Hỏi Lumi...",
+                hint = "Hỏi hoặc giao việc Android...",
                 onSend = { ChatController.send(ctx) },
                 voice = voice,
                 onPlus = { AppState.modeMenuOpen = false; AppState.plusMenuOpen = !AppState.plusMenuOpen },
@@ -489,7 +489,7 @@ fun AgentWorkspace() {
                 } else MessageList()
             }
             CapsuleComposer(
-                hint = "Hỏi Lumi...",
+                hint = "Hỏi hoặc giao việc Android...",
                 onSend = { ChatController.send(ctx) },
                 voice = voice,
                 onPlus = { AppState.modeMenuOpen = false; AppState.plusMenuOpen = !AppState.plusMenuOpen },
@@ -687,7 +687,6 @@ fun CodeWorkspace() {
             onSend = { ChatController.send(ctx) },
             voice = voice,
             onPlus = null,
-            sendLabel = "Viết",
         )
     }
 }

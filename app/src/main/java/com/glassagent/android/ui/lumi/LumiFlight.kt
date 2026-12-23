@@ -20,7 +20,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 
-/** Lúc bắt đầu trò chuyện, Lumi lớn giữa màn hình bay xuống và thu nhỏ vào ô nhập, không biến mất rồi hiện lại. */
+/** Lúc bắt đầu trò chuyện, Lumi lớn giữa màn hình bay xuống và thu nhỏ vào vòng quanh nút gửi, không biến mất rồi hiện lại. */
 object LumiFlight {
     const val MS = 560
     private const val FRESH_MS = 300L
@@ -52,10 +52,10 @@ fun Modifier.lumiHome(): Modifier = composed {
     onGloballyPositioned { LumiFlight.home = it.boundsInRoot() }
 }
 
-/** Gắn vào Lumi trong ô nhập. Đang bay thì chỗ này để trống. */
-fun Modifier.lumiSeat(): Modifier = composed {
-    DisposableEffect(Unit) {
-        LumiFlight.depart(SystemClock.uptimeMillis())
+/** Gắn vào vòng quanh nút gửi. [chatting] vừa bật thì Lumi lớn bay vào đây; đang bay thì chỗ này để trống. */
+fun Modifier.lumiSeat(chatting: Boolean): Modifier = composed {
+    DisposableEffect(chatting) {
+        if (chatting) LumiFlight.depart(SystemClock.uptimeMillis())
         onDispose { LumiFlight.from = null }
     }
     onGloballyPositioned { LumiFlight.seat = it.boundsInRoot() }.graphicsLayer { alpha = if (LumiFlight.from == null) 1f else 0f }

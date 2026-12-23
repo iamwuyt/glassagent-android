@@ -19,20 +19,10 @@ struct Composer: View {
             if device && (link.senses.micOn || link.senses.cameraOn) { SensesCard() }
             if device && link.targets.count > 1 { targetPicker }
             if app.current.mode == .image { imageOptions }
-            if app.talk.active { talkHint } else if nothing && link.online { lanRow }
             if !app.pendingImages.isEmpty { attachments }
             if !app.pendingFiles.isEmpty { files }
-            HStack(alignment: .bottom, spacing: 8) {
-                field.tourSpot("input")
-                if app.busy {
-                    circle("stop.fill", "Dừng") {
-                        app.stop()
-                        sounds.sfx("reject_cancel")
-                    }
-                } else {
-                    SendButton { focused = nothing; app.send() }.tourSpot("send")
-                }
-            }
+            if app.talk.active { talkHint } else if nothing { holdRow }
+            field.tourSpot("input")
         }
         .padding(.horizontal, 18).padding(.bottom, 8)
         .photosPicker(isPresented: $picking, selection: $picks, maxSelectionCount: app.current.mode == .image ? 1 : 4, matching: .images)
@@ -55,49 +45,58 @@ struct Composer: View {
         }
     }
 
-    /// Cùng một lời mời ở mọi chế độ như maket; riêng Máy tính ghi rõ tên máy sẽ nhận lệnh.
-    private var hint: String { app.current.mode == .device ? "Ra lệnh cho \(link.name(of: app.settings.target))..." : "Hỏi Lumi..." }
+    /// Cùng một lời mời ở mọi chế độ; riêng Máy tính ghi rõ tên máy sẽ nhận lệnh.
+    private var hint: String { app.current.mode == .device ? "Ra lệnh cho \(link.name(of: app.settings.target))..." : "Hỏi hoặc giao việc iPhone..." }
 
-    /// Cách nói và độ trễ tới máy tính, nằm trên ô nhập để viên thuốc chỉ còn chữ.
-    private var lanRow: some View {
-        HStack(spacing: 5) {
-            Text("Nhấn giữ ↑ để nói, vuốt lên để khóa").foregroundStyle(app.wallpaper.ink.opacity(0.7)).lineLimit(1)
-            Spacer(minLength: 6)
-            Circle().fill(Color(hex: 0x10B981)).frame(width: 7, height: 7)
-            Text(verbatim: link.latency > 0 ? "LAN \(link.latency) ms" : "LAN").fontWeight(.semibold).monospacedDigit()
-                .foregroundStyle(app.wallpaper.light ? Color(hex: 0x047857) : Color(hex: 0x6EE7B7)).fixedSize()
+    /// Dòng nhắc ngay trên ô nhập: cách nói, và độ trễ khi đang nối máy tính. Bắt đầu gõ thì ẩn đi.
+    private var holdRow: some View {
+        HStack(spacing: 8) {
+            Text("Nhấn giữ ↑ để nói · Vuốt lên khóa").lineLimit(1)
+            Spacer(minLength: 0)
+            if link.online { Text(verbatim: link.latency > 0 ? "LAN \(link.latency) ms" : "LAN").monospacedDigit().fixedSize() }
         }
-        .font(.caption).padding(.horizontal, 12)
+        .font(.caption).foregroundStyle(app.wallpaper.ink.opacity(0.72)).padding(.horizontal, 10)
         .accessibilityElement(children: .combine)
     }
 
     private var nothing: Bool { app.draft.trimmed.isEmpty && app.pendingImages.isEmpty && app.pendingFiles.isEmpty }
 
+    /// Viên thuốc như Tab 5 của maket: dấu cộng, lời mời, rồi mũi tên nằm giữa vòng Lumi.
     private var field: some View {
         @Bindable var app = app
-        return HStack(alignment: .bottom, spacing: 2) {
-            if !app.current.messages.isEmpty {
-                LumiView(size: 36, light: app.settings.look.scheme(over: app.wallpaper) == .light, mood: app.lumiMood, activity: app.draft)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { LumiFlight.shared.seat = $0 }
-                    .opacity(LumiFlight.shared.from == nil ? 1 : 0)
-                    .onAppear { if !still { LumiFlight.shared.depart() } }
-                    .padding(.leading, 4).frame(height: 54)
-            }
+        return HStack(alignment: .bottom, spacing: 0) {
             plusMenu
-            TextField("", text: $app.draft, prompt: Text(hint).foregroundStyle(Color(hex: 0x94A3B8)), axis: .vertical)
-                .font(.subheadline).lineLimit(1...6).focused($focused).padding(.vertical, 17).padding(.leading, 4)
+            TextField("", text: $app.draft, prompt: Text(hint).foregroundStyle(Color.primary.opacity(0.8)), axis: .vertical)
+                .font(.subheadline).lineLimit(1...6).focused($focused).padding(.vertical, 18)
                 .accessibilityLabel(hint)
+            sendRing.frame(height: 56).padding(.leading, 6)
         }
-        .padding(.leading, 6).padding(.trailing, 16)
-        .glass(RoundedRectangle(cornerRadius: 27))
+        .padding(.trailing, 10)
+        .glass(RoundedRectangle(cornerRadius: 28))
     }
 
-    private func circle(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).frame(width: 42, height: 42).background(Color.lumiOrange, in: Circle())
-                .frame(width: 42, height: 54).contentShape(Rectangle())
+    /// Vòng Lumi đứng yên một chỗ, bên trong là nút gửi hoặc nút dừng. Đang nghe thì vòng chuyển sang màu cam.
+    private var sendRing: some View {
+        ZStack {
+            LumiView(size: 46, light: app.settings.look.scheme(over: app.wallpaper) == .light, mood: app.lumiMood, activity: app.draft, face: false)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { LumiFlight.shared.seat = $0 }
+                .opacity(LumiFlight.shared.from == nil ? 1 : 0)
+                .scaleEffect(app.talk.active ? 1.12 : 1)
+                .animation(.spring(duration: 0.25), value: app.talk.active)
+            if app.busy {
+                Button {
+                    app.stop()
+                    sounds.sfx("reject_cancel")
+                } label: {
+                    Image(systemName: "stop.fill").font(.system(size: 11, weight: .bold)).frame(width: 46, height: 56).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Dừng")
+            } else {
+                SendButton { focused = nothing; app.send() }
+            }
         }
-        .buttonStyle(.plain).accessibilityLabel(label)
+        .frame(width: 46).tourSpot("send")
+        .onChange(of: app.current.messages.isEmpty) { _, empty in if !empty, !still { LumiFlight.shared.depart() } }
     }
 
     private var plusMenu: some View {
@@ -125,8 +124,8 @@ struct Composer: View {
                 }))
             }
         } label: {
-            Image(systemName: "plus").font(.system(size: 14, weight: .medium)).frame(width: 30, height: 30)
-                .background(Color.primary.opacity(0.06), in: Circle()).frame(width: 40, height: 54).contentShape(Rectangle())
+            Text(verbatim: "+").font(.subheadline).foregroundStyle(Color.primary.opacity(0.8))
+                .frame(width: 32, height: 56, alignment: .trailing).padding(.trailing, 4).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel("Thêm")
     }
@@ -232,14 +231,14 @@ private struct SendButton: View {
     var body: some View {
         let talk = app.talk
         Image(systemName: talk.active ? "waveform" : "arrow.up")
-            .font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
-            .frame(width: 42, height: 42).background(Color.lumiOrange, in: Circle())
-            .scaleEffect(talk.active ? 1.14 : lift == nil ? 1 : 0.94)
+            .font(.system(size: 14, weight: .bold)).foregroundStyle(Color.primary)
+            .frame(width: 42, height: 42)
+            .scaleEffect(talk.active ? 1.14 : lift == nil ? 1 : 0.9)
             .animation(.spring(duration: 0.25), value: talk.active)
             .overlay(alignment: .top) {
                 if talk.phase == .held { Image(systemName: "lock").font(.footnote.weight(.semibold)).foregroundStyle(Color.lumiAccent).offset(y: -30 - min(18, (lift ?? 0) / 3)) }
             }
-            .frame(width: 42, height: 54).contentShape(Rectangle())
+            .frame(width: 46, height: 56).contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .updating($lift) { v, lift, _ in lift = max(0, -v.translation.height) }

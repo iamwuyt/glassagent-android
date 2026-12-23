@@ -13,6 +13,8 @@ struct LumiView: View {
     var follow = false
     /// Số lần được chạm vào; mỗi lần chạm Lumi nảy lên một cái.
     var pokes = 0
+    /// Tắt thì chỉ còn vòng, dùng cho nút gửi.
+    var face = true
 
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var life = Life()
@@ -39,7 +41,7 @@ struct LumiView: View {
         if !still { life.step(now, mood: mood, finger: follow ? Finger.at : nil, radius: size / 2, talks: follow) }
         let drawing = LumiDrawing(
             time: now.truncatingRemainder(dividingBy: 3600), frame: still ? LumiFrame(mood: mood ?? .happy) : life.motion.frame,
-            light: light, symbols: !small
+            light: light, symbols: !small, face: face
         )
         return Canvas { ctx, s in drawing.draw(in: ctx, size: s.width) }
     }

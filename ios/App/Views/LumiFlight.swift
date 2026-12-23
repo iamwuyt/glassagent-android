@@ -1,7 +1,7 @@
 import GlassCore
 import SwiftUI
 
-/// Lúc bắt đầu trò chuyện, Lumi lớn giữa màn hình bay xuống và thu nhỏ vào ô nhập, không biến mất rồi hiện lại.
+/// Lúc bắt đầu trò chuyện, Lumi lớn giữa màn hình bay xuống và thu nhỏ vào vòng quanh nút gửi, không biến mất rồi hiện lại.
 @MainActor
 @Observable
 final class LumiFlight {
@@ -23,7 +23,7 @@ final class LumiFlight {
         leftAt = Date()
     }
 
-    /// Gọi khi Lumi trong ô nhập vừa hiện, trước hoặc ngay sau lúc Lumi lớn biến mất. Mở lại một cuộc cũ từ nơi khác thì không bay.
+    /// Gọi khi cuộc trò chuyện vừa có tin đầu tiên, trước hoặc ngay sau lúc Lumi lớn biến mất. Mở lại một cuộc cũ từ nơi khác thì không bay.
     func depart() {
         guard home.width > 0, atHome || Date().timeIntervalSince(leftAt) < 0.3 else { return }
         from = home

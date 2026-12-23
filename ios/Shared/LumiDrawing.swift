@@ -11,6 +11,8 @@ struct LumiDrawing {
     let frame: LumiFrame
     let light: Bool
     var symbols = true
+    /// Tắt thì chỉ vẽ vòng, dùng cho nút gửi.
+    var face = true
     /// Dáng trong đoạn mở đầu; bình thường thì đứng yên.
     var pose = IntroPose()
 
@@ -33,7 +35,7 @@ struct LumiDrawing {
         ring.translateBy(x: -size / 2, y: -size / 2)
         if mood == .done { drawDoneWaves(ring, size) }
         drawRing(ring, size)
-        if pose.eyes > 0.02 { drawFace(ctx, size) }
+        if face, pose.eyes > 0.02 { drawFace(ctx, size) }
     }
 
     // MARK: Vòng

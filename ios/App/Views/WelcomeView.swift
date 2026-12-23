@@ -195,7 +195,7 @@ struct TourSpots: PreferenceKey {
 
 extension View {
     /// Đánh dấu một nút để hướng dẫn khoanh sáng, tên trùng với `target` trong lumi/tour.json.
-    func tourSpot(_ name: String) -> some View { anchorPreference(key: TourSpots.self, value: .bounds) { [name: $0] } }
+    func tourSpot(_ name: String) -> some View { transformAnchorPreference(key: TourSpots.self, value: .bounds) { $0[name] = $1 } }
 }
 
 /// Hướng dẫn 8 bước: Lumi chỉ vào từng nút thật trên màn hình.

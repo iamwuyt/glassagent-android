@@ -59,10 +59,11 @@ fun Modifier.lumiGazeSource(): Modifier = pointerInput(Unit) {
 
 /**
  * Lumi trong app. [mood] để trống thì Lumi tự đi theo các chuỗi 30 nét mặt.
+ * [eyes] tắt thì chỉ còn vòng, dùng cho nút gửi.
  * [follow] cho mắt nhìn theo ngón tay và lên tiếng nhẹ khi ngủ, chỉ dùng cho Lumi lớn ở màn hình chính.
  */
 @Composable
-fun Lumi(size: Dp, light: Boolean, modifier: Modifier = Modifier, mood: LumiMood? = null, follow: Boolean = false, pokes: Int = 0) {
+fun Lumi(size: Dp, light: Boolean, modifier: Modifier = Modifier, mood: LumiMood? = null, follow: Boolean = false, pokes: Int = 0, eyes: Boolean = true) {
     val ctx = LocalContext.current
     // Người dùng tắt hiệu ứng chuyển động trong cài đặt của máy thì chỉ vẽ hình tĩnh.
     val still = remember { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
@@ -106,7 +107,7 @@ fun Lumi(size: Dp, light: Boolean, modifier: Modifier = Modifier, mood: LumiMood
         val frame = motion?.frame ?: rest.also { it.mood = mood ?: LumiMood.HAPPY }
         // Lấy phần dư để số thực 32 bit không mất độ chính xác khi máy đã bật nhiều ngày.
         val t = (ms % 3_600_000L) / 1000f
-        drawIntoCanvas { renderer.draw(it.nativeCanvas, this.size.width, t, frame, light, !small) }
+        drawIntoCanvas { renderer.draw(it.nativeCanvas, this.size.width, t, frame, light, !small, eyes) }
     }
 }
 
