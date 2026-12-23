@@ -165,9 +165,10 @@ final class AssistantModel {
     func perform(_ text: String, allowRemote: Bool) async -> Outcome {
         let turns = history.suffix(6) + [ChatTurn(.user, text)]
         let outcome: Outcome
+        var tier: String?
         do {
             let intent: VoiceIntent
-            if let quick = VoiceRouter.local(text) {
+            if let quick = VoiceRouter.local(text, actions: app.local.actions) {
                 intent = quick
             } else {
                 let link = app.link
@@ -176,19 +177,26 @@ final class AssistantModel {
                 intent = VoiceRouter.parse(r.text)
             }
             try Task.checkCancellation()
+            if case .local(let m) = intent { tier = m.tier }
             outcome = await act(intent, allowRemote: allowRemote)
         } catch {
             outcome = Outcome(ok: false, text: friendly(error))
         }
         history = Array(turns)
         record(Message(fromUser: true, text: text))
-        if outcome.command == nil && !outcome.text.isEmpty { remember(assistant: outcome.text, failed: !outcome.ok) }
+        if outcome.command == nil && !outcome.text.isEmpty { remember(assistant: outcome.text, failed: !outcome.ok, tier: tier) }
         return outcome
     }
 
-    private func remember(assistant text: String, failed: Bool = false) {
+    private func remember(assistant text: String, failed: Bool = false, tier: String? = nil) {
         if !failed { history = (history + [ChatTurn(.assistant, text)]).suffix(8) }
-        record(Message(fromUser: false, text: text, by: "Trợ lý", failed: failed))
+        var m = Message(fromUser: false, text: text, by: tier == nil ? "Trợ lý" : LocalActions.label, failed: failed)
+        if tier != nil {
+            m.device = "iPhone này"
+            m.at = Date()
+            m.tier = tier
+        }
+        record(m)
     }
 
     /// Ghi lại để xem trong Lịch sử, mỗi lần mở app một cuộc trò chuyện.
@@ -207,6 +215,9 @@ final class AssistantModel {
         switch intent {
         case .stop: return Outcome(text: "")
         case .answer(let t): return Outcome(text: t)
+        case .local(let m):
+            let r = await app.local.run(m)
+            return Outcome(ok: r.ok, text: r.text)
         case .remote(let target, let command):
             guard allowRemote else { return Outcome(ok: false, text: "iPhone không chuyển tiếp lệnh nhận từ máy khác.") }
             guard app.link.online else { return Outcome(ok: false, text: "Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối PC LAN.") }
@@ -225,7 +236,7 @@ final class AssistantModel {
             + " " + d.formatted(Date.FormatStyle(locale: .vi).weekday(.wide).day().month(.defaultDigits))
     }
 
-    private func addReminder(_ title: String, _ due: Date?) async -> Outcome {
+    func addReminder(_ title: String, _ due: Date?) async -> Outcome {
         guard (try? await events.requestFullAccessToReminders()) == true else {
             return Outcome(ok: false, text: "GlassAgent chưa được dùng Lời nhắc. Mở Cài đặt iPhone, Quyền riêng tư, Lời nhắc để bật.")
         }

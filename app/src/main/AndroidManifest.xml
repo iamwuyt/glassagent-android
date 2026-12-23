@@ -10,7 +10,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- Hẹn giờ và lời nhắc đặt bằng lời phải kêu đúng giờ (Android 13 trở lên, không cần hỏi). -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- Độ sáng, Không làm phiền, vị trí: người dùng bật từng quyền khi dùng tới lần đầu. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Mở danh sách báo thức, hẹn giờ của ứng dụng Đồng hồ (quyền thường, không cần hỏi). -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -127,6 +134,10 @@
 
         <receiver
             android:name=".data.ScheduleReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".agent.local.LocalTimerReceiver"
             android:exported="false" />
 
         <receiver

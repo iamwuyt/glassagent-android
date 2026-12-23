@@ -24,7 +24,7 @@ struct GlassAgentApp: App {
                 .tint(Color.lumiAccent)
                 .preferredColorScheme(app.settings.look.scheme(over: app.wallpaper))
                 .onOpenURL { url in
-                    if url.isFileURL { app.receive(shared: url) } else if url.host() == "assistant" { app.showAssistant = true }
+                    if url.isFileURL { app.receive(shared: url) } else if url.host() == "assistant" { app.showAssistant = true } else if url.host() == "shortcut" { app.local.finished(url) }
                 }
         }
         .onChange(of: phase) { _, now in

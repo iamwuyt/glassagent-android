@@ -22,8 +22,8 @@ struct LumiView: View {
     private var small: Bool { size < 48 }
 
     var body: some View {
-        // Lumi nhỏ trên đầu trang và trong ô nhập chỉ cần 30 hình mỗi giây.
-        TimelineView(.animation(minimumInterval: small ? 1.0 / 30 : nil, paused: still)) { tick in
+        // Lumi nhỏ trên đầu trang và trong ô nhập chỉ cần 30 hình mỗi giây, lúc iPhone tiết kiệm pin là 24.
+        TimelineView(.animation(minimumInterval: ProcessInfo.processInfo.isLowPowerModeEnabled ? 1.0 / 24 : small ? 1.0 / 30 : nil, paused: still)) { tick in
             picture(at: tick.date)
         }
         .frame(width: size, height: size)

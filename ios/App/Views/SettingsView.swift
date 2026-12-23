@@ -219,6 +219,7 @@ private struct LogSections: View {
         let all = app.conversations.filter { $0.id != app.trash?.id }.flatMap { c in
             c.messages.indices.compactMap { i -> Entry? in
                 let m = c.messages[i]
+                if m.tier != nil { return Entry(id: m.id.uuidString, prompt: i > 0 ? c.messages[i - 1].text : "", answer: m, state: m.failed ? .error : .done, at: m.at ?? c.updated) }
                 guard let id = m.commandId, let s = m.commandState else { return nil }
                 return Entry(id: id, prompt: i > 0 ? c.messages[i - 1].text : "", answer: m, state: s, at: m.at ?? c.updated)
             }
@@ -245,12 +246,14 @@ private struct LogSections: View {
                 Spacer(minLength: 8)
                 Text(e.at.formatted(.dateTime.day().month(.twoDigits).hour().minute().locale(.vi))).font(.caption).foregroundStyle(.secondary)
             }
-            Text(e.answer.device + " · " + e.state.label).font(.caption.weight(.medium)).foregroundStyle(tint(e.state))
+            Text([e.answer.device, e.state.label, tier(e.answer)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption.weight(.medium)).foregroundStyle(tint(e.state))
             if e.state.finished && !e.answer.text.isEmpty { Text(e.answer.text).font(.footnote).foregroundStyle(.secondary).lineLimit(3) }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
     }
+
+    private func tier(_ m: Message) -> String { m.tier.map { ($0 == "orange" ? "Tầng Cam" : "Tầng Xanh") + " · " + LocalActions.label } ?? "" }
 
     private func tint(_ s: CommandState) -> Color {
         switch s {

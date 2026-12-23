@@ -27,6 +27,10 @@ targets:
       - path: ../lumi
         type: folder
         buildPhase: resources
+      # Luật nhận câu lệnh làm ngay tại máy, dùng chung với Android và PC.
+      - path: ../local-actions
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: GlassCore
       - target: GlassAgentWidgets
@@ -70,6 +74,8 @@ targets:
         NSFaceIDUsageDescription: Xác nhận đúng là bạn trước khi cho phép một việc trên máy tính.
         NSSpeechRecognitionUsageDescription: Chuyển lời nói của bạn thành chữ để trợ lý hiểu yêu cầu.
         NSPhotoLibraryAddUsageDescription: Lưu ảnh, video nhận từ máy khác vào thư viện Ảnh.
+        NSLocationWhenInUseUsageDescription: Tạo liên kết vị trí khi bạn nhờ Lumi chia sẻ vị trí. Bạn tự chọn người nhận.
+        NSAlarmKitUsageDescription: Đặt báo thức và hẹn giờ khi bạn yêu cầu Lumi.
         NSRemindersFullAccessUsageDescription: Tạo lời nhắc khi bạn yêu cầu trợ lý.
         NSCalendarsWriteOnlyAccessUsageDescription: Thêm sự kiện vào lịch khi bạn yêu cầu trợ lý.
   # Màn hình khóa, Dynamic Island và widget Lumi.

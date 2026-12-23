@@ -31,6 +31,9 @@ enum Notifier {
     static func clear() { center.removeAllDeliveredNotifications() }
 
     private final class Taps: NSObject, UNUserNotificationCenterDelegate {
+        /// Chuông hẹn giờ và lời nhắc vẫn phải hiện khi app đang mở.
+        func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .sound] }
+
         func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
             let id = (response.notification.request.content.userInfo["conversation"] as? String).flatMap(UUID.init)
             await MainActor.run {

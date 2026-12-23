@@ -11,6 +11,8 @@ import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.agent.SkillGuide
 import com.glassagent.android.agent.VoiceRunEvent
+import com.glassagent.android.agent.local.LocalActionExecutor
+import com.glassagent.android.agent.local.LocalMatch
 import com.glassagent.android.ai.ChatTurn
 import com.glassagent.android.ai.Http
 import com.glassagent.android.ai.LlmGateway
@@ -121,12 +123,12 @@ object Assistant {
         fix = need
     }
 
-    private fun answer(ctx: Context, text: String) {
+    private fun answer(ctx: Context, text: String, msg: Msg = Msg("ai", text)) {
         phase = Phase.ANSWER
         Sounds.sfx("done")
         reply = text
         fix = null
-        AppState.addMsg(Msg("ai", text), sessionId(), "agent")
+        AppState.addMsg(msg, sessionId(), "agent")
         Speaker.speak(ctx, text)
     }
 
@@ -155,19 +157,14 @@ object Assistant {
             act(ctx, VoiceIntent.Do(VoiceRouter.followUpGoal(follow.goal, follow.question, text)), close)
             return
         }
-        if (quick is VoiceIntent.OpenApp) {
-            // Không có ứng dụng nào khớp tên thì để AI hiểu lại câu nói.
-            if (AgentRuntime.launchApp(ctx, quick.name)) {
-                stopOldRun()
-                AppState.addMsg(Msg("ai", "Đã mở ${quick.name}"), sessionId(), "agent")
-                close()
-                return
-            }
-        } else if (quick != null) {
+        val local = VoiceRouter.instant(text, skills)
+        if (local == null && quick != null && quick !is VoiceIntent.OpenApp) {
             act(ctx, quick, close)
             return
         }
         job = scope.launch {
+            // Việc làm được tại máy thì xong ngay, không gọi AI. Không có ứng dụng nào khớp tên thì để AI hiểu lại câu nói.
+            if (local != null && runLocal(ctx, local, text, close)) return@launch
             try {
                 val now = SimpleDateFormat("HH:mm EEEE dd/MM/yyyy", Locale("vi", "VN")).format(Date())
                 val r = LlmGateway.complete(
@@ -186,6 +183,22 @@ object Assistant {
         }
     }
 
+    private suspend fun runLocal(ctx: Context, m: LocalMatch, said: String, close: () -> Unit): Boolean {
+        val r = LocalActionExecutor.run(ctx, m, said, sessionId()) ?: return false
+        if (r.ok && r.opened) {
+            // Vừa mở màn hình khác: nhường chỗ, và Agent không được bấm tiếp lên màn hình đó.
+            stopOldRun()
+            Sounds.sfx("done")
+            AppState.addMsg(r.msg, sessionId(), "agent")
+            close()
+        } else if (r.ok) answer(ctx, r.text, r.msg)
+        else {
+            AppState.addMsg(r.msg, sessionId(), "agent")
+            problem(r.text)
+        }
+        return true
+    }
+
     private fun act(ctx: Context, intent: VoiceIntent, close: () -> Unit) {
         when (intent) {
             is VoiceIntent.Answer -> answer(ctx, intent.text)
@@ -202,7 +215,7 @@ object Assistant {
                 }
                 if (sent) answer(ctx, "Đã nhờ máy tính làm.") else problem("Chưa kết nối với máy tính. Mở Cài đặt, tab Kết nối PC.")
             }
-            is VoiceIntent.OpenApp -> Unit // đã xử lý trong handle()
+            is VoiceIntent.OpenApp -> Unit // tác vụ tại máy số 171 lo việc này
             is VoiceIntent.RunSkill -> {
                 val s = AppState.findSkill(intent.skillId)
                 if (s == null) problem("Không tìm thấy Kĩ Năng này.")
