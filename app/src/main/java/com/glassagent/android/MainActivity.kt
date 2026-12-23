@@ -57,6 +57,7 @@ import com.glassagent.android.ui.lumi.IntroScreen
 import com.glassagent.android.ui.lumi.LanMeet
 import com.glassagent.android.ui.lumi.LumiFlightLayer
 import com.glassagent.android.ui.lumi.Splash
+import com.glassagent.android.ui.lumi.CalmLayer
 import com.glassagent.android.ui.lumi.Tour
 import com.glassagent.android.ui.lumi.Welcome
 import com.glassagent.android.ui.lumi.lumiGazeSource
@@ -318,6 +319,7 @@ class MainActivity : ComponentActivity() {
                 SettingsSheet()
                 RunLogSheet()
             }
+            CalmLayer(AppState.isLightGlass())
             LocalAskCard(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(12.dp))
             LumiFlightLayer(AppState.isLightGlass())
             LaunchedEffect(AppState.busy) { if (AppState.busy) Welcome.stepAside() }

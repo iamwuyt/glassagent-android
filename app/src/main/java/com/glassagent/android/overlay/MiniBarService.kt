@@ -47,6 +47,21 @@ class MiniBarService : Service() {
     companion object {
         const val CHANNEL = "glass_minibar"
 
+        /** Người dùng muốn Mini-Bar ở lại màn hình cả khi Agent không chạy. */
+        var pinned = false
+            private set
+
+        /** Ghim Mini-Bar ([bubble] false) hoặc bong bóng nổi. */
+        fun pin(ctx: Context, bubble: Boolean) {
+            pinned = true
+            ContextCompat.startForegroundService(ctx, Intent(ctx, MiniBarService::class.java).putExtra("bubble", bubble))
+        }
+
+        fun unpin(ctx: Context) {
+            pinned = false
+            if (!AgentRuntime.ui.value.visible) ctx.stopService(Intent(ctx, MiniBarService::class.java))
+        }
+
         fun show(ctx: Context) {
             ContextCompat.startForegroundService(ctx, Intent(ctx, MiniBarService::class.java))
         }
@@ -102,6 +117,10 @@ class MiniBarService : Service() {
             scope.launch { AgentRuntime.ui.collect { render(it) } }
             scope.launch { sampleBackground() }
             scope.launch { AppForeground.inApp.collect { onAppForeground(it) } }
+        }
+        if (intent?.hasExtra("bubble") == true) {
+            userBubble = intent.getBooleanExtra("bubble", false)
+            if (!docked) setBubble(userBubble)
         }
         return START_NOT_STICKY
     }
@@ -357,7 +376,9 @@ class MiniBarService : Service() {
     }
 
     private fun onStopClick() {
-        if (AgentRuntime.ui.value.recording) finishRecording(save = true) else AgentRuntime.stop()
+        if (AgentRuntime.ui.value.recording) finishRecording(save = true)
+        else if (AgentRuntime.ui.value.running) AgentRuntime.stop()
+        else unpin(this)
     }
 
     private fun finishRecording(save: Boolean) {
@@ -373,11 +394,12 @@ class MiniBarService : Service() {
     }
 
     // ---------------- Hiển thị theo trạng thái ----------------
-    private fun render(s: RunUi) {
-        if (!s.visible) {
+    private fun render(now: RunUi) {
+        if (!now.visible && !pinned) {
             stopSelf()
             return
         }
+        val s = if (now.visible) now else RunUi(visible = true, title = "Lumi đang ở đây", desc = "Bấm nút dừng để cất Mini-Bar")
         if (s.recording && !wasRecording) {
             wasRecording = true
             startRecorder()

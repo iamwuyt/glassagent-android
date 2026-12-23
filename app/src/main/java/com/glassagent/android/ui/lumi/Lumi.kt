@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,19 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.sound.RunEnd
 import com.glassagent.android.sound.Sounds
 import java.util.Calendar
+
+/** Yêu cầu đổi nét mặt bằng lời ("đổi biểu cảm Lumi"); mọi Lumi đang hiện cùng đổi. */
+object LumiAsk {
+    var count by mutableIntStateOf(0)
+        private set
+    var rest = false
+        private set
+
+    fun change(rest: Boolean) {
+        this.rest = rest
+        count++
+    }
+}
 
 /** Vị trí ngón tay trên màn hình chính, để Lumi nhìn theo. */
 object LumiGaze {
@@ -76,6 +90,7 @@ fun Lumi(size: Dp, light: Boolean, modifier: Modifier = Modifier, mood: LumiMood
     val at = remember { arrayOf(Offset.Unspecified) }
     // Người dùng đang gõ thì Lumi thức.
     LaunchedEffect(AppState.composerDraft) { motion?.wake(now) }
+    LaunchedEffect(LumiAsk.count) { if (LumiAsk.count > 0) motion?.jump(now, LumiAsk.rest) }
     LaunchedEffect(pokes) { if (pokes > 0) motion?.kick() }
     if (!still) {
         LaunchedEffect(Unit) {

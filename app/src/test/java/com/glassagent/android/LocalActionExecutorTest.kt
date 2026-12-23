@@ -10,6 +10,7 @@ import com.glassagent.android.agent.RunLog
 import com.glassagent.android.agent.local.LocalActionExecutor
 import com.glassagent.android.agent.local.LocalActionRegistry
 import com.glassagent.android.agent.local.LocalTimers
+import com.glassagent.android.agent.local.siteUrl
 import com.glassagent.android.agent.local.PickActivity
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.GlassMode
@@ -127,12 +128,21 @@ class LocalActionExecutorTest {
     fun everyPhraseRunsToTheEnd() {
         val data = org.json.JSONObject(java.io.File("../lumi-doi-chieu/local_phrases.json").readText()).getJSONArray("say")
         var n = 0
+        siteUrl = { "http://127.0.0.1:9/" } // không ra mạng thật
         for (i in 0 until data.length()) {
             val c = data.getJSONObject(i)
             val on = c.optJSONArray("on")
             if (on != null && (0 until on.length()).none { on.getString(it) == "android" }) continue
             val m = LocalActionRegistry.router.match(c.getString("say"))!!
-            val out = runBlocking { LocalActionExecutor.run(ctx, m, c.getString("say"), "s1") } ?: continue
+            // Vài việc đổi giao diện nên phải để luồng chính chạy trong lúc chờ.
+            val job = CoroutineScope(Dispatchers.IO).async { LocalActionExecutor.run(ctx, m, c.getString("say"), "s1") }
+            val end = System.currentTimeMillis() + 20_000
+            while (!job.isCompleted) {
+                assertTrue("${c.getString("say")}: không xong", System.currentTimeMillis() < end)
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(2)
+            }
+            val out = job.getCompleted() ?: continue
             assertTrue(c.getString("say"), out.text.isNotBlank())
             assertTrue("${c.getString("say")}: lỗi lạ", out.text != "Máy không cho làm việc này lúc này.")
             n++

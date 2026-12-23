@@ -32,6 +32,7 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
     private val url = Regex(data.getString("url"), RegexOption.IGNORE_CASE)
     private val zones = lists(data.getJSONObject("zones"))
     private val days = lists(data.getJSONObject("days"))
+    private val spots = lists(data.getJSONObject("spots"))
 
     /** Các mùng 1 Tết sắp tới, dạng 2027-02-06. */
     val tet: List<String> = list(data.getJSONArray("tet"))
@@ -44,6 +45,8 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
         val textTail = compile(data.getString("text_tail"), plain)
         val notApp = compile("(?:^| )" + data.getString("not_app") + "(?: |$)", plain)
         val other = compile("(?:^| )" + data.getJSONObject("other").getString(platform) + "(?: |$)", plain)
+        val asks = compile(data.getString("asks"), plain)
+        val site = list(data.getJSONArray("site")).map { compile(it, plain) }
         val rules: List<Rule> = objects(data.getJSONArray("actions")).filter { here(it) }.flatMap { a ->
             objects(a.getJSONArray("rules")).filter { !it.has("on") || here(it) }.map { r ->
                 Rule(
@@ -86,20 +89,38 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
     /** Tác vụ tại máy khớp với câu này, hoặc null để chuyển cho AI. */
     fun match(text: String): LocalMatch? {
         // Xét trước khi bỏ dấu câu, vì đường dẫn có dấu ? và dấu chấm.
-        url.matchEntire(Normalizer.normalize(text, Normalizer.Form.NFC).trim())?.let {
-            return LocalMatch("59", names.getValue("59"), tiers.getValue("59"), "url", mapOf("url" to it.groupValues[1]))
-        }
+        val raw = Normalizer.normalize(text, Normalizer.Form.NFC).trim()
+        url.matchEntire(raw)?.let { return fixed("59", "url", mapOf("url" to it.groupValues[1])) }
+        site(raw.trimEnd('?', '!', '.', ' '))?.let { return fixed("138", "", mapOf("site" to it)) }
         if (text.length > MAX_LENGTH || '\n' in text.trim()) return null
         var said = clean(text)
         val book = if (fold(said) == said.lowercase(Locale.ROOT)) unmarked else marked
         // Thử cả câu gốc trước, vì "giúp", "cho tôi" đôi khi thuộc về nội dung cần nhắc.
         while (said.isNotEmpty()) {
-            find(said, book)?.let { return it }
+            find(said, book)?.let { return withCommas(it, raw) }
             val shorter = book.after.matcher(book.before.matcher(said).replaceAll("")).replaceAll("")
             if (shorter == said) return null
             said = shorter
         }
         return null
+    }
+
+    private fun fixed(id: String, op: String, args: Map<String, String>) = LocalMatch(id, names.getValue(id), tiers.getValue(id), op, args)
+
+    /** Tên miền trong câu "kiểm tra trang a.vn có sống không", null nếu câu nói việc khác. */
+    private fun site(raw: String): String? {
+        if (raw.length > MAX_LENGTH) return null
+        val book = if (fold(raw) == raw.lowercase(Locale.ROOT)) unmarked else marked
+        return book.site.firstNotNullOfOrNull { p -> p.matcher(raw).takeIf { it.matches() }?.group(1)?.lowercase(Locale.ROOT)?.takeIf { DOMAIN.containsMatchIn(it) } }
+    }
+
+    /** Trả lại dấu phẩy mà [clean] đã bỏ, để tách được "sữa, trứng" thành hai món. */
+    private fun withCommas(m: LocalMatch, raw: String): LocalMatch {
+        val text = m.args["text"]
+        if (m.id !in LISTS || text == null || ',' !in raw) return m
+        val spoken = Regex(text.split(Regex("\\s+")).joinToString("[\\s,]+") { Regex.escape(it) })
+            .find(clean(raw.replace(", ", " 0,0 ")).replace(" 0,0 ", ", "))?.value ?: return m
+        return m.copy(args = m.args + ("text" to spoken))
     }
 
     private fun find(said: String, book: Book): LocalMatch? {
@@ -136,12 +157,21 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
             if (n == null || n > 100) return null
             out["n"] = LocalMath.plain(n)
         }
-        g["px"]?.let { out["px"] = it }
+        for (k in listOf("px", "stamp")) g[k]?.let { out[k] = it }
+        for (k in listOf("first", "last", "port", "work", "rest")) g[k]?.let {
+            val whole = LocalMath.number(it)
+            if (whole == null || whole % 1 != 0.0 || whole < 1 || whole > 65535) return null
+            out[k] = whole.toInt().toString()
+        }
+        for (k in listOf("cut", "end")) g[k]?.let { out[k] = LocalMath.plain(LocalClock.mark(it) ?: return null) }
+        g["vnd"]?.let { out["vnd"] = (LocalMath.money(it) ?: return null).toString() }
+        g["spot"]?.let { out["spot"] = (lookup(it, spots) ?: return null).first }
         if ("a" in g) out["sec"] = (LocalClock.duration(g) ?: return null).toString()
         if ("h" in g) out += LocalClock.timeOfDay(g) ?: return null
         g["text"]?.let {
             if (rule.id == "283" && book.repeat.matcher(it).find()) return null
             out["text"] = book.textTail.matcher(it).replaceAll("").trim().ifEmpty { return null }
+            if (rule.id in ASKABLE && book.asks.matcher(out.getValue("text")).matches()) return null
         }
         g["place"]?.let {
             val zone = lookup(it, zones) ?: return null
@@ -177,6 +207,13 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
 
     companion object {
         const val MAX_LENGTH = 120
+
+        /** Nội dung là danh sách, mỗi món cách nhau bằng dấu phẩy. */
+        private val LISTS = setOf("167")
+
+        /** "Việc hôm nay thế nào" là câu hỏi, không phải việc cần ghi. */
+        private val ASKABLE = setOf("167", "168")
+        private val DOMAIN = Regex("\\.[a-z]{2,}(?:/|$)")
         private val GROUP = Regex("\\(\\?<([a-z]+)>")
         private val MACRO = Regex("\\{([a-z]+)\\}")
         private val DAY = Regex("([0-9]{1,2})(?:[/-]| thang )([0-9]{1,2})(?:(?:[/-]| nam )([0-9]{4}))?")

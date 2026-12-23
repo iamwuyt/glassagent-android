@@ -105,6 +105,9 @@ object PcBridge {
     private val keyAsked = AtomicReference<String?>(null)
     private val outbox = StatusOutbox()
     private val onResult = ConcurrentHashMap<String, (RemoteCommand) -> Unit>()
+
+    /** Các lệnh Tầng Cam người dùng vừa cho phép ngay trên máy này, xem [updateCommand]. */
+    private val preApproved: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val listener = object : LanLink.Listener {
@@ -276,7 +279,7 @@ object PcBridge {
      * [local]: câu có trong bộ lệnh tại máy của bên nhận, không bao giờ chuyển cho AI.
      * [done] nhận kết quả cuối cùng trên luồng chính.
      */
-    fun command(to: String, prompt: String, skillId: String = "", label: String = prompt, local: Boolean = false, done: ((RemoteCommand) -> Unit)? = null): Boolean {
+    fun command(to: String, prompt: String, skillId: String = "", label: String = prompt, local: Boolean = false, allowed: Boolean = false, done: ((RemoteCommand) -> Unit)? = null): Boolean {
         val cmdId = UUID.randomUUID().toString()
         val targets = when (to) {
             Peer.ALL -> peers.filter { it.can("agent") }.map { it.id to it.name }
@@ -287,6 +290,7 @@ object PcBridge {
         val before = commands
         AppState.onMain { commands = (targets.map { (id, name) -> RemoteCommand(cmdId, id, name, label) } + commands).take(MAX_COMMANDS) }
         if (done != null) onResult[cmdId] = done
+        if (allowed) preApproved.add(cmdId)
         val payload = JSONObject().put("cmdId", cmdId)
         // PC bản cũ chỉ hiểu remote_voice_cmd; bản mới hiểu cả hai và đều trả cmd_status.
         val ok = if (local) send("agent_dispatch", payload.put("prompt", prompt).put("local", true), to)
@@ -294,6 +298,7 @@ object PcBridge {
         else send("agent_dispatch", payload.put("prompt", prompt).apply { if (skillId.isNotEmpty()) put("skillId", skillId) }, to)
         if (!ok) {
             onResult.remove(cmdId)
+            preApproved.remove(cmdId)
             AppState.onMain { commands = before }
         }
         val names = targets.joinToString { it.second }
@@ -311,13 +316,21 @@ object PcBridge {
 
     fun clearCommands() = AppState.onMain { commands = commands.filter { !it.final && it.state != RemoteCommand.SENT } }
 
-    private fun updateCommand(cmdId: String, peerId: String, state: String, message: String) = AppState.onMain {
+    private fun updateCommand(cmdId: String, peerId: String, state: String, message: String, ask: String = "", image: String = "") = AppState.onMain {
+        // Mỗi lệnh chỉ được trả lời thay một lần, và chỉ khi người dùng vừa cho phép trên máy này.
+        if (state == "approval" && ask.isNotEmpty() && preApproved.remove(cmdId)) {
+            send("cmd_control", JSONObject().put("cmdId", cmdId).put("action", "allow").put("ask", ask), peerId)
+            return@onMain
+        }
         val next = RemoteCommand.update(commands, cmdId, peerId, state, message)
         if (next == commands) return@onMain
         commands = next
         val c = next.firstOrNull { it.cmdId == cmdId && it.peerId == peerId } ?: return@onMain
         AppState.log("PC", "${c.peerName}: ${c.label.take(160)}")
-        if (c.final) onResult.remove(cmdId)?.invoke(c)
+        if (c.final) {
+            preApproved.remove(cmdId)
+            onResult.remove(cmdId)?.invoke(c.copy(image = image))
+        }
     }
 
     fun askSkills(peerId: String) {
@@ -467,7 +480,7 @@ object PcBridge {
                     val list = Peer.parse(p)
                     AppState.onMain { if (online) peers = list }
                 }
-                "cmd_status" -> updateCommand(p.optString("cmdId", ""), from, p.optString("state", ""), p.optString("message", ""))
+                "cmd_status" -> updateCommand(p.optString("cmdId", ""), from, p.optString("state", ""), p.optString("message", ""), p.optString("ask", ""), p.optString("image", ""))
                 "route_error" -> onRouteError(p)
                 "clipboard_sync" -> {
                     if (AppState.syncClipboard.value && p.optString("source", "pc") == "pc") {

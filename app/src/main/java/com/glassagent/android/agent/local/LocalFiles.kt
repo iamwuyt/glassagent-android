@@ -27,6 +27,20 @@ object LocalFiles {
     private const val SPARE = 1L shl 30
     const val BIG = 500L shl 20
 
+    private val PART = Regex("[0-9]+|[^0-9]+")
+
+    /** Thứ tự tên tệp như người đọc: "trang 2" đứng trước "trang 10". */
+    val NATURAL = Comparator<String> { a, b ->
+        val x = PART.findAll(LocalMath.fold(a)).map { it.value }.toList()
+        val y = PART.findAll(LocalMath.fold(b)).map { it.value }.toList()
+        for (i in 0 until minOf(x.size, y.size)) {
+            val both = x[i][0].isDigit() && y[i][0].isDigit()
+            val c = if (both) x[i].toBigInteger().compareTo(y[i].toBigInteger()) else x[i].compareTo(y[i])
+            if (c != 0) return@Comparator c
+        }
+        x.size.compareTo(y.size)
+    }
+
     fun size(bytes: Long): String {
         var n = bytes.toDouble()
         for (unit in listOf("byte", "KB", "MB")) {

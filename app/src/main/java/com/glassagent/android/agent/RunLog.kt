@@ -20,7 +20,7 @@ import java.util.Locale
  */
 object RunLog {
     private const val KEEP = 20
-    private const val LOCAL = "_local"
+    internal const val LOCAL = "_local"
 
     /** Lặp vô hạn có thể chạy cả đêm: vượt mức này thì bỏ các bước cũ nhất. */
     private const val MAX_ENTRIES = 1000

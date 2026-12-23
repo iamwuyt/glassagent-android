@@ -18,9 +18,11 @@ import com.glassagent.android.R
 import com.glassagent.android.data.AppState
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
+import kotlin.math.roundToInt
 
 /** Một lần hẹn: đếm ngược, nghỉ mắt, lời nhắc hoặc báo thức xa hơn một ngày. [every] là số giây lặp lại, 0 là một lần. */
-data class LocalTimer(val id: Int, val kind: String, val label: String, val at: Long, val every: Int = 0) {
+data class LocalTimer(val id: Int, val kind: String, val label: String, val at: Long, val every: Int = 0, val from: Long = 0) {
     val counting: Boolean get() = kind in LocalTimers.COUNTDOWNS
 }
 
@@ -45,13 +47,13 @@ object LocalTimers {
     fun all(ctx: Context): List<LocalTimer> {
         val a = JSONArray(sp(ctx).getString("items", "[]"))
         return (0 until a.length()).map { i ->
-            a.getJSONObject(i).let { LocalTimer(it.getInt("id"), it.getString("kind"), it.getString("label"), it.getLong("at"), it.optInt("every")) }
+            a.getJSONObject(i).let { LocalTimer(it.getInt("id"), it.getString("kind"), it.getString("label"), it.getLong("at"), it.optInt("every"), it.optLong("from")) }
         }
     }
 
     private fun save(ctx: Context, items: List<LocalTimer>) {
         val a = JSONArray()
-        items.forEach { a.put(JSONObject().put("id", it.id).put("kind", it.kind).put("label", it.label).put("at", it.at).put("every", it.every)) }
+        items.forEach { a.put(JSONObject().put("id", it.id).put("kind", it.kind).put("label", it.label).put("at", it.at).put("every", it.every).put("from", it.from)) }
         sp(ctx).edit().putString("items", a.toString()).apply()
     }
 
@@ -59,7 +61,7 @@ object LocalTimers {
     fun add(ctx: Context, kind: String, label: String, at: Long, every: Int = 0): LocalTimer {
         val id = sp(ctx).getInt("next", 1)
         sp(ctx).edit().putInt("next", id % 9_000 + 1).apply()
-        return LocalTimer(id, kind, label, at, every).also { put(ctx, it) }
+        return LocalTimer(id, kind, label, at, every, System.currentTimeMillis()).also { put(ctx, it) }
     }
 
     /** Đặt một lần hẹn, hoặc đặt lại lần hẹn vừa bỏ với đúng mã cũ. */
@@ -96,6 +98,20 @@ object LocalTimers {
     fun rearm(ctx: Context) = all(ctx).forEach { t ->
         arm(ctx, t)
         if (t.counting && t.at > System.currentTimeMillis()) showCountdown(ctx, t)
+    }
+
+    /** Số giây tập trung hôm nay: các phiên đã đủ giờ và phần đã qua của phiên đang chạy. */
+    fun focusSeconds(ctx: Context): Int {
+        val now = System.currentTimeMillis()
+        val done = if (sp(ctx).getString("focusDay", "") == LocalDate.now().toString()) sp(ctx).getInt("focusSec", 0) else 0
+        return done + all(ctx).filter { it.kind == "focus" && it.from > 0 }.sumOf { ((minOf(now, it.at) - it.from).coerceAtLeast(0) / 1000).toInt() }
+    }
+
+    /** Cộng một phiên tập trung vừa đủ giờ vào sổ hôm nay. */
+    private fun addFocus(ctx: Context, t: LocalTimer) {
+        val today = LocalDate.now().toString()
+        val had = if (sp(ctx).getString("focusDay", "") == today) sp(ctx).getInt("focusSec", 0) else 0
+        sp(ctx).edit().putString("focusDay", today).putInt("focusSec", had + ((t.at - t.from) / 1000.0).roundToInt()).apply()
     }
 
     /** Đồng hồ bấm giờ chỉ cần nhớ lúc bắt đầu. */
@@ -169,6 +185,7 @@ object LocalTimers {
     fun ring(ctx: Context, id: Int) {
         val t = all(ctx).firstOrNull { it.id == id } ?: return
         NotificationManagerCompat.from(ctx).cancel(BASE + id)
+        if (t.kind == "focus" && t.from > 0) addFocus(ctx, t)
         val loud = t.kind != "reminder"
         val n = base(ctx, if (loud) RING else REMIND)
             .setContentTitle(if (loud) t.label else "Lumi nhắc bạn")

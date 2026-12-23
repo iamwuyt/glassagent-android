@@ -1,6 +1,11 @@
 package com.glassagent.android.agent.local
 
+import java.io.ByteArrayOutputStream
+import java.net.URLEncoder
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
 import java.text.Normalizer
+import java.util.Base64
 
 /** Sửa đoạn chữ vừa copy. PC (text.py) và iPhone (LocalText.swift) dùng cùng quy tắc, đối chiếu bằng local_phrases.json. */
 object LocalText {
@@ -65,9 +70,182 @@ object LocalText {
         page + (if (keep.isEmpty()) "" else "?" + keep.joinToString("&")) + anchor
     }
 
+    // ---------- dòng ----------
+    private const val ALPHABET = "aăâbcdđeêfghijklmnoôơpqrstuưvwxyz"
+    private const val TONES = "\u0300\u0309\u0303\u0301\u0323" // huyền, hỏi, ngã, sắc, nặng
+    private val NEWLINE = Regex("\r\n|\r|\n")
+
+    /** Khóa xếp theo bảng chữ cái tiếng Việt: so chữ trước, giống nhau hết mới so dấu. */
+    private fun order(line: String): List<List<Int>> {
+        val pairs = Normalizer.normalize(line.trim().lowercase(), Normalizer.Form.NFC).map { c ->
+            val parts = Normalizer.normalize(c.toString(), Normalizer.Form.NFD)
+            val base = Normalizer.normalize(parts.filter { it !in TONES }, Normalizer.Form.NFC).firstOrNull() ?: c
+            val at = ALPHABET.indexOf(base)
+            (if (at >= 0) 1000 + at else if (base.code < 1000) base.code else 2000 + base.code) to (parts.firstOrNull { it in TONES }?.let { TONES.indexOf(it) + 1 } ?: 0)
+        }
+        return listOf(pairs.map { it.first }, pairs.map { it.second })
+    }
+
+    private val BY_LETTERS = Comparator<List<List<Int>>> { a, b ->
+        for (k in a.indices) {
+            for (i in 0 until minOf(a[k].size, b[k].size)) a[k][i].compareTo(b[k][i]).let { if (it != 0) return@Comparator it }
+            a[k].size.compareTo(b[k].size).let { if (it != 0) return@Comparator it }
+        }
+        0
+    }
+
+    fun sortLines(text: String, down: Boolean = false): String {
+        val lines = text.split(NEWLINE).filter { it.isNotBlank() }.map { it to order(it) }
+        val by = compareBy(BY_LETTERS) { it: Pair<String, List<List<Int>>> -> it.second }
+        return lines.sortedWith(if (down) by.reversed() else by).joinToString("\n") { it.first }
+    }
+
+    /** Giữ lần gặp đầu tiên của mỗi dòng; dòng trống để nguyên. */
+    fun uniqueLines(text: String): String {
+        val seen = HashSet<String>()
+        return text.split(NEWLINE).filter { it.isBlank() || seen.add(it.trim()) }.joinToString("\n")
+    }
+
+    // ---------- mã ----------
+    private val JSON_TOKEN = Regex("\"(?:[^\"\\\\]|\\\\.)*\"|[\\[\\]{},:]|[^\\s\\[\\]{},:\"]+")
+
+    /** Xếp lại khoảng trắng của JSON, giữ nguyên thứ tự khóa và cách viết số. null nếu không phải JSON. */
+    fun json(text: String, pretty: Boolean): String? {
+        val body = text.trim().removePrefix("\uFEFF")
+        if (!StrictJson.valid(body)) return null
+        val tokens = JSON_TOKEN.findAll(body).map { it.value }.toList()
+        if (!pretty) return tokens.joinToString("")
+        var depth = 0
+        fun line() = "\n" + "  ".repeat(depth)
+        return buildString {
+            tokens.forEachIndexed { i, t ->
+                val after = tokens.getOrElse(i + 1) { "" }
+                when {
+                    t in OPEN && after !in CLOSE -> {
+                        depth++
+                        append(t + line())
+                    }
+                    t in CLOSE && tokens[i - 1] !in OPEN -> {
+                        depth--
+                        append(line() + t)
+                    }
+                    t == "," -> append("," + line())
+                    t == ":" -> append(": ")
+                    else -> append(t)
+                }
+            }
+        }
+    }
+
+    private val OPEN = setOf("[", "{")
+    private val CLOSE = setOf("]", "}")
+    private val QUOTED = Regex("\"(?:[^\"\\\\]|\\\\.)*\"|'(?:[^'\\\\]|\\\\.)*'")
+
+    /** Bỏ chú thích và khoảng trắng thừa của CSS, không đụng tới chữ trong dấu nháy. */
+    fun smallCss(text: String): String {
+        val css = text.replace(Regex("/\\*[\\s\\S]*?\\*/"), "")
+        fun squeeze(s: String) = s.replace(Regex("\\s+"), " ").replace(Regex("\\s*([{};,>])\\s*"), "$1").replace(Regex(":\\s+"), ":").replace(";}", "}")
+        var at = 0
+        return buildString {
+            QUOTED.findAll(css).forEach {
+                append(squeeze(css.substring(at, it.range.first)) + it.value)
+                at = it.range.last + 1
+            }
+            append(squeeze(css.substring(at)))
+        }.trim()
+    }
+
+    fun toBase64(text: String): String = Base64.getEncoder().encodeToString(text.toByteArray())
+
+    /** null nếu không phải Base64 của một đoạn chữ. */
+    fun fromBase64(text: String): String? = try {
+        strictUtf8(Base64.getDecoder().decode(text.replace(Regex("\\s"), "").replace('-', '+').replace('_', '/').trimEnd('=')))
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+    fun toUrl(text: String): String = URLEncoder.encode(text, "UTF-8").replace("+", "%20").replace("*", "%2A").replace("%7E", "~")
+
+    /** null nếu mã hỏng. */
+    fun fromUrl(text: String): String? {
+        val out = ByteArrayOutputStream()
+        var i = 0
+        while (i < text.length) {
+            val code = if (text[i] == '%' && i + 2 < text.length) text.substring(i + 1, i + 3).takeIf { h -> h.all { it.digitToIntOrNull(16) != null } } else null
+            if (code != null) {
+                out.write(code.toInt(16))
+                i += 3
+            } else {
+                val point = text.codePointAt(i)
+                out.write((if (text[i] == '+') " " else String(Character.toChars(point))).toByteArray())
+                i += Character.charCount(point)
+            }
+        }
+        return strictUtf8(out.toByteArray())
+    }
+
+    private fun strictUtf8(bytes: ByteArray): String? = try {
+        Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
+    } catch (_: CharacterCodingException) {
+        null
+    }
+
+    private val UNIX = Regex("\\s*([0-9]{9,10}|[0-9]{12,13})(?:\\.[0-9]+)?\\s*")
+
+    /** Mốc Unix trong đoạn chữ, nhận cả giây lẫn mili giây. */
+    fun unixSeconds(text: String): Double? = UNIX.matchEntire(text)?.groupValues?.get(1)?.let { it.toLong() / if (it.length > 10) 1000.0 else 1.0 }
+
     /** Một dòng ngắn để nhắc lại đoạn chữ trong câu trả lời. */
     fun short(text: String, limit: Int = 160): String {
         val line = text.trim().split(Regex("\\s+")).joinToString(" ")
         return if (line.length <= limit) line else line.take(limit - 1) + "…"
+    }
+}
+
+/** Kiểm tra JSON đúng chuẩn; org.json bỏ qua nhiều lỗi như thiếu dấu nháy hoặc thừa dấu phẩy. */
+private class StrictJson(private val s: String) {
+    private var at = 0
+    private var depth = 0
+
+    private fun space() {
+        while (at < s.length && s[at] in " \t\r\n") at++
+    }
+
+    private fun eat(re: Regex): Boolean = re.matchAt(s, at)?.let { at = it.range.last + 1 } != null
+
+    private fun value(): Boolean {
+        space()
+        val ok = when (s.getOrNull(at)) {
+            '{' -> many('}') { eat(STRING) && run { space(); s.getOrNull(at) == ':' } && run { at++; value() } }
+            '[' -> many(']') { value() }
+            '"' -> eat(STRING)
+            else -> eat(PLAIN)
+        }
+        space()
+        return ok
+    }
+
+    private fun many(end: Char, item: () -> Boolean): Boolean {
+        if (++depth > 500) return false
+        at++
+        space()
+        if (s.getOrNull(at) != end) while (true) {
+            space()
+            if (!item()) return false
+            space()
+            if (s.getOrNull(at) == end) break
+            if (s.getOrNull(at) != ',') return false
+            at++
+        }
+        at++
+        depth--
+        return true
+    }
+
+    companion object {
+        private val STRING = Regex("\"(?:[^\"\\\\\\x00-\\x1f]|\\\\(?:[\"\\\\/bfnrt]|u[0-9a-fA-F]{4}))*+\"")
+        private val PLAIN = Regex("-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?|true|false|null")
+
+        fun valid(text: String) = StrictJson(text).run { value() && at == s.length }
     }
 }

@@ -30,16 +30,20 @@ typealias LocalPlanner = suspend (LocalMatch, Context) -> Plan
  */
 object LocalActionRegistry {
     val handlers: Map<String, LocalHandler> = LinkedHashMap<String, LocalHandler>().apply {
-        for (group in listOf(systemActions, fileActions, clipActions, clockActions, webActions, mediaActions, lanActions, placeActions, toolActions, macroActions)) {
+        for (group in listOf(systemActions, fileActions, clipActions, clockActions, webActions, mediaActions, lanActions, placeActions, toolActions, macroActions,
+            docActions, videoActions, photoActions, netActions, comfortActions, dailyActions, screenActions, remoteActions, adminActions)) {
             for ((id, handler) in group) require(put(id, handler) == null) { "Tác vụ $id đăng ký hai lần" }
         }
     }
 
     /** Các việc Tầng Cam, chỉ chạy sau khi hỏi người dùng. */
-    val plans: Map<String, LocalPlanner> = filePlans + lanPlans + placePlans
+    val plans: Map<String, LocalPlanner> = filePlans + lanPlans + placePlans + netPlans + remotePlans
 
-    /** Các việc mở trình chọn hoặc máy quét của hệ thống: khung trợ lý phải nhường chỗ. */
-    val PICKS = setOf("24", "64", "65", "66", "69")
+    /** Các việc mở trình chọn, máy quét hoặc thao tác trên ứng dụng phía sau: khung trợ lý phải nhường chỗ. */
+    val PICKS = setOf(
+        "24", "64", "65", "66", "69", "101", "102", "103", "106", "110", "111", "112", "113", "116", "117", "120", "121", "122", "124", "126", "127", "129",
+        "172", "174", "175", "176", "177", "178", "197",
+    )
 
     val router: LocalActionRouter by lazy { LocalActionRouter(AppState.app.assets.open("rules.json").bufferedReader().use { it.readText() }) }
 

@@ -2,6 +2,7 @@ package com.glassagent.android.agent.local
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.media.MediaRouter2
 import android.net.Uri
 import android.os.Build
@@ -25,10 +26,12 @@ private fun output(ctx: Context): LocalReply {
     return LocalReply("Android không cho ứng dụng tự đổi nơi phát tiếng. Mình đã mở sẵn bảng chọn, bạn chạm vào tai nghe hoặc loa muốn dùng nhé.", opened = true)
 }
 
-private fun unread(n: Int) = if (n > 0) " Có $n ảnh bị hỏng nên mình bỏ qua." else ""
+internal fun unread(n: Int) = if (n > 0) " Có $n ảnh bị hỏng nên mình bỏ qua." else ""
 
-/** Làm bản mới của từng ảnh trong Ảnh/GlassAgent, ảnh gốc giữ nguyên. [kind] rỗng: giữ định dạng gốc. */
-private suspend fun convert(ctx: Context, label: String, edge: Int, kind: String): Pair<Int, Int> = PickActivity.use(ctx, Pick.IMAGES) { uris ->
+/** Làm bản mới của từng ảnh trong Ảnh/GlassAgent, ảnh gốc giữ nguyên. [kind] rỗng: giữ định dạng gốc. [change] sửa từng ảnh. */
+internal suspend fun convert(
+    ctx: Context, label: String, edge: Int, kind: String, tail: String = if (edge > 0) " ${edge}px" else "", change: (Bitmap) -> Bitmap = { it },
+): Pair<Int, Int> = PickActivity.use(ctx, Pick.IMAGES) { uris ->
     val made = ArrayList<Uri>()
     var done = 0
     var missed = 0
@@ -36,10 +39,12 @@ private suspend fun convert(ctx: Context, label: String, edge: Int, kind: String
         try {
             val bmp = Photos.load(ctx, uri, edge)
             val type = kind.ifEmpty { mapOf("image/png" to "png", "image/webp" to "webp")[ctx.contentResolver.getType(uri)] ?: "jpg" }
-            val name = Storage.nameOf(ctx, uri).substringBeforeLast('.') + (if (edge > 0) " ${edge}px" else "") + ".$type"
+            val name = Storage.nameOf(ctx, uri).substringBeforeLast('.') + "$tail.$type"
             val sink = MediaSaver.open(ctx, name, if (type == "jpg") "image/jpeg" else "image/$type")
             try {
-                Photos.write(bmp, type, sink.out)
+                val new = change(bmp)
+                Photos.write(new, type, sink.out)
+                if (new !== bmp) new.recycle()
                 sink.commit()?.let { made += it }
                 done++
             } catch (e: Throwable) {

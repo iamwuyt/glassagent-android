@@ -29,6 +29,29 @@ object LocalClock {
         return (total + 0.5).toInt().takeIf { it in 1..MAX_SECONDS }
     }
 
+    private val MARK = Regex("[0-9]+(?:[.,][0-9]+)?|phut|giay|p|s")
+
+    /** Mốc trong video, tính bằng giây: "giây 15", "1:20", "1 phút 10 giây", "2,5". */
+    fun mark(said: String): Double? {
+        val text = fold(said).replace(" thu ", " ")
+        if (':' in text) return text.split(":").fold(0.0) { total, part -> total * 60 + (part.trim().toIntOrNull() ?: return null) }
+        var parts = MARK.findAll(text).map { it.value }.toList()
+        // "phút 1 giây 20": đơn vị đứng trước số.
+        if (parts.isNotEmpty() && !parts[0][0].isDigit()) parts = parts.chunked(2).filter { it.size == 2 }.flatMap { listOf(it[1], it[0]) }
+        var total = 0.0
+        var count: Double? = null
+        var found = false
+        for (part in parts + "giay") {
+            if (part[0].isDigit()) count = part.replace(",", ".").toDouble()
+            else count?.let {
+                total += it * if (part[0] == 'p') 60 else 1
+                count = null
+                found = true
+            }
+        }
+        return total.takeIf { found }
+    }
+
     /** {"time": "18:30", "day": "1", "vague": "1"}: day là số ngày kể từ hôm nay, vague là chưa rõ sáng hay chiều. */
     fun timeOfDay(g: Map<String, String>): Map<String, String>? {
         val hour = number(g["h"].orEmpty()) ?: return null

@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import com.glassagent.android.ai.AiProblem
+import com.glassagent.android.ui.lumi.CalmScreen
+import com.glassagent.android.ui.lumi.CalmView
 import com.glassagent.android.ui.preview.PreviewAgent
 import com.glassagent.android.ui.preview.PreviewAssistListening
 import com.glassagent.android.ui.preview.PreviewAttach
@@ -104,7 +106,7 @@ class ScreenshotTest(private val name: String) {
             "31-het-luot-ai", "32-mat-quyen-tro-nang", "33-nhieu-phien", "34-nhat-ky-agent", "35-mat-mang-toi", "36-sai-key-kinh-long", "37-ghep-bang-pin",
             "38-mini-bar", "39-mini-bar-toi", "40-mini-bar-kinh-long", "41-widget", "42-widget-kinh-long", "43-widget-toi", "44-man-chao-1", "45-man-chao-2", "46-man-chao-toi", "47-cai-dat-cap-nhat",
             "48-kinh-khuc-xa", "49-hai-lumi", "50-ba-lumi-toi", "51-net-mat", "52-net-mat-toi",
-            "53-dinh-kem-tep", "54-bao-loi", "55-bao-loi-toi", "56-hoi-phep-tai-may",
+            "53-dinh-kem-tep", "54-bao-loi", "55-bao-loi-toi", "56-hoi-phep-tai-may", "57-tho-478", "58-tap-theo-hiep-toi", "59-dong-ho",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -131,6 +133,9 @@ private fun Screen(name: String) {
         "54-bao-loi" -> PreviewBugReport(false)
         "55-bao-loi-toi" -> PreviewBugReport(true)
         "56-hoi-phep-tai-may" -> PreviewLocalAsk()
+        "57-tho-478" -> CalmScreen(CalmView.Breathe, true, 2.6) { }
+        "58-tap-theo-hiep-toi" -> CalmScreen(CalmView.Workout(40, 20, 6), false, 82.0) { }
+        "59-dong-ho" -> CalmScreen(CalmView.Clock, true) { }
         "18-chinh-kinh-long" -> PreviewHomeLiquid()
         "19-chinh-toi" -> PreviewHomeDark()
         "20-chat-toi" -> PreviewChatDark()

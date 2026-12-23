@@ -44,7 +44,8 @@ class LocalActionsTest {
         assertTrue(texts.size >= 15)
         texts.forEach { assertNull(it, router.match(it)) }
         assertNull(router.match("tắt tiếng\nrồi gửi mail"))
-        assertNull(router.match("tắt tiếng máy tính"))
+        assertEquals("182", router.match("tắt tiếng máy tính")?.id)
+        assertNull(router.match("mở chrome trên máy tính"))
         assertNull(router.match("mở zalo " + "a".repeat(200)))
     }
 
@@ -70,30 +71,41 @@ class LocalActionsTest {
         assertEquals(router.tiers.keys, LocalActionRegistry.handlers.keys + LocalActionRegistry.plans.keys)
         assertEquals(emptySet<String>(), LocalActionRegistry.handlers.keys intersect LocalActionRegistry.plans.keys)
         assertEquals(router.tiers.filterValues { it == "orange" }.keys, LocalActionRegistry.plans.keys)
-        assertEquals(setOf("22", "79", "84", "86"), LocalActionRegistry.plans.keys)
+        assertEquals(setOf("22", "79", "84", "86", "139", "184"), LocalActionRegistry.plans.keys)
     }
 
-    /** Đủ mã 01 đến 100 trong danh sách, không trùng mã; mã nào không có trên Android thì có ở máy khác. */
-    @Test fun hundredActionsAreListedOnce() {
+    /** Đủ mã 01 đến 200 trong danh sách, không trùng mã; mã nào không có trên Android thì có ở máy khác. */
+    @Test fun actionsAreListedOnce() {
         val a = JSONObject(rules).getJSONArray("actions")
         val ids = (0 until a.length()).map { a.getJSONObject(it).getString("id") }
         assertEquals(ids.size, ids.toSet().size)
-        assertTrue(ids.containsAll((1..100).map { if (it < 100) "%02d".format(it) else "100" }))
+        assertTrue(ids.containsAll((1..200).map { "%02d".format(it) }))
     }
 
     @Test fun textToolsMatchThePc() {
         data.getJSONArray("text").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.filter { it.getString("do") != "suggest" }.forEach { c -> // điện thoại gợi ý mà không đọc nội dung
             val t = c.getString("in")
-            val out: Any = when (val op = c.getString("do")) {
+            val out: Any? = when (val op = c.getString("do")) {
                 "plain" -> LocalText.plain(t)
                 "tidy" -> LocalText.tidy(t)
                 "ampersand" -> LocalText.ampersand(t)
                 "links" -> LocalText.links(t)
                 "clean_links" -> LocalText.cleanLinks(t)
                 "count" -> LocalText.count(t).let { listOf(it.words, it.chars, it.solid, it.lines) }
+                "sort", "sort_down" -> LocalText.sortLines(t, op == "sort_down")
+                "unique" -> LocalText.uniqueLines(t)
+                "pretty_json", "small_json" -> LocalText.json(t, op == "pretty_json")
+                "small_css" -> LocalText.smallCss(t)
+                "to_base64" -> LocalText.toBase64(t)
+                "from_base64" -> LocalText.fromBase64(t)
+                "to_url" -> LocalText.toUrl(t)
+                "from_url" -> LocalText.fromUrl(t)
+                "unix" -> LocalText.unixSeconds(t)
                 else -> LocalText.recase(t, op)
             }
-            val want: Any = when (val o = c.get("out")) {
+            val want: Any? = when (val o = c.get("out")) {
+                JSONObject.NULL -> null
+                is Number -> o.toDouble()
                 is JSONArray -> (0 until o.length()).map { o.get(it) }
                 else -> o
             }
@@ -115,7 +127,8 @@ class LocalActionsTest {
         fun quick(s: String, own: List<Skill> = emptyList()) = VoiceRouter.instant(s, own + DailySkills.all, router)
         assertNull(quick("phát nhạc", listOf(mine)))
         assertEquals("61", quick("phát nhạc")?.id)
-        assertNull(quick("tắt tiếng trên máy tính"))
+        assertNull(quick("mở chrome trên máy tính"))
+        assertEquals("182", quick("tắt tiếng trên máy tính")?.id)
         // Việc nối hai máy thì điện thoại tự lo, không gửi cả câu sang máy tính.
         assertEquals("72", quick("mở trang này trên máy tính")?.id)
         assertEquals("79", quick("khóa máy tính")?.id)

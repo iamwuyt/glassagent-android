@@ -12,24 +12,28 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
 /** Thứ cần người dùng chọn trước khi làm việc. */
-enum class Pick { IMAGES, FILES, SCAN }
+enum class Pick(val what: String) { IMAGES("ảnh"), FILES("tệp"), SCAN("trang"), PDFS("tệp PDF"), VIDEO("video"), CODE("mã QR") }
 
 /** Máy không có trình quét giấy tờ (thiếu Dịch vụ Google Play). */
 class NoScanner : Exception()
 
 /**
- * Cửa sổ trong suốt chỉ để mở trình chọn ảnh, chọn tệp hoặc quét giấy tờ của hệ thống rồi trả kết quả về.
+ * Cửa sổ trong suốt chỉ để mở trình chọn ảnh, video, tệp hoặc máy quét của hệ thống rồi trả kết quả về.
  * Mở được từ cả app lẫn khung trợ lý. Bấm quay lại nghĩa là không chọn gì.
  */
 class PickActivity : ComponentActivity() {
     private val images = registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { finishWith(it) }
     private val files = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { finishWith(it) }
+    private val video = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { finishWith(listOfNotNull(it)) }
+    private val code = registerForActivityResult(ScanContract()) { r -> finishWith(listOfNotNull(r?.contents?.let { Uri.fromParts(QR, it, null) })) }
     private val scan = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         val pdf = if (r.resultCode == Activity.RESULT_OK) GmsDocumentScanningResult.fromActivityResultIntent(r.data)?.pdf?.uri else null
         finishWith(listOfNotNull(pdf))
@@ -43,6 +47,9 @@ class PickActivity : ComponentActivity() {
         when (Pick.valueOf(intent.getStringExtra(KIND) ?: Pick.IMAGES.name)) {
             Pick.IMAGES -> images.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             Pick.FILES -> files.launch(arrayOf("*/*"))
+            Pick.PDFS -> files.launch(arrayOf("application/pdf"))
+            Pick.VIDEO -> video.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+            Pick.CODE -> code.launch(ScanOptions().setPrompt("Đưa mã vào giữa khung").setBeepEnabled(false).setOrientationLocked(false))
             Pick.SCAN -> startScan()
         }
     }
@@ -72,6 +79,9 @@ class PickActivity : ComponentActivity() {
 
     companion object {
         private const val KIND = "kind"
+
+        /** Nội dung mã QR được trả về dưới dạng địa chỉ "qr:...". */
+        const val QR = "qr"
         private var waiting: CompletableDeferred<List<Uri>>? = null
 
         /** Kiểm thử thay hàm này để không cần màn hình chọn thật. */
@@ -92,7 +102,7 @@ class PickActivity : ComponentActivity() {
         /** Cho người dùng chọn rồi chạy [job] trên luồng nền. Không chọn gì thì dừng nhẹ nhàng. */
         suspend fun <T> use(ctx: Context, kind: Pick, job: (List<Uri>) -> T): T {
             val uris = source(ctx, kind)
-            if (uris.isEmpty()) throw LocalError(if (kind == Pick.SCAN) "Bạn chưa quét trang nào." else "Bạn chưa chọn ${if (kind == Pick.IMAGES) "ảnh" else "tệp"} nào.")
+            if (uris.isEmpty()) throw LocalError(if (kind == Pick.SCAN) "Bạn chưa quét trang nào." else if (kind == Pick.CODE) "Chưa quét được mã nào." else "Bạn chưa chọn ${kind.what} nào.")
             return withContext(Dispatchers.IO) {
                 try {
                     job(uris)

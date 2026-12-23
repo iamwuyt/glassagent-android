@@ -32,19 +32,22 @@ private val LOOKS = mapOf("light" to "chuyển giao diện sáng", "liquid" to "
 private const val WAIT_MS = 20_000L
 private const val MAX_CLIP = 100_000
 
-private fun needPc() {
+internal fun needPc() {
     if (!PcBridge.connected) throw LocalError("Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối PC để quét mã QR nhé.")
 }
 
 /** Nhờ máy tính chạy một lệnh tại chỗ của nó và chờ kết quả. */
-private suspend fun askPc(phrase: String): String {
+internal suspend fun askPc(phrase: String): String = pcReply(phrase).message
+
+/** [allowed]: người dùng vừa cho phép ngay trên điện thoại này, nên trả lời giúp câu hỏi Tầng Cam của máy tính cho đúng lệnh này. */
+internal suspend fun pcReply(phrase: String, allowed: Boolean = false): RemoteCommand {
     needPc()
     if (PcBridge.peers.none { it.id == Peer.PC && it.can("local") }) throw LocalError("Máy tính đang dùng bản cũ, hãy cập nhật GlassAgent trên máy tính.")
     val end = CompletableDeferred<RemoteCommand>()
-    if (!PcBridge.command(Peer.PC, phrase, local = true) { end.complete(it) }) throw LocalError("Không gửi được, máy tính vừa mất kết nối.")
+    if (!PcBridge.command(Peer.PC, phrase, local = true, allowed = allowed) { end.complete(it) }) throw LocalError("Không gửi được, máy tính vừa mất kết nối.")
     val r = withTimeoutOrNull(WAIT_MS) { end.await() } ?: throw LocalError("Máy tính chưa trả lời. Bạn xem trên máy tính có câu hỏi nào đang chờ không nhé.")
     if (r.state != "done") throw LocalError("Máy tính chưa làm được. ${r.message}".trim())
-    return r.message
+    return r
 }
 
 private fun also(n: Int) = if (n > 0) " Đã nhờ $n máy khác làm cùng." else " Chưa có máy nào đang nối nên chỉ đổi trên máy này."

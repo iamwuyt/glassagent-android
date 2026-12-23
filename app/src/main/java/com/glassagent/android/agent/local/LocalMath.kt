@@ -73,6 +73,23 @@ object LocalMath {
         else -> null
     }
 
+    private val MONEY = Regex("([0-9][0-9.,]*) ?(nghin|ngan|trieu|tr|ty|ti|k|cu)?(?: ?([0-9]{1,3}))?(?: ?(?:dong|d|vnd))?")
+
+    /** Số tiền: "35k", "1 triệu 2", "2tr500", "85.000đ". */
+    fun money(text: String): Long? {
+        val (count, unit, tail) = MONEY.matchEntire(fold(text).trim())?.destructured ?: return null
+        val amount = written(count.trimEnd('.', ',')) ?: return null
+        if (tail.isNotEmpty() && unit.isEmpty()) return null
+        val scale = when (unit) {
+            "" -> 1.0
+            "nghin", "ngan", "k" -> 1e3
+            "ty", "ti" -> 1e9
+            else -> 1e6
+        }
+        val total = amount * scale + if (tail.isEmpty()) 0.0 else tail.toInt() * scale / 10.0.pow(tail.length)
+        return if (total in 1.0..MAX_VALUE) Math.round(total) else null
+    }
+
     private val WORDS = listOf(
         "phan tram" to "%", "cong" to "+", "tru" to "-", "nhan" to "*", "chia" to "/", "mu" to "^", "cua" to "*",
         "trieu" to "M", "nghin" to "N", "ngan" to "N", "ty" to "T", "ti" to "T", "k" to "N", "x" to "*", "×" to "*", "÷" to "/", ":" to "/",

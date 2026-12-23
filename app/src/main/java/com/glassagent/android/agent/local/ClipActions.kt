@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Build
+import android.os.PersistableBundle
 import android.view.textclassifier.TextClassifier
 import com.glassagent.android.assist.Assistant
 import com.glassagent.android.data.AppState
@@ -59,6 +60,11 @@ object Clips {
         if (old != null) Undo.push(label) { manager(ctx).setPrimaryClip(old) }
     }
 
+    /** Chép một bí mật: không vào lịch sử, không vào gợi ý, không gửi sang máy khác. */
+    fun writeSecret(ctx: Context, secret: String) = manager(ctx).setPrimaryClip(
+        ClipData.newPlainText(LABEL, secret).apply { description.extras = PersistableBundle().apply { putBoolean(SECRET, true) } },
+    )
+
     /** Ghi lại đoạn đang copy, chỉ khi người dùng đã bật lịch sử. Bỏ qua mật khẩu và mã xác nhận. */
     fun remember(ctx: Context) {
         if (!AppState.clipHistory.value) return
@@ -67,7 +73,8 @@ object Clips {
         runCatching { add(read(ctx)) }
     }
 
-    private fun secret(d: ClipDescription) = d.extras?.getBoolean(SECRET) == true
+    /** Ứng dụng quản lý mật khẩu và chính GlassAgent đánh dấu đoạn này là bí mật. */
+    fun secret(d: ClipDescription) = d.extras?.getBoolean(SECRET) == true
 
     /** Gợi ý cho đoạn vừa copy, chỉ dựa vào phần mô tả nên không đọc nội dung. */
     fun chips(ctx: Context, now: Long = System.currentTimeMillis()): List<Pair<String, String>> {
@@ -80,7 +87,7 @@ object Clips {
     }
 }
 
-private fun swap(ctx: Context, label: String, done: String, same: String, change: (String) -> String): LocalReply {
+internal fun swap(ctx: Context, label: String, done: String, same: String, change: (String) -> String): LocalReply {
     val old = Clips.read(ctx)
     val new = change(old)
     if (new == old) return LocalReply(same)
