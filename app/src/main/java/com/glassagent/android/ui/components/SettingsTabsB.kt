@@ -30,19 +30,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.glassagent.android.agent.AgentRuntime
-import com.glassagent.android.agent.Rounds
 import com.glassagent.android.agent.GlassAccessibilityService
+import com.glassagent.android.agent.Rounds
 import com.glassagent.android.agent.SkillAi
 import com.glassagent.android.bridge.ClipboardSyncManager
 import com.glassagent.android.bridge.PcBridge
-import com.glassagent.android.bridge.PinPairing
 import com.glassagent.android.bridge.Peer
+import com.glassagent.android.bridge.PinPairing
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.DailySkills
 import com.glassagent.android.data.ScheduleItem
 import com.glassagent.android.data.ScheduleRepository
 import com.glassagent.android.data.Skill
 import com.glassagent.android.data.SkillRepository
+import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.theme.LocalGlass
 import kotlinx.coroutines.launch
@@ -363,7 +364,7 @@ private fun ScheduleSub() {
     }
     SCard("3 tầng an toàn theo rủi ro") {
         RiskRow(Color(0xFF10B981), "Xanh", "Tự chạy đọc, tìm, cuộn", AppState.riskGreen.value) { AppState.riskGreen.set(it) }
-        RiskRow(Color(0xFFF97316), "Cam", "Hỏi duyệt gửi, đăng, xóa", AppState.riskOrange.value) { AppState.riskOrange.set(it) }
+        RiskRow(Color(0xFFF97316), "Cam", "Hỏi duyệt gửi, đăng, xóa", AppState.riskOrange.value) { if (it) Sounds.sfx("shield_pulse"); AppState.riskOrange.set(it) }
         RiskRow(Color(0xFFEF4444), "Đỏ", "Khóa cứng tiền, OTP, mật khẩu", AppState.riskRed.value) { AppState.riskRed.set(it) }
     }
     SCard("Điều kiện dừng thông minh") {

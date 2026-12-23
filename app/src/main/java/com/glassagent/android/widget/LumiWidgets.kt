@@ -23,6 +23,7 @@ import com.glassagent.android.data.GlassMode
 import com.glassagent.android.data.ScheduleItem
 import com.glassagent.android.data.ScheduleRepository
 import com.glassagent.android.ui.lumi.LumiMood
+import com.glassagent.android.ui.lumi.LumiFrame
 import com.glassagent.android.ui.lumi.LumiRenderer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -211,7 +212,7 @@ object LumiWidgets {
 
     private fun lumi(mood: LumiMood, light: Boolean, blink: Float): Bitmap {
         val bmp = Bitmap.createBitmap(LUMI_PX, LUMI_PX, Bitmap.Config.ARGB_8888)
-        LumiRenderer().draw(Canvas(bmp), LUMI_PX.toFloat(), STILL_AT, mood, light, 1f, blink)
+        LumiRenderer().draw(Canvas(bmp), LUMI_PX.toFloat(), STILL_AT, LumiFrame(mood).apply { lidY = 1 - 0.92 * blink; flow = STILL_AT.toDouble() }, light)
         return bmp
     }
 

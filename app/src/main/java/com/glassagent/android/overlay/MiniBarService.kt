@@ -297,6 +297,7 @@ class MiniBarService : Service() {
 
     private fun toggleBubble() {
         userBubble = root?.bubble == false
+        com.glassagent.android.sound.Sounds.sfx(if (userBubble) "sleep_fade" else "wake_tap")
         docked = false
         setBubble(userBubble)
     }

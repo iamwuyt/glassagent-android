@@ -3,6 +3,7 @@ package com.glassagent.android
 import com.glassagent.android.agent.RunUi
 import com.glassagent.android.data.ScheduleItem
 import com.glassagent.android.overlay.LumiOrbView
+import com.glassagent.android.sound.RunEnd
 import com.glassagent.android.ui.lumi.LumiMood
 import com.glassagent.android.ui.lumi.SplashPose
 import com.glassagent.android.widget.LumiWidgets
@@ -30,6 +31,10 @@ class MiniBarTest {
         assertEquals(LumiMood.PAUSE, LumiOrbView.moodOf(run.copy(paused = true)))
         assertEquals(LumiMood.INFINITE, LumiOrbView.moodOf(run.copy(infinite = true)))
         assertEquals(LumiMood.ASK, LumiOrbView.moodOf(run.copy(paused = true, approvalText = "Gửi tin")))
+        val ended = run.copy(running = false)
+        assertEquals(LumiMood.RED_LOCK, LumiOrbView.moodOf(ended.copy(end = RunEnd.LOCKED)))
+        assertEquals(LumiMood.FREEZE, LumiOrbView.moodOf(ended.copy(end = RunEnd.HALTED)))
+        assertEquals(LumiMood.DONE, LumiOrbView.moodOf(ended.copy(end = RunEnd.DONE)))
         assertEquals(LumiWidgets.Status.ASKING, LumiWidgets.statusOf(run.copy(paused = true, approvalText = "Gửi tin")))
         assertEquals(LumiWidgets.Status.READY, LumiWidgets.statusOf(RunUi()))
     }

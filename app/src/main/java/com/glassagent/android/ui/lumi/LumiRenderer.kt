@@ -33,30 +33,49 @@ class LumiRenderer {
     private val face = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val screen = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
 
-    fun draw(canvas: Canvas, size: Float, t: Float, mood: LumiMood, light: Boolean, speed: Float, blink: Float = 0f, symbols: Boolean = true, eyes: Boolean = true) {
-        val glow = if (mood == LumiMood.AGENT_TIMER) 1.15f else 1f
-        drawRing(canvas, size, t, mood.tone, light, speed, glow, STILL)
-        if (eyes) drawFace(canvas, size, t, mood, light, blink, glow, symbols)
+    fun draw(canvas: Canvas, size: Float, t: Float, frame: LumiFrame, light: Boolean, symbols: Boolean = true, eyes: Boolean = true) {
+        val glow = if (frame.mood == LumiMood.AGENT_TIMER) 1.15f else 1f
+        val k = frame.squash.toFloat() * 0.85f
+        canvas.save()
+        canvas.scale(1 - k, 1 + k, size / 2, size / 2)
+        if (frame.mood == LumiMood.DONE) drawDoneWaves(canvas, size, frame.age.toFloat())
+        drawRing(canvas, size, t, frame.flow.toFloat(), frame.mood.tone, light, glow, STILL)
+        canvas.restore()
+        if (eyes) drawFace(canvas, size, t, frame, light, glow, symbols)
     }
 
     /** Vẽ trong đoạn mở đầu, luôn trên nền trắng. [gazeX], [gazeY] từ -1 đến 1. */
     fun drawIntro(canvas: Canvas, size: Float, t: Float, mood: LumiMood, pose: IntroPose, gazeX: Float, gazeY: Float) {
-        drawRing(canvas, size, t, mood.tone, true, pose.speed.toFloat(), 1f, pose)
+        drawRing(canvas, size, t, t * pose.speed.toFloat(), mood.tone, true, 1f, pose)
         if (pose.eyes <= 0.02) return
-        val s = size / 260f
         canvas.saveLayerAlpha(0f, 0f, size, size, (pose.eyes * 255).toInt())
-        canvas.translate(gazeX * 14 * s, gazeY * 10 * s)
-        if (mood == LumiMood.CURIOUS) canvas.rotate(Math.toDegrees(gazeX * 0.1).toFloat(), size / 2, size / 2)
-        drawFace(canvas, size, t, mood, true, 0f, 1f, true)
+        drawFace(canvas, size, t, LumiFrame(mood).also { it.gazeX = gazeX; it.gazeY = gazeY }, true, 1f, true)
         canvas.restore()
     }
 
-    private fun drawRing(canvas: Canvas, size: Float, t: Float, tone: LumiTone, light: Boolean, speed: Float, glow: Float, pose: IntroPose) {
+    /** Xong việc: sóng cam lan ba lượt rồi thôi, để không nhấp nháy mãi. */
+    private fun drawDoneWaves(canvas: Canvas, size: Float, age: Float) {
+        if (age >= DONE_WAVES_MS) return
+        val s = size / 260f
+        val calm = min(1f, (DONE_WAVES_MS - age) / 1200f)
+        ring.shader = null
+        ring.xfermode = null
+        for (i in 0 until 3) {
+            val at = age / 2000f - i * 0.33f
+            if (at < 0) continue
+            val k = at % 1f
+            ring.color = rgba(251, 146, 60, (1 - k) * 0.78f * calm)
+            ring.strokeWidth = (3.4f * (1 - k) + 1.1f) * s
+            canvas.drawCircle(size / 2, size / 2, (52 + k * 76) * s, ring)
+        }
+    }
+
+    private fun drawRing(canvas: Canvas, size: Float, t: Float, flow: Float, tone: LumiTone, light: Boolean, glow: Float, pose: IntroPose) {
         val c = size / 2
         val sc = size / 260f
         val r = BASE_R * sc
         val frozen = tone == LumiTone.FROZEN
-        val spd = if (frozen) 0f else speed
+        val f = if (frozen) 0f else flow
         val wob = (if (frozen) 1.2f else pose.wobble.toFloat()) * sc
         val thick = 1.04f * sc
         drawPulse(canvas, c, r, sc, pose.pulse.toFloat())
@@ -83,9 +102,9 @@ class LumiRenderer {
             for (i in 0..last) {
                 val a = i * TAU / SEGMENTS - TAU / 4
                 val rr = r + offset * sc +
-                    sin(a * 3 + t * 1.45f * spd + phase) * wob * k +
-                    cos(a * 5 - t * 1.1f * spd + phase * 1.7f) * wob * 0.55f * k +
-                    sin(a * 7 + t * 0.8f * spd) * wob * 0.24f * k
+                    sin(a * 3 + f * 1.45f + phase) * wob * k +
+                    cos(a * 5 - f * 1.1f + phase * 1.7f) * wob * 0.55f * k +
+                    sin(a * 7 + f * 0.8f) * wob * 0.24f * k
                 val x = c + cos(a) * rr
                 val y = c + sin(a) * rr
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
@@ -104,7 +123,7 @@ class LumiRenderer {
         ring.xfermode = if (light) null else screen
         ribbons(tone).forEachIndexed { i, b ->
             wave(b.phase, b.offset, 1.04f)
-            val g = t * 0.45f * spd + i * 1.1f
+            val g = f * 0.45f + i * 1.1f
             val gx = cos(g) * r
             val gy = sin(g) * r
             ring.shader = LinearGradient(c + gx, c + gy, c - gx, c - gy, b.from, b.to, Shader.TileMode.CLAMP)
@@ -149,34 +168,52 @@ class LumiRenderer {
         }
     }
 
-    private fun drawFace(canvas: Canvas, size: Float, t: Float, mood: LumiMood, light: Boolean, blink: Float, glow: Float, symbols: Boolean) {
+    private fun drawFace(canvas: Canvas, size: Float, t: Float, f: LumiFrame, light: Boolean, glow: Float, symbols: Boolean) {
         val s = size / 260f
+        val mood = f.mood
         val tone = mood.tone
         val ink = when {
             tone == LumiTone.FROZEN -> if (light) 0xFF0284C7.toInt() else 0xFFBAE6FD.toInt()
-            light -> 0xFF0B0F19.toInt()
+            eyeColor == LumiEyes.BLACK || eyeColor == LumiEyes.AUTO && light -> DARK
             else -> 0xFFFFFFFF.toInt()
         }
-        val autoBlink = if (sin(t * 1.5f) > 0.968f) 0.16f else 1f
-        val sy = max(0.08f, (1 - blink * 0.92f) * autoBlink)
-        val sx = 1 + blink * 0.14f
+        val dark = ink == DARK
+        val sy = if (sin(t * 1.5f) > 0.968f) 0.16f else 1f
+        val curious = mood == LumiMood.CURIOUS
 
         canvas.save()
-        canvas.translate(size / 2, size / 2 + sin(t * 2.2f) * 2.8f * s)
+        canvas.translate(
+            size / 2 + f.gazeX * (if (curious) 18 else 14) * s,
+            size / 2 + sin(t * 2.2f) * 2.8f * s + f.gazeY * (if (curious) 14 else 10) * s,
+        )
         canvas.scale(s, s)
         face.shader = null
         face.strokeWidth = 4.6f
         val shadow = when {
             tone == LumiTone.CRIMSON -> rgba(244, 63, 94, 0.85f)
             tone == LumiTone.AMBER -> rgba(249, 115, 22, 0.68f)
-            light -> rgba(15, 23, 42, 0.18f)
+            dark || tone == LumiTone.FROZEN && light -> rgba(15, 23, 42, 0.18f)
             else -> rgba(56, 189, 248, 0.48f)
         }
-        face.setShadowLayer(if (light) 4f else 10f * glow, 0f, 0f, shadow)
+        face.setShadowLayer(if (dark) 4f else 10f * glow, 0f, 0f, shadow)
+        // Ký hiệu ngoài vòng (dấu ?, chữ z) vẽ trước khi bóp mắt, để không giật theo nhịp chớp.
+        if (symbols) drawOuterSymbol(canvas, t, mood, light, f.symbol.toFloat(), if (dark) 4f else 10f * glow, shadow)
+        canvas.translate(f.lookX.toFloat(), f.lookY.toFloat())
+        canvas.rotate(Math.toDegrees(f.tilt + (if (curious) f.gazeX * 0.14 else 0.0)).toFloat())
+        val k = f.squash.toFloat() * 0.7f
+        canvas.scale(f.lidX.toFloat() * (1 - k), max(0.06f, f.lidY.toFloat() * (1 + k)))
         fill(ink)
 
+        if (f.face >= 0) {
+            canvas.rotate(Math.toDegrees(LumiFaces.sway(f.face, t.toDouble())).toFloat())
+            LumiFaces.items(f.face, t.toDouble(), sy.toDouble(), if (symbols) f.symbol else 0.0).forEach { drawItem(canvas, it, ink) }
+            canvas.restore()
+            return
+        }
         when (mood) {
             LumiMood.RED_LOCK -> {
+                val beat = 1 + sin(t * 5.2f) * 0.08f
+                canvas.scale(beat, beat)
                 stroke(if (light) 0xFFE11D48.toInt() else ink, 6.2f)
                 for (x in floatArrayOf(-20f, 20f)) {
                     canvas.drawLine(x - 9, -9f, x + 9, 9f, face)
@@ -196,29 +233,10 @@ class LumiRenderer {
                 pill(canvas, -24f, y, 14f, 8f)
                 pill(canvas, 10f, y, 14f, 8f)
             }
-            LumiMood.SLEEP -> {
-                arcs(canvas, ink, 2f, 8.5f, up = false)
-                if (symbols) {
-                    val z = sin(t * 2.2f) * 3
-                    text(if (light) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt(), 18f, Paint.Align.LEFT)
-                    canvas.drawText("z", 64f, -66 + z, face)
-                    face.textSize = 13f
-                    canvas.drawText("Z", 78f, -80 - z, face)
-                }
-            }
+            LumiMood.SLEEP -> arcs(canvas, ink, 2f, 8.5f, up = false)
             LumiMood.ASK -> {
                 pill(canvas, -24f, -12 * sy, 13f, 24 * sy)
                 pill(canvas, 11f, -8 * sy, 13f, 16 * sy)
-                if (symbols) {
-                    val y = -84 + sin(t * 3.4f) * 3.5f
-                    fill(if (light) 0xFFFFF7ED.toInt() else 0xFF1C1917.toInt())
-                    canvas.drawCircle(84f, y, 20f, face)
-                    stroke(ORANGE, 3.2f)
-                    canvas.drawCircle(84f, y, 20f, face)
-                    face.clearShadowLayer()
-                    text(ORANGE, 23f, Paint.Align.CENTER)
-                    canvas.drawText("?", 84f, y + 8.5f, face)
-                }
             }
             LumiMood.THINK -> {
                 val x = sin(t * 2.1f) * 6
@@ -254,14 +272,73 @@ class LumiRenderer {
                 face.strokeWidth = 7.5f
                 canvas.drawPath(path, face)
             }
-            LumiMood.HAPPY, LumiMood.BLINK_CALM, LumiMood.LOOK_LEFT, LumiMood.CURIOUS, LumiMood.AGENT_TIMER -> {
+            LumiMood.CURIOUS -> {
+                pill(canvas, -25f, -13 * sy, 14f, 26 * sy)
+                pill(canvas, 11f, -11 * sy, 13f, 22 * sy)
+                if (sy == 1f) {
+                    fill(if (light) 0xFF38BDF8.toInt() else 0xFFFB923C.toInt())
+                    canvas.drawCircle(-18 + f.gazeX * 2.2f, -5 + f.gazeY * 1.7f, 2.4f, face)
+                    canvas.drawCircle(17.5f + f.gazeX * 2.2f, -4 + f.gazeY * 1.7f, 2.1f, face)
+                }
+            }
+            LumiMood.HAPPY, LumiMood.BLINK_CALM, LumiMood.LOOK_LEFT, LumiMood.AGENT_TIMER -> {
                 val x = if (mood == LumiMood.LOOK_LEFT) -7f else 0f
-                val h = (if (mood == LumiMood.CURIOUS) 27f else 24f) * sy
-                pill(canvas, -24 + x, -h / 2, 13 * sx, h)
-                pill(canvas, 11 + x, -h / 2, 13 * sx, h)
+                pill(canvas, -24 + x, -12 * sy, 13f, 24 * sy)
+                pill(canvas, 11 + x, -12 * sy, 13f, 24 * sy)
             }
         }
         canvas.restore()
+    }
+
+    private fun drawItem(canvas: Canvas, item: LumiFaces.Item, ink: Int) {
+        if (item.alpha <= 0.01) return
+        val base = when (item.ink) {
+            LumiFaces.Ink.INK -> ink
+            LumiFaces.Ink.ORANGE -> 0xFFFB923C.toInt()
+            LumiFaces.Ink.SKY -> 0xFF38BDF8.toInt()
+        }
+        val color = (base and 0x00FFFFFF) or ((item.alpha * 255 + 0.5).toInt() shl 24)
+        fun n(i: Int) = item.n[i].toFloat()
+        when (item.kind) {
+            LumiFaces.Kind.PILL -> { fill(color); pill(canvas, n(0), n(1), n(2), n(3)) }
+            LumiFaces.Kind.DOT -> { fill(color); canvas.drawCircle(n(0), n(1), n(2), face) }
+            LumiFaces.Kind.ARC -> {
+                stroke(color, n(5))
+                rect.set(n(0) - n(2), n(1) - n(2), n(0) + n(2), n(1) + n(2))
+                canvas.drawArc(rect, Math.toDegrees(item.n[3]).toFloat(), Math.toDegrees(item.n[4] - item.n[3]).toFloat(), false, face)
+            }
+            LumiFaces.Kind.LINE, LumiFaces.Kind.POLY -> {
+                val solid = item.kind == LumiFaces.Kind.POLY
+                val from = if (solid) 0 else 1
+                path.rewind()
+                for (i in from until item.n.size step 2) if (i == from) path.moveTo(n(i), n(i + 1)) else path.lineTo(n(i), n(i + 1))
+                if (solid) { path.close(); fill(color) } else stroke(color, n(0))
+                canvas.drawPath(path, face)
+            }
+            LumiFaces.Kind.TEXT -> { text(color, n(2), Paint.Align.LEFT); canvas.drawText(item.text, n(0), n(1), face) }
+        }
+    }
+
+    private fun drawOuterSymbol(canvas: Canvas, t: Float, mood: LumiMood, light: Boolean, symbol: Float, blur: Float, shadow: Int) {
+        val lift = (1 - symbol) * 8
+        fun faded(c: Int) = (c and 0x00FFFFFF) or ((symbol * 255).toInt() shl 24)
+        if (mood == LumiMood.SLEEP) {
+            val z = sin(t * 2.2f) * 3 + lift
+            text(faded(if (light) 0xFF0284C7.toInt() else 0xFF38BDF8.toInt()), 18f, Paint.Align.LEFT)
+            canvas.drawText("z", 64f, -66 + z, face)
+            face.textSize = 13f
+            canvas.drawText("Z", 78f, -80 - z + lift * 2, face)
+        } else if (mood == LumiMood.ASK) {
+            val y = -84 + sin(t * 3.4f) * 3.5f + lift
+            fill(faded(if (light) 0xFFFFF7ED.toInt() else 0xFF1C1917.toInt()))
+            canvas.drawCircle(84f, y, 20f, face)
+            stroke(faded(ORANGE), 3.2f)
+            canvas.drawCircle(84f, y, 20f, face)
+            face.clearShadowLayer()
+            text(faded(ORANGE), 23f, Paint.Align.CENTER)
+            canvas.drawText("?", 84f, y + 8.5f, face)
+            face.setShadowLayer(blur, 0f, 0f, shadow)
+        }
     }
 
     private fun fill(color: Int) {
@@ -320,17 +397,22 @@ class LumiRenderer {
 
     private fun ribbons(tone: LumiTone): List<Ribbon> = RIBBONS.getValue(tone)
 
-    private companion object {
-        val STILL = IntroPose()
-        const val TAU = (PI * 2).toFloat()
-        const val SEGMENTS = 104
-        const val BASE_R = 88f
-        const val ORANGE = 0xFFF97316.toInt()
+    companion object {
+        /** Màu mắt dùng chung cho mọi Lumi: trong app, Mini-Bar và widget. */
+        @Volatile var eyeColor = LumiEyes.AUTO
 
-        fun rgba(r: Int, g: Int, b: Int, a: Float): Int =
+        private const val DARK = 0xFF0B0F19.toInt()
+        private const val DONE_WAVES_MS = 6_000f
+        private val STILL = IntroPose()
+        private const val TAU = (PI * 2).toFloat()
+        private const val SEGMENTS = 104
+        private const val BASE_R = 88f
+        private const val ORANGE = 0xFFF97316.toInt()
+
+        private fun rgba(r: Int, g: Int, b: Int, a: Float): Int =
             (min(255f, a * 255f + 0.5f).toInt() shl 24) or (r shl 16) or (g shl 8) or b
 
-        val RIBBONS = mapOf(
+        private val RIBBONS = mapOf(
             LumiTone.PRISM to listOf(
                 Ribbon(0f, -4.5f, 9.5f, rgba(56, 189, 248, 0.86f), rgba(244, 114, 182, 0.78f)),
                 Ribbon(1.5f, 3.5f, 8.5f, rgba(167, 139, 250, 0.80f), rgba(251, 146, 60, 0.76f)),

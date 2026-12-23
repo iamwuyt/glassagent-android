@@ -51,6 +51,14 @@ object Themes {
 
     fun byKey(key: String): ThemeInfo = all.firstOrNull { it.key == key } ?: all[0]
 
+    /** Hình nền theo khung giờ, cùng bảng với bản PC (desktop/src/lumi/looks.js) và iPhone. */
+    fun keyForSlot(slot: String): String = when (slot) {
+        "morning" -> "peach"
+        "afternoon" -> "blue"
+        "evening" -> "sunset"
+        else -> "lumen_night"
+    }
+
     /** Nền tự đổi theo chế độ làm việc khi người dùng bật Đổi nền theo chế độ. */
     fun keyForMode(mode: Mode): String = when (mode) {
         Mode.CHAT -> "classic"

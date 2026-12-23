@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.glassagent.android.R
 import com.glassagent.android.agent.RunUi
+import com.glassagent.android.sound.RunEnd
 import com.glassagent.android.data.GlassMode
 
 /**
@@ -118,7 +119,10 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
             s.recording -> "Đang ghi thao tác"
             s.paused -> "Đang tạm dừng"
             s.running && s.totalRounds == 0 && s.infinite -> "Lumi đang xử lý, vòng ${s.rounds + 1}"
-            else -> "Lumi đang xử lý"
+            s.running -> "Lumi đang xử lý"
+            s.end == RunEnd.LOCKED -> "Tầng Đỏ đã khóa"
+            s.end == RunEnd.HALTED -> "Smart Stop đã dừng"
+            else -> "Đã kết thúc"
         }
         dot.background = round(
             when {

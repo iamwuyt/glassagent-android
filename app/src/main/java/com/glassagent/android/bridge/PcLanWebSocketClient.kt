@@ -149,7 +149,8 @@ object PcBridge {
     )
 
     /** Dữ liệu mẫu cho màn hình xem trước (ui/preview), không kết nối thật. */
-    internal fun preview(devices: List<Peer>, sent: List<RemoteCommand>) {
+    internal fun preview(devices: List<Peer>, sent: List<RemoteCommand>, latency: Int = -1) {
+        latencyMs = latency
         connected = devices.isNotEmpty()
         wanted = connected
         secure = connected

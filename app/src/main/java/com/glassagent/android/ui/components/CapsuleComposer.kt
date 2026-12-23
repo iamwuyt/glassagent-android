@@ -16,15 +16,15 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -57,16 +57,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.data.AppState
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.rememberLumiMood
 import com.glassagent.android.ui.lumi.tourSpot
+import com.glassagent.android.ui.theme.BeVietnam
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
 import com.glassagent.android.ui.theme.OrangeDark
 import com.glassagent.android.ui.theme.OrangeLight
-import com.glassagent.android.ui.theme.BeVietnam
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Cầu nối xin quyền runtime do MainActivity gán. */
@@ -205,6 +206,7 @@ fun CapsuleComposer(
                     modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
                 )
             }
+            if (AppState.composerDraft.isEmpty()) LanLabel()
             if (trailingText != null) {
                 GText(trailingText, size = 10f, weight = FontWeight.SemiBold, alpha = 0.7f, maxLines = 1, modifier = Modifier.padding(end = 6.dp))
             }
@@ -219,6 +221,21 @@ fun CapsuleComposer(
                 SendButton(voice, sendCb)
             }
         }
+    }
+}
+
+/** Độ trễ tới PC đang nối. Bắt đầu gõ thì ẩn đi để nhường chỗ cho chữ. */
+@Composable
+private fun LanLabel() {
+    if (!PcBridge.connected) return
+    val light = LocalGlass.current.light
+    val ms = PcBridge.latencyMs
+    Row(
+        Modifier.padding(end = 7.dp).semantics(mergeDescendants = true) { contentDescription = "Đang nối ${PcBridge.pcName}" },
+        horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Dot(Color(0xFF10B981), 6)
+        GText(if (ms > 0) "LAN $ms ms" else "LAN", size = 10f, weight = FontWeight.SemiBold, color = if (light) Color(0xFF047857) else Color(0xFF6EE7B7), maxLines = 1)
     }
 }
 

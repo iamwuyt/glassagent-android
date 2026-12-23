@@ -3,7 +3,8 @@ package com.glassagent.android.sound
 /** Một tiếng cần phát: hiệu ứng ngắn hoặc bản nhạc theo tác vụ. */
 data class Cue(val id: String, val music: Boolean = false)
 
-enum class RunEnd { DONE, QUESTION, STOPPED, LOCKED, FAILED }
+/** LOCKED là gặp Tầng Đỏ, HALTED là Smart Stop tự dừng. */
+enum class RunEnd { DONE, QUESTION, STOPPED, LOCKED, HALTED, FAILED }
 
 /** Chọn tiếng cho từng tình huống, giống bản PC (desktop/src/App.jsx). Không dùng gì của Android nên kiểm thử được trên JVM. */
 object Cues {
@@ -17,6 +18,7 @@ object Cues {
         RunEnd.QUESTION -> Cue("curious")
         RunEnd.STOPPED -> Cue("reject_cancel")
         RunEnd.LOCKED -> Cue("red")
+        RunEnd.HALTED -> Cue("pause")
         RunEnd.FAILED -> Cue("confused_tilt")
     }
 

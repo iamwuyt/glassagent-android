@@ -122,6 +122,8 @@ private val Ink = Color(0xFF0F172A)
 private val InkSoft = Color(0xFF475569)
 internal val OrangeDeep = Color(0xFFD4470C)
 
+private val STINGS = mapOf("minimal" to "intro_zen", "dynamic" to "intro_pulse", "cute" to "intro_cute", "cinematic" to "intro_cine")
+
 /** Xem hết đoạn mở đầu thì tự vào app sau chừng này, không bắt bấm nút. */
 private const val LINGER_MS = 1_600L
 
@@ -145,6 +147,8 @@ fun IntroScreen(intro: LumiScript.Intro, onDone: () -> Unit) {
     BackHandler { leave() }
     LaunchedEffect(intro) {
         Sounds.track(intro.track)
+        // Tắt nhạc nền thì vẫn có một tiếng chào ngắn.
+        if (AppState.musicVolume.value <= 0) Sounds.sfx(STINGS[intro.id] ?: "intro_zen")
         var began = 0L
         while (true) withFrameNanos { ns ->
             if (began == 0L) began = ns

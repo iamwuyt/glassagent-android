@@ -55,6 +55,13 @@ import com.glassagent.android.ui.components.RunLogContent
 import com.glassagent.android.ui.components.SettingsSheet
 import com.glassagent.android.ui.components.TopBar
 import com.glassagent.android.ui.lumi.IntroScreen
+import com.glassagent.android.ui.lumi.LanMeetCard
+import com.glassagent.android.ui.lumi.LumiFaces
+import com.glassagent.android.ui.lumi.LumiFrame
+import com.glassagent.android.ui.lumi.LumiMood
+import com.glassagent.android.ui.lumi.LumiRenderer
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import com.glassagent.android.ui.lumi.Tour
 import com.glassagent.android.ui.lumi.Welcome
 import com.glassagent.android.ui.screens.AgentWorkspace
@@ -462,3 +469,36 @@ fun PreviewSplash(ms: Float, light: Boolean) = SplashFrame(ms, "Quýt", light)
 
 @Composable
 fun PreviewSettingsUpdate() = GlassPreviewScreen(Mode.CHAT, settingsTab = 6)
+
+/** Đang nối PC trên nền có chi tiết: thấy độ trễ ở ô nhập và mép kính bẻ cong hình phía sau. */
+@Composable
+fun PreviewRefraction() = GlassPreviewScreen(Mode.CHAT, home = true, look = "liquid" to "sunset") {
+    PcBridge.preview(listOf(Peer("pc", "MAY-TINH-NHA", "pc", emptySet(), 2, true)), emptyList(), latency = 6)
+    AppState.modeMenuOpen = true
+}
+
+@Composable
+fun PreviewLanMeet(others: List<String>, at: Double, light: Boolean) {
+    PreviewData.ensureInit(LocalContext.current)
+    AppState.glassMode.set(if (light) "light" else "dark")
+    GlassTheme {
+        Column(Modifier.fillMaxSize().background(if (light) Color.White else Color(0xFF05070C)).padding(top = 24.dp)) {
+            LanMeetCard(listOf("Máy này") + others, 6, at) {}
+        }
+    }
+}
+
+/** 30 nét mặt và các nét theo tình huống, để so với maket. */
+@Composable
+fun PreviewFaces(light: Boolean) {
+    val draw = remember { LumiRenderer() }
+    val moods = listOf(LumiMood.DONE, LumiMood.ASK, LumiMood.SLEEP, LumiMood.CURIOUS, LumiMood.RED_LOCK, LumiMood.FREEZE)
+    val frames = List(LumiFaces.COUNT) { LumiFrame().apply { face = it; flow = it * 0.7 } } + moods.map { m -> LumiFrame(m).apply { if (m == LumiMood.DONE) age = 1500.0; if (m == LumiMood.CURIOUS) gazeX = 0.7f } }
+    Column(Modifier.fillMaxSize().background(if (light) Color.White else Color(0xFF05070C))) {
+        frames.chunked(5).forEach { row ->
+            Row {
+                row.forEach { f -> androidx.compose.foundation.Canvas(Modifier.size(78.dp)) { drawIntoCanvas { draw.draw(it.nativeCanvas, size.width, 1.7f, f, light) } } }
+            }
+        }
+    }
+}

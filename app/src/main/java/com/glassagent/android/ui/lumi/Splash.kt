@@ -86,7 +86,7 @@ fun SplashFrame(ms: Float, name: String, light: Boolean) {
                     val c = it.nativeCanvas
                     val layer = c.saveLayerAlpha(0f, 0f, size.width, size.height, (open * 255).toInt())
                     val blink = 1f - SplashPose.ramp(ms, SplashPose.TITLE - 60f, SplashPose.READY - 40f)
-                    renderer.draw(c, size.width, ms / 1000f, LumiMood.HAPPY, light, 1f, blink)
+                    renderer.draw(c, size.width, ms / 1000f, LumiFrame().apply { lidY = 1 - 0.92 * blink; flow = ms / 1000.0 }, light)
                     c.restoreToCount(layer)
                 }
             }

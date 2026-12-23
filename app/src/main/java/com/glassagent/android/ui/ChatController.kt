@@ -80,12 +80,15 @@ object ChatController {
         Sounds.sfx("step")
         if (focus?.isActive != true) focus = scope.launch {
             // Nghĩ lâu thì có một đoạn nhạc tập trung.
-            delay(6_000)
+            delay(2_500)
+            Sounds.sfx("thinking_loop")
+            delay(3_500)
             Sounds.track("focus")
         }
         jobs[sid] = scope.launch {
             try {
                 AppState.addMsg(work(), sid, modeKey)
+                if (attempt > 0) Sounds.sfx("sigh_relief") // vừa có mạng lại sau mấy lần thử
                 settle(sid, failed = false)
             } catch (e: CancellationException) {
                 throw e

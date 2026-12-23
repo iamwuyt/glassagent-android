@@ -263,6 +263,8 @@ fun Modifier.backdropBlur(shape: Shape): Modifier {
     val pos = remember { mutableStateOf(Offset.Unspecified) }
     val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
     if (layer == null || !BackdropBlurSupported) return this
+    val lens = if (rememberRefracts() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) remember { Lens.create() } else null
+    val bent = rememberGraphicsLayer()
     return this
         .onGloballyPositioned { c ->
             coords[0] = c
@@ -282,7 +284,12 @@ fun Modifier.backdropBlur(shape: Shape): Modifier {
                 is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
                 is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
             }
-            clipPath(path) {
+            if (lens != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && size.minDimension > 1f) {
+                val round = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
+                bent.record { translate(-at.x, -at.y) { drawLayer(layer) } }
+                bent.renderEffect = lens.effect(size, round, density)
+                clipPath(path) { drawLayer(bent) }
+            } else clipPath(path) {
                 translate(-at.x, -at.y) { drawLayer(layer) }
             }
         }

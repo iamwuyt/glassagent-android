@@ -130,7 +130,7 @@ private fun LumiHome(suggestions: List<Pair<String, String>>) {
             108.dp, p.wpLight,
             Modifier.tourSpot("lumi").graphicsLayer { translationY = dy.dp.toPx() }.semantics { contentDescription = "Chạm vào Lumi" }
                 .tap { Sounds.sfx(Cues.poke(pokes)); pokes++ },
-            mood = rememberLumiMood() ?: if (wink) LumiMood.WINK else null,
+            mood = rememberLumiMood() ?: if (wink) LumiMood.WINK else null, follow = true, pokes = pokes,
         )
         GText(
             greeting, modifier = Modifier.padding(top = 14.dp), size = 17f, weight = FontWeight.SemiBold,
@@ -313,7 +313,7 @@ fun ChatWorkspace() {
         }
         PlusPanel("Công cụ thông minh") {
             ToolRow("Tìm kiếm Web", AppState.webSearch.value) { AppState.webSearch.set(it) }
-            ToolRow("Suy nghĩ sâu (Thinking)", AppState.thinking.value) { AppState.thinking.set(it) }
+            ToolRow("Suy nghĩ sâu (Thinking)", AppState.thinking.value) { if (it) Sounds.sfx("ambient_zen_bg"); AppState.thinking.set(it) }
             Divider()
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GBtn("Tải ảnh lên", { AppState.plusMenuOpen = false; pickAttachImage(ctx, false) }, Modifier.weight(1f), warm = true, size = 11f, v = 8.dp)

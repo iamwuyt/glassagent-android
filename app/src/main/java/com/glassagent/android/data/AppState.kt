@@ -11,12 +11,14 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.glassagent.android.sound.Sounds
-import org.json.JSONArray
-import org.json.JSONObject
+import com.glassagent.android.ui.lumi.LumiEyes
+import com.glassagent.android.ui.lumi.LumiRenderer
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 
 class BoolPref(private val sp: SharedPreferences, private val key: String, def: Boolean) {
     var value: Boolean by mutableStateOf(sp.getBoolean(key, def))
@@ -70,7 +72,13 @@ object AppState {
     lateinit var userName: StrPref
     lateinit var glassMode: StrPref
     lateinit var theme: StrPref
-    lateinit var autoTheme: BoolPref
+    /** "off", "time" (theo khung giờ) hoặc "mode" (theo chế độ làm việc). */
+    lateinit var wallpaperAuto: StrPref
+    lateinit var lumiEyes: StrPref
+
+    /** Khung giờ theo đồng hồ máy, MainActivity cập nhật mỗi phút. */
+    var clockSlot by mutableStateOf(slotNow())
+        private set
     lateinit var ripple: BoolPref
     lateinit var soundOn: BoolPref
     lateinit var soundTimbre: StrPref
@@ -219,7 +227,9 @@ object AppState {
         userName = StrPref(sp, "userName", "Quýt")
         glassMode = StrPref(sp, "glassMode", "light")
         theme = StrPref(sp, "theme", "white")
-        autoTheme = BoolPref(sp, "autoTheme", false)
+        wallpaperAuto = StrPref(sp, "wallpaperAuto", if (sp.getBoolean("autoTheme", false)) "mode" else "off")
+        lumiEyes = StrPref(sp, "lumiEyes", "auto")
+        LumiRenderer.eyeColor = LumiEyes.fromKey(lumiEyes.value)
         switchToLumiOnce()
         ripple = BoolPref(sp, "ripple", true)
         soundOn = BoolPref(sp, "soundOn", true)
@@ -318,7 +328,7 @@ object AppState {
         if (sp.getBoolean("lumiLook", false)) return
         glassMode.set("light")
         theme.set("white")
-        autoTheme.set(false)
+        wallpaperAuto.set("off")
         sp.edit().putBoolean("lumiLook", true).apply()
     }
 
@@ -344,8 +354,29 @@ object AppState {
         else -> "Hệ thống"
     }
 
-    fun effectiveTheme(): ThemeInfo =
-        if (autoTheme.value) Themes.byKey(Themes.keyForMode(mode)) else Themes.byKey(theme.value)
+    fun effectiveTheme(): ThemeInfo = Themes.byKey(
+        when (wallpaperAuto.value) {
+            "time" -> Themes.keyForSlot(clockSlot)
+            "mode" -> Themes.keyForMode(mode)
+            else -> theme.value
+        },
+    )
+
+    fun pickWallpaper(key: String) {
+        wallpaperAuto.set("off")
+        theme.set(key)
+    }
+
+    fun pickEyes(eyes: LumiEyes) {
+        lumiEyes.set(eyes.key)
+        LumiRenderer.eyeColor = eyes
+    }
+
+    private fun slotNow() = Greetings.slotOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+
+    fun tickClock() {
+        clockSlot = slotNow()
+    }
 
     fun glass(): GlassMode = GlassMode.fromKey(glassMode.value)
 
@@ -357,7 +388,7 @@ object AppState {
     fun currentSlot(): String {
         val s = greetSlot.value
         if (s != "auto") return s
-        return Greetings.slotOf(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY))
+        return clockSlot
     }
 
     // ---------------- Phiên trò chuyện ----------------

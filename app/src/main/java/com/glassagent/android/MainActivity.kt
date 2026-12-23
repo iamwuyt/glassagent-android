@@ -1,5 +1,6 @@
 package com.glassagent.android
 
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -7,30 +8,29 @@ import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.content.ComponentName
-import com.glassagent.android.agent.GlassAccessibilityService
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
@@ -38,21 +38,24 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.bridge.QrPairingScanner
 import com.glassagent.android.bridge.RemoteMicCamStreamer
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
 import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.components.HistoryDrawer
-import com.glassagent.android.ui.components.RunLogSheet
 import com.glassagent.android.ui.components.ModeMenu
 import com.glassagent.android.ui.components.Perms
+import com.glassagent.android.ui.components.RunLogSheet
 import com.glassagent.android.ui.components.SettingsSheet
 import com.glassagent.android.ui.components.TopBar
 import com.glassagent.android.ui.lumi.IntroScreen
+import com.glassagent.android.ui.lumi.LanMeet
 import com.glassagent.android.ui.lumi.Splash
 import com.glassagent.android.ui.lumi.Tour
 import com.glassagent.android.ui.lumi.Welcome
+import com.glassagent.android.ui.lumi.lumiGazeSource
 import com.glassagent.android.ui.screens.AgentWorkspace
 import com.glassagent.android.ui.screens.ChatWorkspace
 import com.glassagent.android.ui.screens.CodeWorkspace
@@ -62,8 +65,8 @@ import com.glassagent.android.ui.theme.BackdropBlurSupported
 import com.glassagent.android.ui.theme.GlassTheme
 import com.glassagent.android.ui.theme.RippleLayer
 import com.journeyapps.barcodescanner.ScanContract
-import kotlinx.coroutines.launch
 import java.io.File
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var streamer: RemoteMicCamStreamer? = null
@@ -229,6 +232,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (isFinishing) com.glassagent.android.sound.Sounds.sfx("app_close")
         com.glassagent.android.overlay.AppForeground.inApp.value = false
         super.onPause()
     }
@@ -270,7 +274,13 @@ class MainActivity : ComponentActivity() {
                 isAppearanceLightNavigationBars = darkIcons
             }
         }
-        Box(Modifier.fillMaxSize()) {
+        LaunchedEffect(Unit) {
+            while (true) {
+                AppState.tickClock()
+                kotlinx.coroutines.delay(60_000)
+            }
+        }
+        Box(Modifier.fillMaxSize().lumiGazeSource()) {
             AppBackground(wallpaper)
             RippleLayer(AppState.ripple.value) {
                 Column(
@@ -287,6 +297,7 @@ class MainActivity : ComponentActivity() {
                             Mode.AGENT -> AgentWorkspace()
                             Mode.CODE -> CodeWorkspace()
                         }
+                        if (Welcome.intro == null && !Welcome.touring) LanMeet(Modifier.align(Alignment.TopCenter))
                     }
                 }
                 Box(Modifier.fillMaxSize().statusBarsPadding()) { ModeMenu() }

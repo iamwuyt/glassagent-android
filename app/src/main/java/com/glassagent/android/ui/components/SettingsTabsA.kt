@@ -1,5 +1,6 @@
 package com.glassagent.android.ui.components
 
+import com.glassagent.android.ui.lumi.LumiEyes
 import com.glassagent.android.ui.lumi.Welcome
 
 import android.content.ClipData
@@ -129,9 +130,8 @@ fun LookTab() {
         Themes.all.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { t ->
-                    WallpaperBtn(t, AppState.effectiveTheme().key == t.key, Modifier.weight(1f)) {
-                        AppState.autoTheme.set(false)
-                        AppState.theme.set(t.key)
+                    WallpaperBtn(t, AppState.wallpaperAuto.value == "off" && AppState.theme.value == t.key, Modifier.weight(1f)) {
+                        AppState.pickWallpaper(t.key)
                         Sounds.sfx("theme_switch")
                     }
                 }
@@ -139,7 +139,19 @@ fun LookTab() {
         }
         Divider()
         ToggleRow("Gợn sóng khi chạm", AppState.ripple.value) { AppState.ripple.set(it) }
-        ToggleRow("Đổi nền theo chế độ", AppState.autoTheme.value) { AppState.autoTheme.set(it) }
+        GText("Tự đổi hình nền", size = 11f, weight = FontWeight.Medium)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("off" to "Tự chọn", "time" to "Theo giờ", "mode" to "Theo chế độ").forEach { (k, l) ->
+                OptionBtn(l, AppState.wallpaperAuto.value == k, { AppState.wallpaperAuto.set(k); Sounds.sfx("theme_switch") }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
+            }
+        }
+    }
+    SCard("Màu mắt Lumi") {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            LumiEyes.entries.forEach { e ->
+                OptionBtn(e.label, AppState.lumiEyes.value == e.key, { AppState.pickEyes(e); Sounds.sfx("blink") }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
+            }
+        }
     }
     SoundCard()
     SCard("Lumi chào khi mở app") {
