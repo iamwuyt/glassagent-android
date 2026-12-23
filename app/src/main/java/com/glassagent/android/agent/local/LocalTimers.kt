@@ -56,14 +56,22 @@ object LocalTimers {
     }
 
     @Synchronized
-    fun add(ctx: Context, kind: String, label: String, at: Long, every: Int = 0) {
+    fun add(ctx: Context, kind: String, label: String, at: Long, every: Int = 0): LocalTimer {
         val id = sp(ctx).getInt("next", 1)
         sp(ctx).edit().putInt("next", id % 9_000 + 1).apply()
-        val t = LocalTimer(id, kind, label, at, every)
-        save(ctx, all(ctx).filter { it.id != id } + t)
+        return LocalTimer(id, kind, label, at, every).also { put(ctx, it) }
+    }
+
+    /** Đặt một lần hẹn, hoặc đặt lại lần hẹn vừa bỏ với đúng mã cũ. */
+    @Synchronized
+    fun put(ctx: Context, t: LocalTimer) {
+        save(ctx, all(ctx).filter { it.id != t.id } + t)
         arm(ctx, t)
         if (t.counting) showCountdown(ctx, t)
     }
+
+    /** Đổ chuông ngay, để tìm máy. */
+    fun ringNow(ctx: Context, label: String) = ring(ctx, add(ctx, "find", label, System.currentTimeMillis() + 60_000).id)
 
     /** Bỏ các lần hẹn khớp điều kiện, trả về số lần đã bỏ. */
     @Synchronized
@@ -92,6 +100,11 @@ object LocalTimers {
 
     /** Đồng hồ bấm giờ chỉ cần nhớ lúc bắt đầu. */
     fun startStopwatch(ctx: Context) = sp(ctx).edit().putLong("stopwatch", System.currentTimeMillis()).apply()
+
+    /** Lúc bắt đầu bấm giờ, 0 khi không chạy. */
+    fun stopwatch(ctx: Context): Long = sp(ctx).getLong("stopwatch", 0)
+
+    fun setStopwatch(ctx: Context, from: Long) = sp(ctx).edit().putLong("stopwatch", from).apply()
 
     fun stopStopwatch(ctx: Context): Int? {
         val from = sp(ctx).getLong("stopwatch", 0).takeIf { it > 0 } ?: return null
@@ -159,7 +172,7 @@ object LocalTimers {
         val loud = t.kind != "reminder"
         val n = base(ctx, if (loud) RING else REMIND)
             .setContentTitle(if (loud) t.label else "Lumi nhắc bạn")
-            .setContentText(if (loud) "Đã hết giờ. Vuốt đi để tắt chuông." else t.label)
+            .setContentText(if (t.kind == "find") "Vuốt đi để tắt chuông." else if (loud) "Đã hết giờ. Vuốt đi để tắt chuông." else t.label)
             .setStyle(if (loud) null else NotificationCompat.BigTextStyle().bigText(t.label))
             .setCategory(if (loud) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true)
@@ -169,6 +182,7 @@ object LocalTimers {
         if (loud) n.flags = n.flags or Notification.FLAG_INSISTENT
         post(ctx, RINGING + BASE + id, n)
         AppState.log("Lịch", "${if (loud) "Hết giờ" else "Nhắc"}: ${t.label}")
+        if (t.every <= 0) alarms(ctx).cancel(ringIntent(ctx, id))
         val rest = all(ctx).filter { it.id != id }
         if (t.every <= 0) return save(ctx, rest)
         val step = t.every * 1000L

@@ -12,6 +12,7 @@ import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.agent.SkillGuide
 import com.glassagent.android.agent.VoiceRunEvent
 import com.glassagent.android.agent.local.LocalActionExecutor
+import com.glassagent.android.agent.local.LocalActionRegistry
 import com.glassagent.android.agent.local.LocalMatch
 import com.glassagent.android.ai.ChatTurn
 import com.glassagent.android.ai.Http
@@ -25,6 +26,7 @@ import com.glassagent.android.data.Msg
 import com.glassagent.android.sound.Sounds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -183,7 +185,23 @@ object Assistant {
         }
     }
 
+    /** Trình chọn ảnh, chọn tệp che khung trợ lý nên khung đóng ngay; việc vẫn chạy tiếp và được đọc kết quả khi xong. */
+    private fun runBehind(ctx: Context, m: LocalMatch, said: String, close: () -> Unit) {
+        val app = ctx.applicationContext
+        stopOldRun()
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val r = LocalActionExecutor.run(app, m, said, sessionId()) ?: return@launch
+            AppState.addMsg(r.msg, sessionId(), "agent")
+            Speaker.speak(app, r.text)
+        }
+        close()
+    }
+
     private suspend fun runLocal(ctx: Context, m: LocalMatch, said: String, close: () -> Unit): Boolean {
+        if (m.id in LocalActionRegistry.PICKS) {
+            runBehind(ctx, m, said, close)
+            return true
+        }
         val r = LocalActionExecutor.run(ctx, m, said, sessionId()) ?: return false
         if (r.ok && r.opened) {
             // Vừa mở màn hình khác: nhường chỗ, và Agent không được bấm tiếp lên màn hình đó.

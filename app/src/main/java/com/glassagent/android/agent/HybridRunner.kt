@@ -13,6 +13,7 @@ import com.glassagent.android.ai.NoKeyException
 import com.glassagent.android.ai.RateWaitHook
 import com.glassagent.android.agent.local.LocalActionExecutor
 import com.glassagent.android.agent.local.LocalActionRegistry
+import com.glassagent.android.agent.local.LocalMatch
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.MemoryItem
 import com.glassagent.android.data.Msg
@@ -327,10 +328,21 @@ object AgentRuntime {
     /** Lệnh bằng lời: việc có sẵn tại máy thì làm luôn (0 token, không chen vào việc Agent đang chạy), còn lại giao cho Agent. */
     private fun startFromWords(ctx: Context, prompt: String, onStatus: ((String, String) -> Unit)?) {
         val m = LocalActionRegistry.router.match(prompt) ?: return startPrompt(ctx, prompt, onStatus = onStatus)
+        runLocal(ctx, m, prompt, onStatus) { startPrompt(ctx, prompt, onStatus = onStatus) }
+    }
+
+    /** Lệnh có cờ `local`: chỉ dùng bộ lệnh tại máy, không khớp thì từ chối chứ không bao giờ nhờ AI. */
+    fun startLocal(ctx: Context, prompt: String, onStatus: ((String, String) -> Unit)?) {
+        val no = { onStatus?.invoke("rejected", "Máy này không có lệnh đó trong bộ lệnh tại máy.") }
+        val m = LocalActionRegistry.router.match(prompt)
+        if (m == null) no() else runLocal(ctx, m, prompt, onStatus) { no() }
+    }
+
+    private fun runLocal(ctx: Context, m: LocalMatch, prompt: String, onStatus: ((String, String) -> Unit)?, other: () -> Unit) {
         onStatus?.invoke("running", m.name)
         scope.launch(Dispatchers.Main) {
-            val r = LocalActionExecutor.run(ctx, m, prompt, "")
-            if (r == null) startPrompt(ctx, prompt, onStatus = onStatus) else onStatus?.invoke(if (r.ok) "done" else "error", r.text)
+            val r = LocalActionExecutor.run(ctx, m, prompt, "") { what -> onStatus?.invoke("approval", what) }
+            if (r == null) other() else onStatus?.invoke(if (r.ok) "done" else "error", r.text)
         }
     }
 

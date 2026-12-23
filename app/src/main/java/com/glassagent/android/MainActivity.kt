@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +47,7 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
 import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.components.HistoryDrawer
+import com.glassagent.android.ui.components.LocalAskCard
 import com.glassagent.android.ui.components.ModeMenu
 import com.glassagent.android.ui.components.Perms
 import com.glassagent.android.ui.components.RunLogSheet
@@ -236,6 +238,10 @@ class MainActivity : ComponentActivity() {
             if (AppState.micToPc) AppState.micToPc = false
             else Perms.ask?.invoke(android.Manifest.permission.RECORD_AUDIO) { AppState.micCam.set(true); AppState.micToPc = true }
         }
+        if (AppState.camAsked) {
+            AppState.camAsked = false
+            Perms.ask?.invoke(android.Manifest.permission.CAMERA) { AppState.micCam.set(true); AppState.camToPc = true }
+        }
     }
 
     override fun onPause() {
@@ -312,6 +318,7 @@ class MainActivity : ComponentActivity() {
                 SettingsSheet()
                 RunLogSheet()
             }
+            LocalAskCard(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(12.dp))
             LumiFlightLayer(AppState.isLightGlass())
             LaunchedEffect(AppState.busy) { if (AppState.busy) Welcome.stepAside() }
             val steps = remember { Welcome.steps(this@MainActivity) }

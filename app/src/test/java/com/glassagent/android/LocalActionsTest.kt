@@ -5,6 +5,7 @@ import com.glassagent.android.agent.local.LocalActionRouter
 import com.glassagent.android.agent.local.LocalClock
 import com.glassagent.android.agent.local.LocalMath
 import com.glassagent.android.agent.local.LocalMatch
+import com.glassagent.android.agent.local.LocalText
 import com.glassagent.android.assist.VoiceRouter
 import com.glassagent.android.data.DailySkills
 import com.glassagent.android.data.Skill
@@ -66,17 +67,47 @@ class LocalActionsTest {
 
     /** Mỗi mã có trong luật phải có đúng một hàm làm việc, và 30 tác vụ cốt lõi đều có mặt. */
     @Test fun registryIsComplete() {
-        assertEquals(router.tiers.keys, LocalActionRegistry.handlers.keys)
-        val core = ((1..10) + (41..50) + (81..90)).map { "%02d".format(it) }
-        assertTrue(router.tiers.keys.containsAll(core))
-        assertEquals(setOf("84", "86"), router.tiers.filterValues { it == "orange" }.keys)
+        assertEquals(router.tiers.keys, LocalActionRegistry.handlers.keys + LocalActionRegistry.plans.keys)
+        assertEquals(emptySet<String>(), LocalActionRegistry.handlers.keys intersect LocalActionRegistry.plans.keys)
+        assertEquals(router.tiers.filterValues { it == "orange" }.keys, LocalActionRegistry.plans.keys)
+        assertEquals(setOf("22", "79", "84", "86"), LocalActionRegistry.plans.keys)
+    }
+
+    /** Đủ mã 01 đến 100 trong danh sách, không trùng mã; mã nào không có trên Android thì có ở máy khác. */
+    @Test fun hundredActionsAreListedOnce() {
+        val a = JSONObject(rules).getJSONArray("actions")
+        val ids = (0 until a.length()).map { a.getJSONObject(it).getString("id") }
+        assertEquals(ids.size, ids.toSet().size)
+        assertTrue(ids.containsAll((1..100).map { if (it < 100) "%02d".format(it) else "100" }))
+    }
+
+    @Test fun textToolsMatchThePc() {
+        data.getJSONArray("text").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.filter { it.getString("do") != "suggest" }.forEach { c -> // điện thoại gợi ý mà không đọc nội dung
+            val t = c.getString("in")
+            val out: Any = when (val op = c.getString("do")) {
+                "plain" -> LocalText.plain(t)
+                "tidy" -> LocalText.tidy(t)
+                "ampersand" -> LocalText.ampersand(t)
+                "links" -> LocalText.links(t)
+                "clean_links" -> LocalText.cleanLinks(t)
+                "count" -> LocalText.count(t).let { listOf(it.words, it.chars, it.solid, it.lines) }
+                else -> LocalText.recase(t, op)
+            }
+            val want: Any = when (val o = c.get("out")) {
+                is JSONArray -> (0 until o.length()).map { o.get(it) }
+                else -> o
+            }
+            assertEquals(c.toString(), want, out)
+        }
     }
 
     @Test fun everyChipRunsWithoutAi() {
         for (hour in 0..23) {
             router.chips(hour, linked = false).also { assertEquals(4, it.size) }.forEach { assertNotNull(it.second, router.match(it.second)) }
         }
-        assertEquals("tắt tiếng", router.chips(9, linked = true).last().second)
+        assertEquals("71", router.match(router.chips(9, linked = true).last().second)?.id)
+        val copied = listOf("Mở link" to "mở link vừa copy", "Tạo mã QR" to "tạo mã qr")
+        assertEquals(copied, router.chips(9, linked = false, copied).also { assertEquals(4, it.size) }.take(2))
     }
 
     @Test fun userSkillAndPcCommandComeFirst() {
@@ -85,6 +116,9 @@ class LocalActionsTest {
         assertNull(quick("phát nhạc", listOf(mine)))
         assertEquals("61", quick("phát nhạc")?.id)
         assertNull(quick("tắt tiếng trên máy tính"))
+        // Việc nối hai máy thì điện thoại tự lo, không gửi cả câu sang máy tính.
+        assertEquals("72", quick("mở trang này trên máy tính")?.id)
+        assertEquals("79", quick("khóa máy tính")?.id)
         assertNull(quick("dừng lại"))
         // Quy trình có sẵn phải nhờ AI, nên việc làm được tại máy đi trước.
         assertEquals("44", quick("Đặt báo thức 6:30 sáng mai.")?.id)

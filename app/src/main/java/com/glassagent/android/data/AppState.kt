@@ -142,6 +142,8 @@ object AppState {
     lateinit var homeAddress: StrPref
     lateinit var workAddress: StrPref
     lateinit var favoritePhone: StrPref
+    lateinit var workApp: StrPref
+    lateinit var clipHistory: BoolPref // nhớ các đoạn vừa copy, người dùng tự bật
     lateinit var lumiSaver: BoolPref // Lumi chuyển động 24 hình mỗi giây cho đỡ tốn pin
 
     // ----- An toàn -----
@@ -214,6 +216,8 @@ object AppState {
     /** Widget nhờ bật hoặc tắt micro cho PC; app mở lên mới xin quyền được. */
     var micAsked: Boolean by mutableStateOf(false)
     var camToPc: Boolean by mutableStateOf(false)
+    /** Lệnh "làm webcam cho máy tính" lúc app đang đóng; app mở lên mới bật được máy ảnh. */
+    var camAsked: Boolean by mutableStateOf(false)
 
     // ----- Điều hướng giao diện -----
     var drawerOpen by mutableStateOf(false)
@@ -296,6 +300,8 @@ object AppState {
         homeAddress = StrPref(sp, "homeAddress", "")
         workAddress = StrPref(sp, "workAddress", "")
         favoritePhone = StrPref(sp, "favoritePhone", "")
+        workApp = StrPref(sp, "workApp", "")
+        clipHistory = BoolPref(sp, "clipHistory", false)
         lumiSaver = BoolPref(sp, "lumiSaver", false)
 
         riskGreen = BoolPref(sp, "riskGreen", true)

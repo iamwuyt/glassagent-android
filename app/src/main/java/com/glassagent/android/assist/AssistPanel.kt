@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.glassagent.android.ui.components.GBtn
 import com.glassagent.android.ui.components.GText
 import com.glassagent.android.ui.components.GlassField
+import com.glassagent.android.ui.components.LocalAskCard
 import com.glassagent.android.ui.components.tap
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.LumiMood
@@ -75,6 +76,7 @@ fun AssistPanel(onOrb: () -> Unit, onSubmit: (String) -> Unit, onFix: (Assistant
             } else if (Assistant.heard.isEmpty() && Assistant.phase == Assistant.Phase.LISTENING) {
                 GText("Ví dụ: \"Đặt báo thức 6 giờ sáng\", \"Đọc thông báo\", \"Mở YouTube tìm nhạc Trịnh\"", size = 11f, sub = true, align = TextAlign.Center)
             }
+            LocalAskCard()
             Assistant.fix?.let { f ->
                 GBtn(
                     when (f) {

@@ -10,6 +10,7 @@ import com.glassagent.android.agent.RunLog
 import com.glassagent.android.agent.local.LocalActionExecutor
 import com.glassagent.android.agent.local.LocalActionRegistry
 import com.glassagent.android.agent.local.LocalTimers
+import com.glassagent.android.agent.local.PickActivity
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.GlassMode
 import kotlinx.coroutines.runBlocking
@@ -23,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowEnvironment
 
 /** Chạy thật các tác vụ tại máy trên Android giả lập: đúng cài đặt máy, đúng màn hình được mở, đúng nhật ký. */
 @RunWith(RobolectricTestRunner::class)
@@ -33,6 +35,9 @@ class LocalActionExecutorTest {
     @Before
     fun setUp() {
         LocalTimers.cancel(ctx) { true }
+        AppState.riskOrange.set(false) // phần hỏi trước khi làm có ở LocalHundredTest
+        ShadowEnvironment.addExternalDir("bo-nho")
+        PickActivity.source = { _, _ -> emptyList() }
         // Mọi ứng dụng đều có mặt trên máy.
         shadowOf(ctx).checkActivities(false)
     }

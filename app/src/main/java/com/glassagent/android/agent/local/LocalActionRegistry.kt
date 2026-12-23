@@ -6,8 +6,8 @@ import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.data.AppState
 import java.time.LocalDateTime
 
-/** Kết quả một tác vụ. [opened]: đã mở màn hình khác, khung trợ lý nên đóng lại cho người dùng thấy. */
-class LocalReply(val text: String, val opened: Boolean = false)
+/** Kết quả một tác vụ. [opened]: đã mở màn hình khác, khung trợ lý nên đóng lại cho người dùng thấy. [image]: đường dẫn ảnh kèm theo. */
+class LocalReply(val text: String, val opened: Boolean = false, val image: String? = null)
 
 /** Lý do không làm được, viết cho người dùng đọc. */
 class LocalError(message: String) : Exception(message)
@@ -15,7 +15,14 @@ class LocalError(message: String) : Exception(message)
 /** Máy này không có sẵn thứ được nhắc tới (ví dụ ứng dụng lạ): để AI hiểu lại câu nói. */
 class HandOver : Exception()
 
+/** Cần người dùng bật một quyền trước; trang cấp quyền đã được mở. */
+class NeedsGrant(message: String) : Exception(message)
+
 typealias LocalHandler = suspend (LocalMatch, Context) -> LocalReply
+
+/** Việc Tầng Cam: nói rõ sắp làm gì rồi mới làm. [ask] rỗng: không có gì phải xin phép, [run] chỉ trả lời. */
+class Plan(val ask: String, val run: suspend () -> LocalReply)
+typealias LocalPlanner = suspend (LocalMatch, Context) -> Plan
 
 /**
  * Bảng đăng ký các tác vụ chạy ngay trên máy, 0 token AI. Thêm tác vụ: thêm luật vào local-actions/rules.json rồi thêm hàm vào tệp
@@ -23,10 +30,16 @@ typealias LocalHandler = suspend (LocalMatch, Context) -> LocalReply
  */
 object LocalActionRegistry {
     val handlers: Map<String, LocalHandler> = LinkedHashMap<String, LocalHandler>().apply {
-        for (group in listOf(systemActions, clockActions, placeActions, toolActions)) {
+        for (group in listOf(systemActions, fileActions, clipActions, clockActions, webActions, mediaActions, lanActions, placeActions, toolActions, macroActions)) {
             for ((id, handler) in group) require(put(id, handler) == null) { "Tác vụ $id đăng ký hai lần" }
         }
     }
+
+    /** Các việc Tầng Cam, chỉ chạy sau khi hỏi người dùng. */
+    val plans: Map<String, LocalPlanner> = filePlans + lanPlans + placePlans
+
+    /** Các việc mở trình chọn hoặc máy quét của hệ thống: khung trợ lý phải nhường chỗ. */
+    val PICKS = setOf("24", "64", "65", "66", "69")
 
     val router: LocalActionRouter by lazy { LocalActionRouter(AppState.app.assets.open("rules.json").bufferedReader().use { it.readText() }) }
 
@@ -37,6 +50,41 @@ object LocalActionRegistry {
             router.match("tat tieng")
         }.start()
     }
+
+    /** Chạy một tác vụ. [allowed] hỏi người dùng trước việc Tầng Cam; luôn do mã quyết định, không phải AI. */
+    suspend fun perform(m: LocalMatch, ctx: Context, allowed: suspend (String) -> Boolean): LocalReply {
+        val planner = plans[m.id] ?: return call(ctx, m.name) { handlers.getValue(m.id)(m, ctx) }
+        val plan = planner(m, ctx)
+        if (plan.ask.isNotEmpty() && !allowed(plan.ask)) throw LocalError("Bạn không cho phép nên mình chưa làm gì cả.")
+        return call(ctx, m.name) { plan.run() }
+    }
+
+    /** Chạy một việc và nhớ cách hoàn tác. Lần hẹn vừa thêm hoặc vừa bỏ được tự nhớ, việc khác tự gọi [Undo.push]. */
+    suspend fun call(ctx: Context, name: String, job: suspend () -> LocalReply): LocalReply {
+        val last = Undo.snapshot().lastOrNull()
+        val before = LocalTimers.all(ctx)
+        val watch = LocalTimers.stopwatch(ctx)
+        val out = job()
+        if (name == UNDO || Undo.snapshot().lastOrNull() !== last) return out
+        val now = LocalTimers.all(ctx)
+        val added = (now - before.toSet()).map { it.id }.toSet()
+        val gone = before - now.toSet()
+        val watchChanged = LocalTimers.stopwatch(ctx) != watch
+        Undo.push(
+            name,
+            if (added.isEmpty() && gone.isEmpty() && !watchChanged) null
+            else {
+                {
+                    LocalTimers.cancel(ctx) { it.id in added }
+                    gone.filter { it.at > System.currentTimeMillis() }.forEach { LocalTimers.put(ctx, it) }
+                    if (watchChanged) LocalTimers.setStopwatch(ctx, watch)
+                }
+            },
+        )
+        return out
+    }
+
+    const val UNDO = "Hoàn tác"
 }
 
 /** Mở màn hình khác. Dùng dịch vụ Trợ năng khi có, vì Android chặn ứng dụng nền tự mở cửa sổ. */

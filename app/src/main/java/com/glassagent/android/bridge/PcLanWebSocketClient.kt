@@ -215,7 +215,7 @@ object PcBridge {
             .put("deviceName", Build.MODEL)
             .put("osVersion", Build.VERSION.RELEASE)
             .put("androidVersion", Build.VERSION.RELEASE)
-            .put("caps", JSONArray(listOf("agent", "skills", "files", "keys", "clipboard")))
+            .put("caps", JSONArray(listOf("agent", "skills", "files", "keys", "clipboard", "local")))
         appCtx?.let { ctx ->
             o.put("deviceKey", deviceKey(ctx))
             val m = ctx.resources.displayMetrics
@@ -272,9 +272,10 @@ object PcBridge {
 
     /**
      * Ra lệnh cho máy khác: bằng lời ([prompt]) hoặc chạy Kĩ Năng [skillId] của máy đó.
+     * [local]: câu có trong bộ lệnh tại máy của bên nhận, không bao giờ chuyển cho AI.
      * [done] nhận kết quả cuối cùng trên luồng chính.
      */
-    fun command(to: String, prompt: String, skillId: String = "", label: String = prompt, done: ((RemoteCommand) -> Unit)? = null): Boolean {
+    fun command(to: String, prompt: String, skillId: String = "", label: String = prompt, local: Boolean = false, done: ((RemoteCommand) -> Unit)? = null): Boolean {
         val cmdId = UUID.randomUUID().toString()
         val targets = when (to) {
             Peer.ALL -> peers.filter { it.can("agent") }.map { it.id to it.name }
@@ -287,7 +288,8 @@ object PcBridge {
         if (done != null) onResult[cmdId] = done
         val payload = JSONObject().put("cmdId", cmdId)
         // PC bản cũ chỉ hiểu remote_voice_cmd; bản mới hiểu cả hai và đều trả cmd_status.
-        val ok = if (to == Peer.PC) send("remote_voice_cmd", payload.put("transcript", prompt).put("target", "agent"))
+        val ok = if (local) send("agent_dispatch", payload.put("prompt", prompt).put("local", true), to)
+        else if (to == Peer.PC) send("remote_voice_cmd", payload.put("transcript", prompt).put("target", "agent"))
         else send("agent_dispatch", payload.put("prompt", prompt).apply { if (skillId.isNotEmpty()) put("skillId", skillId) }, to)
         if (!ok) {
             onResult.remove(cmdId)
@@ -296,6 +298,14 @@ object PcBridge {
         val names = targets.joinToString { it.second }
         AppState.log("PC", if (ok) "Đã nhờ $names: ${label.take(80)}" else "Chưa kết nối PC")
         return ok
+    }
+
+    /** Nhờ các máy [who] chạy một lệnh tại chỗ của chúng, không chờ kết quả. Trả về số máy đã nhận lệnh. */
+    fun tell(phrase: String, who: List<Peer> = peers): Int {
+        if (!connected) return 0
+        val n = who.count { it.can("local") && send("agent_dispatch", JSONObject().put("cmdId", UUID.randomUUID().toString()).put("prompt", phrase).put("local", true), it.id) }
+        if (n > 0) AppState.log("PC", "Đã nhờ $n máy: $phrase")
+        return n
     }
 
     fun clearCommands() = AppState.onMain { commands = commands.filter { !it.final && it.state != RemoteCommand.SENT } }
@@ -407,6 +417,12 @@ object PcBridge {
         if (!AppState.lanControl.value || !AppState.acceptAgent.value) {
             AppState.log("PC", "Bỏ qua lệnh Agent từ $name vì đang tắt Nhận lệnh Agent")
             report?.invoke("rejected", "Điện thoại đang tắt Nhận lệnh Agent (tab Kết nối PC).")
+            return
+        }
+        if (p.optBoolean("local", false)) {
+            val ctx = appCtx ?: return
+            AppState.log("PC", "$name nhờ làm tại máy: ${p.optString("prompt", "").take(80)}")
+            AgentRuntime.startLocal(ctx, p.optString("prompt", ""), report)
             return
         }
         val loop = p.optJSONObject("loopConfig")

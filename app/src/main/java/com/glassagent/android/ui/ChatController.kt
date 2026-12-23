@@ -170,17 +170,12 @@ object ChatController {
         again()
     }
 
-    /** Bấm một gợi ý: [remote] là việc nhờ máy tính làm. Cả hai đều không gọi AI. */
-    fun runChip(ctx: Context, say: String, remote: Boolean) {
+    /** Bấm một gợi ý: làm ngay, không gọi AI. */
+    fun runChip(ctx: Context, say: String) {
         val sid = AppState.currentSessionId
         val modeKey = AppState.mode.key
-        AppState.addMsg(Msg("user", if (remote) "$say trên máy tính" else say), sid, modeKey)
-        if (!remote) return local(ctx, say, sid, modeKey) {}
-        val sent = PcBridge.command(Peer.PC, say) { r ->
-            AppState.addMsg(Msg("ai", r.message.ifBlank { if (r.state == "done") "Máy tính đã làm xong." else "Máy tính chưa làm được." }, sources = listOf("Máy tính")), sid, modeKey)
-            Sounds.sfx(if (r.state == "done") "done" else "confused_tilt")
-        }
-        if (!sent) AppState.addMsg(Msg("ai", "Chưa kết nối với máy tính. Mở Cài đặt, tab Kết nối PC."), sid, modeKey)
+        AppState.addMsg(Msg("user", say), sid, modeKey)
+        local(ctx, say, sid, modeKey) {}
     }
 
     /** Câu làm được ngay tại máy thì làm luôn, 0 token; không được thì [ask] nhờ AI. Tin của người dùng đã nằm trong phiên. */

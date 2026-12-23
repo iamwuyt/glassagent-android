@@ -15,12 +15,12 @@ import com.glassagent.android.agent.AgentRuntime
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
-private fun battery(ctx: Context): String {
+internal fun battery(ctx: Context): String {
     val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
     return "Pin ${bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)}%, " + if (bm.isCharging) "đang sạc" else "không cắm sạc"
 }
 
-private fun disk(): String {
+internal fun disk(): String {
     val s = StatFs(Environment.getDataDirectory().path)
     val gb = 1e9
     return "Bộ nhớ còn trống ${LocalMath.pretty((s.availableBytes / gb * 10).roundToInt() / 10.0)} GB trên ${(s.totalBytes / gb).roundToInt()} GB"

@@ -78,7 +78,9 @@ object VoiceRouter {
     fun instant(heard: String, skills: List<Skill>, router: LocalActionRouter = LocalActionRegistry.router): LocalMatch? {
         val m = router.match(heard) ?: return null
         return when (val other = local(heard, skills)) {
-            is VoiceIntent.Stop, is VoiceIntent.Pc -> null
+            is VoiceIntent.Stop -> null
+            // "Mở trang này trên máy tính" là việc nối hai máy, chính điện thoại lo được.
+            is VoiceIntent.Pc -> m.takeIf { it.lan }
             is VoiceIntent.RunSkill -> m.takeIf { it.id != "171" && skills.any { s -> s.id == other.skillId && s.guide.isNotEmpty() } }
             else -> m
         }

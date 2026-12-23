@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
@@ -29,6 +30,8 @@
         tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <!-- Gửi ảnh vừa chụp sang máy tính. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
@@ -56,6 +59,7 @@
         android:label="GlassAgent"
         android:supportsRtl="false"
         android:usesCleartextTraffic="true"
+        android:requestLegacyExternalStorage="true"
         android:theme="@style/Theme.GlassAgent">
 
         <activity
@@ -134,6 +138,25 @@
 
         <receiver
             android:name=".data.ScheduleReceiver"
+            android:exported="false" />
+
+        <!-- Ghi âm bằng lời, có thông báo suốt lúc ghi. -->
+        <service
+            android:name=".agent.local.MemoService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Cửa sổ trong suốt mở trình chọn ảnh, chọn tệp và quét giấy tờ. -->
+        <activity
+            android:name=".agent.local.PickActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:theme="@style/Theme.GlassAgent.Assist" />
+
+        <receiver
+            android:name=".agent.local.LocalAskReceiver"
             android:exported="false" />
 
         <receiver

@@ -8,7 +8,11 @@ import java.util.Locale
 import java.util.regex.Pattern
 
 /** Một câu đã nhận ra: tác vụ nào, làm gì ([op]) và với thông số nào. */
-data class LocalMatch(val id: String, val name: String, val tier: String, val op: String = "", val args: Map<String, String> = emptyMap())
+data class LocalMatch(
+    val id: String, val name: String, val tier: String, val op: String = "", val args: Map<String, String> = emptyMap(),
+    /** Việc nhờ máy khác trong mạng LAN làm. */
+    val lan: Boolean = false,
+)
 
 /**
  * Nhận ra câu lệnh làm được ngay tại máy, không cần hỏi AI. Luật nằm trong local-actions/rules.json, dùng chung nguyên văn cho
@@ -16,7 +20,7 @@ data class LocalMatch(val id: String, val name: String, val tier: String, val op
  * Câu có dấu so với luật có dấu, câu gõ không dấu so với luật đã bỏ dấu.
  */
 class LocalActionRouter(json: String, private val platform: String = "android") {
-    private class Rule(val id: String, val name: String, val tier: String, val op: String, val fixed: Map<String, String>, re: Pattern) {
+    private class Rule(val id: String, val name: String, val tier: String, val lan: Boolean, val op: String, val fixed: Map<String, String>, re: Pattern) {
         val pattern: Pattern = re
         val groups: List<String> = GROUP.findAll(re.pattern()).map { it.groupValues[1] }.toList()
     }
@@ -25,6 +29,7 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
     private val macros = strings(data.getJSONObject("macros"))
     private val units = data.getJSONObject("units").let { o -> o.keys().asSequence().associateWith { k -> numbers(o.getJSONObject(k)) } }
     private val unitNames = strings(data.getJSONObject("unit_names"))
+    private val url = Regex(data.getString("url"), RegexOption.IGNORE_CASE)
     private val zones = lists(data.getJSONObject("zones"))
     private val days = lists(data.getJSONObject("days"))
 
@@ -42,7 +47,7 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
         val rules: List<Rule> = objects(data.getJSONArray("actions")).filter { here(it) }.flatMap { a ->
             objects(a.getJSONArray("rules")).filter { !it.has("on") || here(it) }.map { r ->
                 Rule(
-                    a.getString("id"), a.getString("name"), a.getString("tier"), r.optString("op"),
+                    a.getString("id"), a.getString("name"), a.getString("tier"), a.optBoolean("lan"), r.optString("op"),
                     r.optJSONObject("set")?.let { strings(it) } ?: emptyMap(), compile(r.getString("re"), plain),
                 )
             }
@@ -55,8 +60,10 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
     /** Tầng an toàn của từng tác vụ có trên máy này. */
     val tiers: Map<String, String> = objects(data.getJSONArray("actions")).filter { here(it) }.associate { it.getString("id") to it.getString("tier") }
 
-    /** Bốn gợi ý theo giờ trong ngày: (nhãn, câu lệnh). Gợi ý cuối đổi theo việc có đang nối máy tính hay không. */
-    fun chips(hour: Int, linked: Boolean): List<Pair<String, String>> {
+    val names: Map<String, String> = objects(data.getJSONArray("actions")).associate { it.getString("id") to it.getString("name") }
+
+    /** Bốn gợi ý: cho đoạn vừa copy trước ([copied]), rồi theo giờ trong ngày, cuối cùng tùy đang nối máy tính hay không. (nhãn, câu lệnh). */
+    fun chips(hour: Int, linked: Boolean, copied: List<Pair<String, String>> = emptyList()): List<Pair<String, String>> {
         val mine = data.getJSONObject("chips").getJSONObject(platform)
         val part = when (hour) {
             in 5..11 -> "morning"
@@ -64,7 +71,8 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
             else -> "evening"
         }
         val list = mine.getJSONArray(part)
-        return ((0 until list.length()).map { list.getJSONArray(it) } + mine.getJSONArray(if (linked) "linked" else "alone")).map { it.getString(0) to it.getString(1) }
+        val usual = (0 until list.length()).map { list.getJSONArray(it) } + mine.getJSONArray(if (linked) "linked" else "alone")
+        return (copied + usual.map { it.getString(0) to it.getString(1) }).take(4)
     }
 
     private fun here(o: JSONObject) = platform in list(o.getJSONArray("on"))
@@ -77,6 +85,10 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
 
     /** Tác vụ tại máy khớp với câu này, hoặc null để chuyển cho AI. */
     fun match(text: String): LocalMatch? {
+        // Xét trước khi bỏ dấu câu, vì đường dẫn có dấu ? và dấu chấm.
+        url.matchEntire(Normalizer.normalize(text, Normalizer.Form.NFC).trim())?.let {
+            return LocalMatch("59", names.getValue("59"), tiers.getValue("59"), "url", mapOf("url" to it.groupValues[1]))
+        }
         if (text.length > MAX_LENGTH || '\n' in text.trim()) return null
         var said = clean(text)
         val book = if (fold(said) == said.lowercase(Locale.ROOT)) unmarked else marked
@@ -96,9 +108,9 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
             if (!m.matches()) continue
             val g = rule.groups.mapNotNull { k -> m.group(k)?.takeIf { it.isNotEmpty() }?.let { k to it } }.toMap()
             // Câu nhắc tới máy khác thì không làm trên máy này, trừ khi chữ đó nằm trong nội dung cần nhắc.
-            if (book.other.matcher(g["text"]?.let { said.replace(it, " ") } ?: said).find()) return null
+            if (!rule.lan && book.other.matcher(g["text"]?.let { said.replace(it, " ") } ?: said).find()) return null
             val args = args(rule, g, book) ?: continue
-            return LocalMatch(rule.id, rule.name, rule.tier, rule.op, rule.fixed - "sure" + args)
+            return LocalMatch(rule.id, rule.name, rule.tier, rule.op, rule.fixed - "sure" + args, rule.lan)
         }
         return null
     }
@@ -124,6 +136,7 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
             if (n == null || n > 100) return null
             out["n"] = LocalMath.plain(n)
         }
+        g["px"]?.let { out["px"] = it }
         if ("a" in g) out["sec"] = (LocalClock.duration(g) ?: return null).toString()
         if ("h" in g) out += LocalClock.timeOfDay(g) ?: return null
         g["text"]?.let {

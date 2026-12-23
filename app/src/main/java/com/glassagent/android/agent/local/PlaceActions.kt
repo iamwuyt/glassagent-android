@@ -48,17 +48,20 @@ private fun nearest(m: LocalMatch, ctx: Context): LocalReply {
 }
 
 /** Chỉ mở bàn phím gọi với số đã điền; người dùng tự bấm nút gọi. */
-private fun call(m: LocalMatch, ctx: Context): LocalReply {
+private fun call(m: LocalMatch, ctx: Context): Plan {
+    fun tell(text: String) = Plan("") { LocalReply(text) }
     val tel = when (m.op) {
         "save" -> {
             AppState.favoritePhone.set(m.args.getValue("tel"))
-            return LocalReply("Đã lưu số ưu tiên ${AppState.favoritePhone.value}. Sau này bạn chỉ cần nói \"gọi số ưu tiên\".")
+            return tell("Đã lưu số ưu tiên ${AppState.favoritePhone.value}. Sau này bạn chỉ cần nói \"gọi số ưu tiên\".")
         }
-        "fav" -> AppState.favoritePhone.value.ifEmpty { return LocalReply("Mình chưa biết số ưu tiên. Bạn nói một lần, ví dụ: \"số ưu tiên là 0912345678\".") }
+        "fav" -> AppState.favoritePhone.value.ifEmpty { return tell("Mình chưa biết số ưu tiên. Bạn nói một lần, ví dụ: \"số ưu tiên là 0912345678\".") }
         else -> m.args["tel"].orEmpty()
     }
-    if (!open(ctx, Intent(Intent.ACTION_DIAL, if (tel.isEmpty()) null else Uri.fromParts("tel", tel, null)))) throw LocalError("Máy này không gọi điện được.")
-    return LocalReply(if (tel.isEmpty()) "Đã mở bàn phím gọi." else "Đã điền sẵn số $tel, bạn bấm nút gọi nhé.", opened = true)
+    return Plan(if (tel.isEmpty()) "" else "Điền sẵn số $tel vào bàn phím gọi. Bạn vẫn tự bấm nút gọi.") {
+        if (!open(ctx, Intent(Intent.ACTION_DIAL, if (tel.isEmpty()) null else Uri.fromParts("tel", tel, null)))) throw LocalError("Máy này không gọi điện được.")
+        LocalReply(if (tel.isEmpty()) "Đã mở bàn phím gọi." else "Đã điền sẵn số $tel, bạn bấm nút gọi nhé.", opened = true)
+    }
 }
 
 /** Vị trí mới nhất trong tối đa 8 giây, không có thì lấy vị trí máy đã biết. */
@@ -103,16 +106,19 @@ private fun qr(ctx: Context): LocalReply {
     throw LocalError("Không tìm thấy ứng dụng quét mã QR trên máy.")
 }
 
+internal val placePlans: Map<String, LocalPlanner> = mapOf(
+    "84" to { m, ctx -> call(m, ctx) },
+    "86" to { _, ctx -> Plan("Lấy vị trí hiện tại của bạn và mở bảng chia sẻ. Bạn tự chọn người nhận và tự bấm gửi.") { shareLocation(ctx) } },
+)
+
 /** Nhóm 9 (81 đến 86 và 89): đường đi, cuộc gọi, vị trí. */
 internal val placeActions: Map<String, LocalHandler> = mapOf(
     "81" to { m, ctx -> go(m, ctx, AppState.homeAddress, "nhà") },
     "82" to { m, ctx -> go(m, ctx, AppState.workAddress, "cơ quan") },
     "83" to { m, ctx -> nearest(m, ctx) },
-    "84" to { m, ctx -> call(m, ctx) },
     "85" to { _, ctx ->
         if (!open(ctx, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:")).putExtra("sms_body", BUSY_TEXT))) throw LocalError("Không tìm thấy ứng dụng Tin nhắn trên máy.")
         LocalReply("Đã soạn sẵn \"$BUSY_TEXT\". Bạn chọn người nhận rồi tự bấm gửi.", opened = true)
     },
-    "86" to { _, ctx -> shareLocation(ctx) },
     "89" to { _, ctx -> qr(ctx) },
 )
