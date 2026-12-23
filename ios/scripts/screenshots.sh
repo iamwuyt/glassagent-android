@@ -17,8 +17,13 @@ for name in $names; do
   for _ in $(seq 150); do [ -e "$ready" ] && break; sleep 1; done
   # Khung web và ảnh lớn cần thêm thời gian trên máy CI chậm.
   case $name in image|code) sleep 20 ;; *) sleep 4 ;; esac
-  xcrun simctl io booted screenshot "shots/$name.png" >/dev/null 2>&1
-  sips -Z 1000 -s format jpeg -s formatOptions 60 "shots/$name.png" --out "shots/$name.jpg" >/dev/null
+  for _ in 1 2 3 4 5 6; do
+    xcrun simctl io booted screenshot "shots/$name.png" >/dev/null 2>&1
+    sips -Z 1000 -s format jpeg -s formatOptions 60 "shots/$name.png" --out "shots/$name.jpg" >/dev/null
+    # Ảnh nén dưới 12 KB là màn hình còn trắng: máy CI chưa vẽ xong khung hình đầu, chờ rồi chụp lại.
+    [ "$(wc -c < "shots/$name.jpg")" -ge 12000 ] && break
+    sleep 10
+  done
   # App bị sập thì không còn trong danh sách tiến trình.
   xcrun simctl spawn booted launchctl list | grep -q com.glassagent.ios || { echo "::error::App sập ở màn hình $name"; exit 1; }
   echo "SHOT_BEGIN $name"

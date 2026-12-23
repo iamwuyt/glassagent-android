@@ -132,7 +132,7 @@ private struct TopBar: View {
     private var fill: Color {
         switch look {
         case .light: return .white
-        case .dark: return Color(hex: 0x0B0F17)
+        case .dark: return .black
         case .liquid: return .clear
         }
     }
