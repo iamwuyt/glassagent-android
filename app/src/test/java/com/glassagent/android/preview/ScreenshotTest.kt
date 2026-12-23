@@ -1,5 +1,21 @@
 package com.glassagent.android.preview
 
+import android.graphics.drawable.AdaptiveIconDrawable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.glassagent.android.R
 import androidx.compose.runtime.Composable
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -102,7 +118,7 @@ class ScreenshotTest(private val name: String) {
             "31-het-luot-ai", "32-mat-quyen-tro-nang", "33-nhieu-phien", "34-nhat-ky-agent", "35-mat-mang-toi", "36-sai-key-kinh-long", "37-ghep-bang-pin",
             "38-mini-bar", "39-mini-bar-toi", "40-mini-bar-kinh-long", "41-widget", "42-widget-kinh-long", "43-widget-toi", "44-man-chao-1", "45-man-chao-2", "46-man-chao-toi", "47-cai-dat-cap-nhat",
             "48-kinh-khuc-xa", "49-hai-lumi", "50-ba-lumi-toi", "51-net-mat", "52-net-mat-toi",
-            "53-dinh-kem-tep",
+            "53-dinh-kem-tep", "54-icon",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -159,6 +175,24 @@ private fun Screen(name: String) {
         "51-net-mat" -> PreviewFaces(true)
         "52-net-mat-toi" -> PreviewFaces(false)
         "53-dinh-kem-tep" -> PreviewAttach()
+        "54-icon" -> PreviewIcon()
         else -> PreviewSettingsPerm()
+    }
+}
+
+/** Icon trên màn hình chính, theo kiểu cắt tròn và kiểu ô bo góc của các hãng. */
+@Composable
+private fun PreviewIcon() {
+    val icon = LocalContext.current.getDrawable(R.mipmap.ic_launcher) as AdaptiveIconDrawable
+    Row(Modifier.background(Color.White).padding(24.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        for (shape in listOf(CircleShape, RoundedCornerShape(28))) {
+            Canvas(Modifier.size(144.dp).clip(shape)) {
+                val out = (size.width / 4).toInt() // lớp vẽ rộng 108, chỉ 72 ở giữa hiện ra
+                for (layer in listOf(icon.background, icon.foreground)) {
+                    layer.setBounds(-out, -out, size.width.toInt() + out, size.height.toInt() + out)
+                    layer.draw(drawContext.canvas.nativeCanvas)
+                }
+            }
+        }
     }
 }
