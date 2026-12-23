@@ -178,8 +178,8 @@ private fun Bubble(m: Msg) {
             }
             if (m.attachments.isNotEmpty()) {
                 val photos = m.attachments.count { it == Msg.PHOTO || it == "ảnh tham chiếu" }
-                if (photos > 0) Chip2("Đính kèm $photos ảnh", Color(0xFFFB923C))
-                (m.attachments - setOf(Msg.PHOTO, "ảnh tham chiếu")).forEach { Chip2(it, Color(0xFFFB923C)) }
+                if (photos > 0) Chip2("Đính kèm $photos ảnh", p.userText, p.userText)
+                (m.attachments - setOf(Msg.PHOTO, "ảnh tham chiếu")).forEach { Chip2(it, p.userText, p.userText) }
             }
             if (m.text.isNotBlank()) {
                 // Chỉ câu trả lời của AI có Markdown; chữ người dùng gõ thì giữ nguyên.
@@ -196,11 +196,11 @@ private fun Bubble(m: Msg) {
 }
 
 @Composable
-private fun Chip2(text: String, tint: Color) {
+private fun Chip2(text: String, tint: Color, ink: Color? = null) {
     val p = LocalGlass.current
     val s = RoundedCornerShape(50)
     Box(Modifier.background(tint.copy(alpha = 0.16f), s).border(1.dp, tint.copy(alpha = 0.34f), s).padding(horizontal = 8.dp, vertical = 2.dp)) {
-        GText(text, size = 9.5f, weight = FontWeight.SemiBold, color = if (p.light) Color(0xFF0369A1) else tint, maxLines = 1)
+        GText(text, size = 9.5f, weight = FontWeight.SemiBold, color = ink ?: if (p.light) Color(0xFF0369A1) else tint, maxLines = 1)
     }
 }
 

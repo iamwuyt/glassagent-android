@@ -27,13 +27,15 @@ object LumiFlight {
 
     internal var home = Rect.Zero
     internal var leftAt = 0L
+    /** Lớp bay đang có mặt. Không có thì không ai kết thúc chuyến bay, nên không cho cất cánh. */
+    internal var layer = false
     internal var seat by mutableStateOf(Rect.Zero)
     /** Khung xuất phát; null khi không bay. */
     internal var from by mutableStateOf<Rect?>(null)
 
     /** Chỉ bay khi Lumi vừa rời màn hình chính, không bay khi mở lại một phiên cũ từ nơi khác. */
     internal fun depart(now: Long) {
-        if (home.width > 0f && now - leftAt < FRESH_MS) from = home
+        if (layer && home.width > 0f && now - leftAt < FRESH_MS) from = home
     }
 
     /** Khung của Lumi sau khi đi được phần [k] của quãng đường. */
@@ -62,6 +64,10 @@ fun Modifier.lumiSeat(): Modifier = composed {
 /** Lớp trên cùng của app, nơi Lumi bay qua. */
 @Composable
 fun LumiFlightLayer(light: Boolean) {
+    DisposableEffect(Unit) {
+        LumiFlight.layer = true
+        onDispose { LumiFlight.layer = false }
+    }
     val from = LumiFlight.from ?: return
     val mood = rememberLumiMood()
     var k by remember(from) { mutableFloatStateOf(0f) }
