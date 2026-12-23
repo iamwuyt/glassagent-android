@@ -52,8 +52,8 @@ struct SplashFrame: View {
             VStack(spacing: 4) {
                 Canvas { ctx, s in draw(ctx, s.width) }.frame(width: 150, height: 150)
                 Text(verbatim: "GlassAgent").font(.headline).opacity(words)
-                Text(name.trimmed.isEmpty ? "Chào bạn" : "Chào \(name.trimmed)").font(.footnote).opacity(words * 0.75)
-                if !lan.isEmpty { Text(lan).font(.caption2).monospacedDigit().opacity(words * 0.6) }
+                Text(verbatim: [name.trimmed.isEmpty ? "Chào bạn" : "Chào \(name.trimmed)", lan].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.footnote).monospacedDigit().multilineTextAlignment(.center).padding(.horizontal, 24).opacity(words * 0.75)
                 bar.padding(.top, 14)
             }
             .foregroundStyle(ink)

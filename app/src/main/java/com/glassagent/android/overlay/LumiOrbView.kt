@@ -15,7 +15,7 @@ import com.glassagent.android.ui.lumi.LumiMotion
 import com.glassagent.android.ui.lumi.LumiRenderer
 import java.util.Calendar
 
-/** Lumi trên Mini-Bar và bong bóng nổi. Có [number] thì hiện con số giữa vòng thay cho đôi mắt. */
+/** Lumi trên Mini-Bar và bong bóng nổi. Có [number] thì con số nằm trong viên nhỏ dưới vòng, để đôi mắt vẫn thấy được. */
 class LumiOrbView(ctx: Context) : View(ctx) {
     var mood = LumiMood.HAPPY
     var light = true
@@ -31,6 +31,7 @@ class LumiOrbView(ctx: Context) : View(ctx) {
     private val renderer = LumiRenderer()
     private var motion: LumiMotion? = null
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val digits = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -38,7 +39,7 @@ class LumiOrbView(ctx: Context) : View(ctx) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val size = minOf(width, height).toFloat()
+        val size = width.toFloat()
         val ms = System.currentTimeMillis()
         val m = motion ?: LumiMotion(ms).also { motion = it }
         m.step(ms, mood, hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
@@ -47,11 +48,19 @@ class LumiOrbView(ctx: Context) : View(ctx) {
             canvas.drawCircle(size / 2, size / 2, size * 0.33f, fill)
         }
         val frame = if (still) LumiFrame(mood) else m.frame
-        renderer.draw(canvas, size, if (still) 0f else (ms % 3_600_000L) / 1000f, frame, light, symbols = number.isEmpty(), eyes = number.isEmpty())
+        renderer.draw(canvas, size, if (still) 0f else (ms % 3_600_000L) / 1000f, frame, light, symbols = true, eyes = true)
         if (number.isNotEmpty()) {
             digits.color = if (light) 0xFF0B0F19.toInt() else Color.WHITE
-            digits.textSize = size * if (number.length > 3) 0.2f else 0.3f
-            canvas.drawText(number, size / 2, size / 2 - (digits.descent() + digits.ascent()) / 2, digits)
+            digits.textSize = size * 0.19f
+            val h = size * 0.29f
+            val w = maxOf(digits.measureText(number) + h * 0.9f, h * 1.5f)
+            val y = height - h / 2 - 1
+            fill.color = if (light) 0xF2FFFFFF.toInt() else 0xF20B0F19.toInt()
+            edge.color = if (light) 0x290F172A else 0x3DFFFFFF
+            edge.strokeWidth = size * 0.016f
+            canvas.drawRoundRect(size / 2 - w / 2, y - h / 2, size / 2 + w / 2, y + h / 2, h / 2, h / 2, fill)
+            canvas.drawRoundRect(size / 2 - w / 2, y - h / 2, size / 2 + w / 2, y + h / 2, h / 2, h / 2, edge)
+            canvas.drawText(number, size / 2, y - (digits.descent() + digits.ascent()) / 2, digits)
         }
         if (!still) postInvalidateDelayed(33) // 30 hình mỗi giây là đủ mượt cho vòng nhỏ, đỡ tốn pin
     }

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.ui.components.GText
 import com.glassagent.android.ui.theme.Orange
@@ -91,8 +92,7 @@ fun SplashFrame(ms: Float, name: String, lan: String, light: Boolean) {
                 }
             }
             GText("GlassAgent", Modifier.alpha(text), size = 18f, weight = FontWeight.SemiBold, color = ink, maxLines = 1)
-            GText(if (name.isBlank()) "Chào bạn" else "Chào $name", Modifier.alpha(text), size = 13f, color = ink.copy(alpha = 0.75f), maxLines = 1)
-            if (lan.isNotEmpty()) GText(lan, Modifier.alpha(text), size = 11f, color = ink.copy(alpha = 0.6f), maxLines = 1)
+            GText((if (name.isBlank()) "Chào bạn" else "Chào $name") + (if (lan.isEmpty()) "" else " · $lan"), Modifier.alpha(text).padding(horizontal = 24.dp), size = 12.5f, color = ink.copy(alpha = 0.75f), align = TextAlign.Center, maxLines = 2)
             Box(Modifier.padding(top = 14.dp).width(128.dp).height(3.dp).clip(RoundedCornerShape(50)).background(Color(0x2E7F7F7F))) {
                 Box(
                     Modifier.fillMaxWidth(SplashPose.bar(ms)).fillMaxHeight().clip(RoundedCornerShape(50))

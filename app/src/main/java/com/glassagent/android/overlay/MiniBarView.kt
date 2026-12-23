@@ -18,7 +18,7 @@ import com.glassagent.android.sound.RunEnd
 import com.glassagent.android.data.GlassMode
 
 /**
- * Hình dạng của Mini-Bar: thanh 312dp có Lumi, tên việc, sóng và nút; thu lại thì chỉ còn vòng Lumi mang con số.
+ * Hình dạng của Mini-Bar: thanh 312dp có Lumi, tên việc, sóng và nút; thu lại thì chỉ còn vòng Lumi với con số bên dưới.
  * Chỉ vẽ và báo lại cú bấm, mọi việc với cửa sổ nổi nằm ở [MiniBarService].
  */
 class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
@@ -174,7 +174,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         orb.number = if (bubble) numberText else ""
         orb.backed = bubble
         orb.contentDescription = if (bubble) "Mở Mini-Bar" else "Thu nhỏ còn Lumi"
-        orb.layoutParams = LayoutParams(dp(if (bubble) BUBBLE_DP else 56), dp(if (bubble) BUBBLE_DP else 56))
+        orb.layoutParams = LayoutParams(dp(if (bubble) BUBBLE_DP else 56), dp(if (bubble) BUBBLE_DP + 10 else 56))
     }
 
     private fun paint() {
