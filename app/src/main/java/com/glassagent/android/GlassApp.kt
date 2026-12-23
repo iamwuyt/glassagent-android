@@ -10,6 +10,7 @@ class GlassApp : Application() {
         AppState.onSessionDeleted = com.glassagent.android.ui.ChatController::onSessionDeleted
         com.glassagent.android.sound.Sounds.init(this)
         com.glassagent.android.assist.Assistant.init()
+        com.glassagent.android.agent.local.LocalActionRegistry.warmUp()
         com.glassagent.android.bridge.PcBridge.autoStart(this)
         com.glassagent.android.update.AppUpdater.onAppStart(this)
         com.glassagent.android.widget.LumiWidgets.watch(this)

@@ -55,8 +55,8 @@ android {
         compose = true
         buildConfig = true
     }
-    // Âm thanh và lời thoại của Lumi, dùng chung với app iPhone.
-    sourceSets["main"].assets.srcDirs("../sounds", "../lumi")
+    // Âm thanh, lời thoại của Lumi và luật lệnh tại máy, dùng chung với app iPhone.
+    sourceSets["main"].assets.srcDirs("../sounds", "../lumi", "../local-actions")
     androidResources { ignoreAssetsPatterns += "!*.md" }
     packaging {
         resources {

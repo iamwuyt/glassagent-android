@@ -39,8 +39,8 @@ fun Lumi(size: Dp, light: Boolean, modifier: Modifier = Modifier, mood: LumiMood
             while (true) withFrameNanos { ns ->
                 val ms = ns / 1_000_000
                 val b = brain ?: LumiBrain(ms).also { brain = it }
-                // Lumi nhỏ trên đầu trang và trong ô nhập chỉ cần 30 hình mỗi giây.
-                if (!small || ms - now >= 32) {
+                // Lumi nhỏ trên đầu trang và trong ô nhập chỉ cần 30 hình mỗi giây, lúc tiết kiệm pin là 24.
+                if (ms - now >= if (AppState.lumiSaver.value) 41 else if (small) 32 else 0) {
                     b.step(ms, wanted)
                     now = ms
                 }

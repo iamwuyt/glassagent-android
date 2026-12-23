@@ -9,6 +9,8 @@ public enum VoiceIntent: Equatable, Sendable {
     case reminder(title: String, due: Date?)
     case event(title: String, start: Date, end: Date, place: String)
     case answer(String)
+    /// Làm ngay trên iPhone, không gọi AI.
+    case local(LocalMatch)
 }
 
 public enum RemoteTarget: Equatable, Sendable { case pc, android }
@@ -32,8 +34,8 @@ public enum VoiceRouter {
         replace(replace(s.precomposedStringWithCanonicalMapping.lowercased(), #"[.,!?;:"“”]+"#, " "), #"\s+"#, " ").trimmed
     }
 
-    /// Phân loại không cần mạng; nil = cần hỏi AI.
-    public static func local(_ heard: String) -> VoiceIntent? {
+    /// Phân loại không cần mạng; nil = cần hỏi AI. `actions` là bảng tác vụ tại máy, xét sau lệnh dừng và lệnh cho máy khác.
+    public static func local(_ heard: String, actions: LocalActions? = nil) -> VoiceIntent? {
         let low = clean(heard)
         if stopWords.contains(low) { return .stop }
         // Giữ nguyên chữ hoa và dấu câu của lệnh gửi sang máy khác.
@@ -46,6 +48,8 @@ public enum VoiceRouter {
         }
         let t = replace(replace(low, polite), tail).trimmed
         if stopWords.contains(t) { return .stop }
+        // Ứng dụng lạ thì để AI hiểu lại câu nói.
+        if let m = actions?.match(heard), m.id != "171" || AppLink.named(m.args["app"] ?? "") != nil { return .local(m) }
         if t.range(of: openHead, options: .regularExpression) != nil, let app = AppLink.named(replace(t, openHead)) {
             return .openApp(app, query: "")
         }

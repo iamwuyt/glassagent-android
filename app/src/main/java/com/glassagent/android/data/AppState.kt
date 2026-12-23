@@ -130,6 +130,12 @@ object AppState {
     lateinit var assistVolume: BoolPref
     lateinit var assistSpeak: BoolPref
 
+    // ----- Tác vụ tại máy -----
+    lateinit var homeAddress: StrPref
+    lateinit var workAddress: StrPref
+    lateinit var favoritePhone: StrPref
+    lateinit var lumiSaver: BoolPref // Lumi chuyển động 24 hình mỗi giây cho đỡ tốn pin
+
     // ----- An toàn -----
     lateinit var riskGreen: BoolPref
     lateinit var riskOrange: BoolPref
@@ -277,6 +283,10 @@ object AppState {
 
         assistVolume = BoolPref(sp, "assistVolume", true)
         assistSpeak = BoolPref(sp, "assistSpeak", false)
+        homeAddress = StrPref(sp, "homeAddress", "")
+        workAddress = StrPref(sp, "workAddress", "")
+        favoritePhone = StrPref(sp, "favoritePhone", "")
+        lumiSaver = BoolPref(sp, "lumiSaver", false)
 
         riskGreen = BoolPref(sp, "riskGreen", true)
         riskOrange = BoolPref(sp, "riskOrange", true)

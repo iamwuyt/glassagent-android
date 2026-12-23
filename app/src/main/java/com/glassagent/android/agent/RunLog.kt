@@ -20,6 +20,7 @@ import java.util.Locale
  */
 object RunLog {
     private const val KEEP = 20
+    private const val LOCAL = "_local"
 
     /** Lặp vô hạn có thể chạy cả đêm: vượt mức này thì bỏ các bước cũ nhất. */
     private const val MAX_ENTRIES = 1000
@@ -115,12 +116,25 @@ object RunLog {
         current = null
         r.endedAt = System.currentTimeMillis()
         r.summary = summary
+        store(ctx, r)
+    }
+
+    /** Lưu lần chạy; tác vụ tại máy đếm riêng để vài câu lệnh ngắn không đẩy mất nhật ký của Agent. */
+    private fun store(ctx: Context, r: Run) {
         try {
             File(dir(ctx), r.id + ".json").writeText(toJson(r).toString())
-            dir(ctx).listFiles()?.sortedByDescending { it.name }?.drop(KEEP)?.forEach { it.delete() }
+            dir(ctx).listFiles().orEmpty().groupBy { it.name.endsWith("$LOCAL.json") }.values
+                .forEach { files -> files.sortedByDescending { it.name }.drop(KEEP).forEach { it.delete() } }
         } catch (_: Exception) {
         }
         changed.update { it + 1 }
+    }
+
+    /** Một tác vụ tại máy (0 token) là một lần chạy một bước, không đụng tới lần chạy của Agent đang diễn ra. */
+    fun saveLocal(ctx: Context, said: String, sessionId: String, startedAt: Long, action: String, ok: Boolean, result: String, tier: Tier) {
+        val now = System.currentTimeMillis()
+        val entry = Entry(now, "1", action, ok, now - startedAt, result.take(200), null, tier, 1)
+        store(ctx, Run("run_$startedAt$LOCAL", said.take(60), startedAt, now, if (ok) "Đã xong tại máy" else "Chưa làm được", mutableListOf(entry), sessionId))
     }
 
     fun toJson(r: Run): JSONObject {

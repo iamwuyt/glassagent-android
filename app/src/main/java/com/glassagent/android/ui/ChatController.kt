@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.Halted
+import com.glassagent.android.agent.local.LocalActionExecutor
 import com.glassagent.android.ai.AiProblem
 import com.glassagent.android.ai.ChatTurn
 import com.glassagent.android.ai.ContextPacker
@@ -11,8 +12,12 @@ import com.glassagent.android.ai.ImageFallbackClient
 import com.glassagent.android.ai.KeyRouter
 import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.ProviderRouter
+import com.glassagent.android.assist.VoiceRouter
+import com.glassagent.android.bridge.PcBridge
+import com.glassagent.android.bridge.Peer
 import com.glassagent.android.data.AppKeySource
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.DailySkills
 import com.glassagent.android.data.Msg
 import com.glassagent.android.data.PendingProblem
 import com.glassagent.android.sound.Sounds
@@ -61,7 +66,7 @@ object ChatController {
         AppState.composerDraft = ""
         val sid = AppState.currentSessionId
         when (AppState.mode) {
-            com.glassagent.android.data.Mode.CHAT -> chat(text, sid)
+            com.glassagent.android.data.Mode.CHAT -> chat(ctx, text, sid)
             com.glassagent.android.data.Mode.CODE -> code(text, sid)
             com.glassagent.android.data.Mode.IMAGE -> image(ctx, text, sid)
             com.glassagent.android.data.Mode.AGENT -> agent(ctx, text, sid)
@@ -138,11 +143,39 @@ object ChatController {
         again()
     }
 
-    private fun chat(text: String, sid: String) {
+    /** Bấm một gợi ý: [remote] là việc nhờ máy tính làm. Cả hai đều không gọi AI. */
+    fun runChip(ctx: Context, say: String, remote: Boolean) {
+        val sid = AppState.currentSessionId
+        val modeKey = AppState.mode.key
+        AppState.addMsg(Msg("user", if (remote) "$say trên máy tính" else say), sid, modeKey)
+        if (!remote) return local(ctx, say, sid, modeKey) {}
+        val sent = PcBridge.command(Peer.PC, say) { r ->
+            AppState.addMsg(Msg("ai", r.message.ifBlank { if (r.state == "done") "Máy tính đã làm xong." else "Máy tính chưa làm được." }, sources = listOf("Máy tính")), sid, modeKey)
+            Sounds.sfx(if (r.state == "done") "done" else "confused_tilt")
+        }
+        if (!sent) AppState.addMsg(Msg("ai", "Chưa kết nối với máy tính. Mở Cài đặt, tab Kết nối PC."), sid, modeKey)
+    }
+
+    /** Câu làm được ngay tại máy thì làm luôn, 0 token; không được thì [ask] nhờ AI. Tin của người dùng đã nằm trong phiên. */
+    private fun local(ctx: Context, text: String, sid: String, modeKey: String, ask: () -> Unit) {
+        val m = VoiceRouter.instant(text, AppState.skills.toList() + DailySkills.all) ?: return ask()
+        clearProblem(sid)
+        scope.launch {
+            val r = LocalActionExecutor.run(ctx, m, text, sid) ?: return@launch ask()
+            AppState.addMsg(r.msg, sid, modeKey)
+            Sounds.sfx(if (r.ok) "done" else "confused_tilt")
+        }
+    }
+
+    private fun chat(ctx: Context, text: String, sid: String) {
         val imgs = pendingImages.toList()
         pendingImages.clear()
         val ask = text.ifBlank { "Mô tả giúp tôi ảnh này" }
         AppState.addMsg(Msg("user", ask, attachments = imgs.map { "ảnh" }), sid)
+        if (imgs.isEmpty()) local(ctx, ask, sid, "chat") { askChat(ask, imgs, sid) } else askChat(ask, imgs, sid)
+    }
+
+    private fun askChat(ask: String, imgs: List<String>, sid: String) {
         val turns = turns(sid, ask, imgs)
         launch(sid, "chat") {
             val r = LlmGateway.complete(AppState.roleChat.value, turns, ContextPacker.chatSystem(AppState.userName.value), AppState.webSearch.value, AppState.thinking.value, fit = true)
@@ -186,7 +219,7 @@ object ChatController {
     private fun agent(ctx: Context, text: String, sid: String) {
         clearProblem(sid)
         AppState.addMsg(Msg("user", text), sid, "agent")
-        startAgent(ctx, text, sid)
+        if (AgentRuntime.isAsking(sid)) startAgent(ctx, text, sid) else local(ctx, text, sid, "agent") { startAgent(ctx, text, sid) }
     }
 
     private fun startAgent(ctx: Context, text: String, sid: String) {

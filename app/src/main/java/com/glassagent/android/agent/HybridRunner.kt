@@ -11,6 +11,8 @@ import com.glassagent.android.ai.ContextPacker
 import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.NoKeyException
 import com.glassagent.android.ai.RateWaitHook
+import com.glassagent.android.agent.local.LocalActionExecutor
+import com.glassagent.android.agent.local.LocalActionRegistry
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.MemoryItem
 import com.glassagent.android.data.Msg
@@ -192,6 +194,9 @@ object AgentRuntime {
         return com.glassagent.android.assist.VoiceRouter.followUpGoal(p.goal, p.question, answer)
     }
 
+    /** Đang chờ trả lời câu hỏi của Agent trong cuộc trò chuyện này, nên câu kế tiếp là lời đáp chứ không phải lệnh mới. */
+    fun isAsking(sessionId: String): Boolean = pendingAsk?.let { it.sessionId == sessionId && System.currentTimeMillis() - it.at <= 5 * 60_000L } ?: false
+
     @Volatile
     private var curStep: Int = 0
 
@@ -312,8 +317,18 @@ object AgentRuntime {
     fun startFromPc(ctx: Context, prompt: String?, skillId: String?, rounds: Int? = null, onStatus: ((String, String) -> Unit)? = null) {
         val skill = skillId?.let { AppState.findSkill(it) }
         if (skill != null) startSkill(ctx, skill, rounds = rounds ?: skill.rounds, onStatus = onStatus)
-        else if (!prompt.isNullOrBlank()) startPrompt(ctx, prompt, onStatus = onStatus)
+        else if (!prompt.isNullOrBlank()) startFromWords(ctx, prompt, onStatus)
         else onStatus?.invoke("rejected", if (skillId != null) "Không tìm thấy Kĩ Năng này trên điện thoại." else "Lệnh không có nội dung.")
+    }
+
+    /** Lệnh bằng lời: việc có sẵn tại máy thì làm luôn (0 token, không chen vào việc Agent đang chạy), còn lại giao cho Agent. */
+    private fun startFromWords(ctx: Context, prompt: String, onStatus: ((String, String) -> Unit)?) {
+        val m = LocalActionRegistry.router.match(prompt) ?: return startPrompt(ctx, prompt, onStatus = onStatus)
+        onStatus?.invoke("running", m.name)
+        scope.launch(Dispatchers.Main) {
+            val r = LocalActionExecutor.run(ctx, m, prompt, "")
+            if (r == null) startPrompt(ctx, prompt, onStatus = onStatus) else onStatus?.invoke(if (r.ok) "done" else "error", r.text)
+        }
     }
 
     /** Auto Click: lặp theo thời lượng và mục tiêu đặt ở bảng điều khiển. */
