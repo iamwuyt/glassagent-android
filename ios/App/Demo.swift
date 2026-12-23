@@ -9,6 +9,12 @@ enum Demo {
     static var group: SettingsGroup? { name.flatMap { $0.hasPrefix("settings-") ? SettingsGroup(rawValue: String($0.dropFirst(9))) : nil } }
     static var sheet: RootView.Sheet? { group != nil ? .settings : name == "files" ? .files : name == "history" ? .history : name == "sound" ? .sound : nil }
 
+    private static let ready = URL.temporaryDirectory.appending(path: "demo-ready")
+
+    static func pageShown() {
+        if name == "code" { try? Data().write(to: ready) }
+    }
+
     static func applyIfAsked() {
         guard let name else { return }
         let app = AppModel.shared
@@ -76,11 +82,13 @@ enum Demo {
         app.settings.theme = name == "dark" || name == "minibar-red" ? .black : name == "liquid" ? .sunset : name == "video" ? .classic : .white
         app.settings.wallpaperAuto = .off
         // Báo cho screenshots.sh biết app đã chạy, vì máy CI có lúc mất cả phút để mở app.
-        let ready = URL.temporaryDirectory.appending(path: "demo-ready")
         try? FileManager.default.removeItem(at: ready)
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            try? Data().write(to: ready)
+        // Khung web báo riêng khi trang đã hiện, xem pageShown().
+        if name != "code" {
+            Task {
+                try? await Task.sleep(for: .seconds(2))
+                try? Data().write(to: ready)
+            }
         }
         app.current = c
         app.conversations = c.messages.isEmpty ? [] : [c]

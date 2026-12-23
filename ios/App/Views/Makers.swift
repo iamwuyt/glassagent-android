@@ -156,5 +156,9 @@ private struct Page: UIViewRepresentable {
             if action.navigationType == .linkActivated { UIApplication.shared.open(url) }
             decisionHandler(.cancel)
         }
+
+        #if DEBUG
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { Demo.pageShown() }
+        #endif
     }
 }
