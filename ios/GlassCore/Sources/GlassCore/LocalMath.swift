@@ -72,6 +72,24 @@ public enum LocalMath {
         return whole(text, "[0-9]+(?:[.,][0-9]+)?") ? Double(text.replacingOccurrences(of: ",", with: ".")) : nil
     }
 
+    private static let money = try! NSRegularExpression(pattern: "^([0-9][0-9.,]*) ?(nghin|ngan|trieu|tr|ty|ti|k|cu)?(?: ?([0-9]{1,3}))?(?: ?(?:dong|d|vnd))?$")
+
+    /// Số tiền: "35k", "1 triệu 2", "2tr500", "85.000đ".
+    static func money(_ text: String) -> Int? {
+        let t = fold(text).trimmed
+        guard let m = money.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) else { return nil }
+        func part(_ i: Int) -> String { Range(m.range(at: i), in: t).map { String(t[$0]) } ?? "" }
+        var count = part(1)
+        while let c = count.last, ".,".contains(c) { count.removeLast() }
+        let unit = part(2), tail = part(3)
+        guard let amount = written(count), tail.isEmpty || !unit.isEmpty else { return nil }
+        let scale = unit.isEmpty ? 1 : ["nghin", "ngan", "k"].contains(unit) ? 1e3 : ["ty", "ti"].contains(unit) ? 1e9 : 1e6
+        let total = amount * scale + (Double(tail) ?? 0) * scale / pow(10, Double(tail.count))
+        return (1...limit).contains(total) ? Int(total.rounded()) : nil
+    }
+
+    static func vnd(_ amount: Double) -> String { pretty(amount.rounded()) + "đ" }
+
     private static let words = [
         ("phan tram", "%"), ("cong", "+"), ("tru", "-"), ("nhan", "*"), ("chia", "/"), ("mu", "^"), ("cua", "*"),
         ("trieu", "M"), ("nghin", "N"), ("ngan", "N"), ("ty", "T"), ("ti", "T"), ("k", "N"), ("x", "*"), ("×", "*"), ("÷", "/"), (":", "/"),

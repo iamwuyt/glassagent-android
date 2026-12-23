@@ -20,6 +20,30 @@ public enum LocalClock {
         return (1...86_400).contains(out) ? out : nil
     }
 
+    private static let markPart = try! NSRegularExpression(pattern: "[0-9]+(?:[.,][0-9]+)?|phut|giay|p|s")
+
+    /// Mốc trong video, tính bằng giây: "giây 15", "1:20", "1 phút 10 giây", "2,5".
+    static func mark(_ said: String) -> Double? {
+        let text = LocalMath.fold(said).replacingOccurrences(of: " thu ", with: " ")
+        if text.contains(":") {
+            return text.components(separatedBy: ":").reduce(Double?.some(0)) { total, part in total.flatMap { t in Int(part.trimmed).map { t * 60 + Double($0) } } }
+        }
+        var parts = markPart.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text).map { String(text[$0]) } }
+        // "phút 1 giây 20": đơn vị đứng trước số.
+        if let first = parts.first?.first, !first.isNumber {
+            parts = stride(from: 0, to: parts.count - 1, by: 2).flatMap { [parts[$0 + 1], parts[$0]] }
+        }
+        var total = 0.0, count: Double?, found = false
+        for part in parts + ["giay"] {
+            if part.first!.isNumber { count = Double(part.replacingOccurrences(of: ",", with: ".")) } else if let c = count {
+                total += c * (part.hasPrefix("p") ? 60 : 1)
+                count = nil
+                found = true
+            }
+        }
+        return found ? total : nil
+    }
+
     /// ["time": "18:30", "day": "1", "vague": "1"]: day là số ngày kể từ hôm nay, vague là chưa rõ sáng hay chiều.
     static func timeOfDay(_ g: [String: String]) -> [String: String]? {
         guard let hour = LocalMath.number(g["h"] ?? "") else { return nil }

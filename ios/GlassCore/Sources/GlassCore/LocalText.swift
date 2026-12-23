@@ -105,6 +105,129 @@ public enum LocalText {
         }
     }
 
+    // MARK: Dòng
+
+    private static let alphabet: [Character: Int] = Dictionary(uniqueKeysWithValues: "aăâbcdđeêfghijklmnoôơpqrstuưvwxyz".enumerated().map { ($0.element, $0.offset) })
+    private static let tones: [UInt32] = [0x300, 0x309, 0x303, 0x301, 0x323] // huyền, hỏi, ngã, sắc, nặng
+
+    /// Khóa xếp theo bảng chữ cái tiếng Việt: so chữ trước, giống nhau hết mới so dấu.
+    private static func order(_ line: String) -> [[Int]] {
+        var letters: [Int] = [], marks: [Int] = []
+        for c in line.trimmed.lowercased().precomposedStringWithCanonicalMapping {
+            let parts = String(c).decomposedStringWithCanonicalMapping.unicodeScalars
+            let bare = String(String.UnicodeScalarView(parts.filter { !tones.contains($0.value) })).precomposedStringWithCanonicalMapping
+            let base = bare.first ?? c, code = Int(base.unicodeScalars.first!.value)
+            letters.append(alphabet[base].map { 1000 + $0 } ?? (code < 1000 ? code : 2000 + code))
+            marks.append(parts.lazy.compactMap { tones.firstIndex(of: $0.value) }.first.map { $0 + 1 } ?? 0)
+        }
+        return [letters, marks]
+    }
+
+    public static func sortLines(_ text: String, down: Bool = false) -> String {
+        let rows = lines(text).filter { !$0.trimmed.isEmpty }.enumerated().map { (i: $0.offset, line: $0.element, key: order($0.element)) }
+        return rows.sorted { a, b in
+            for k in 0...1 where a.key[k] != b.key[k] {
+                return down ? b.key[k].lexicographicallyPrecedes(a.key[k]) : a.key[k].lexicographicallyPrecedes(b.key[k])
+            }
+            return a.i < b.i
+        }.map(\.line).joined(separator: "\n")
+    }
+
+    /// Giữ lần gặp đầu tiên của mỗi dòng; dòng trống để nguyên.
+    public static func uniqueLines(_ text: String) -> String {
+        var seen = Set<String>()
+        return lines(text).filter { $0.trimmed.isEmpty || seen.insert($0.trimmed).inserted }.joined(separator: "\n")
+    }
+
+    // MARK: Mã
+
+    private static let jsonPart = try! NSRegularExpression(pattern: #""(?:[^"\\]|\\.)*"|[\[\]{},:]|[^\s\[\]{},:"]+"#)
+    private static let plainValue = try! NSRegularExpression(pattern: #"^(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?|true|false|null)$"#)
+
+    /// Xếp lại khoảng trắng của JSON, giữ nguyên thứ tự khóa và cách viết số. nil nếu không phải JSON.
+    public static func json(_ text: String, pretty: Bool) -> String? {
+        var body = text.trimmed
+        if body.unicodeScalars.first?.value == 0xFEFF { body.unicodeScalars.removeFirst() }
+        guard (try? JSONSerialization.jsonObject(with: Data(body.utf8), options: .fragmentsAllowed)) != nil else { return nil }
+        let s = body as NSString
+        let tokens = jsonPart.matches(in: body, range: NSRange(location: 0, length: s.length)).map { s.substring(with: $0.range) }
+        // Bộ đọc của Apple nhận vài thứ không đúng chuẩn như dấu phẩy thừa.
+        for (i, t) in tokens.enumerated() {
+            if t == ",", i + 1 >= tokens.count || ["]", "}", ","].contains(tokens[i + 1]) { return nil }
+            if !"\"[]{},:".contains(t.first!), plainValue.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) == nil { return nil }
+        }
+        guard pretty else { return tokens.joined() }
+        var out = "", depth = 0
+        func line() -> String { "\n" + String(repeating: "  ", count: depth) }
+        for (i, t) in tokens.enumerated() {
+            if t == "[" || t == "{", i + 1 < tokens.count, tokens[i + 1] != "]", tokens[i + 1] != "}" {
+                depth += 1
+                out += t + line()
+            } else if t == "]" || t == "}", tokens[i - 1] != "[", tokens[i - 1] != "{" {
+                depth -= 1
+                out += line() + t
+            } else { out += t == "," ? "," + line() : t == ":" ? ": " : t }
+        }
+        return out
+    }
+
+    private static let quoted = try! NSRegularExpression(pattern: #""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'"#)
+
+    /// Bỏ chú thích và khoảng trắng thừa của CSS, không đụng tới chữ trong dấu nháy.
+    public static func smallCss(_ text: String) -> String {
+        let css = text.replacingOccurrences(of: #"/\*[\s\S]*?\*/"#, with: "", options: .regularExpression)
+        func squeeze(_ s: String) -> String {
+            [(#"\s+"#, " "), (#"\s*([{};,>])\s*"#, "$1"), (#":\s+"#, ":"), (";\\}", "}")].reduce(s) { $0.replacingOccurrences(of: $1.0, with: $1.1, options: .regularExpression) }
+        }
+        let s = css as NSString
+        var out = "", at = 0
+        for m in quoted.matches(in: css, range: NSRange(location: 0, length: s.length)) {
+            out += squeeze(s.substring(with: NSRange(location: at, length: m.range.location - at))) + s.substring(with: m.range)
+            at = m.range.location + m.range.length
+        }
+        return (out + squeeze(s.substring(from: at))).trimmed
+    }
+
+    public static func toBase64(_ text: String) -> String { Data(text.utf8).base64EncodedString() }
+
+    /// nil nếu không phải Base64 của một đoạn chữ.
+    public static func fromBase64(_ text: String) -> String? {
+        var t = text.components(separatedBy: .whitespacesAndNewlines).joined().replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while t.hasSuffix("=") { t.removeLast() }
+        t += String(repeating: "=", count: (4 - t.utf8.count % 4) % 4)
+        return Data(base64Encoded: t).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    public static func toUrl(_ text: String) -> String {
+        var ok = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+        ok.insert(charactersIn: "-._~")
+        return text.addingPercentEncoding(withAllowedCharacters: ok) ?? text
+    }
+
+    /// nil nếu mã hỏng.
+    public static func fromUrl(_ text: String) -> String? {
+        let raw = Array(text.utf8)
+        var out: [UInt8] = [], i = 0
+        while i < raw.count {
+            if raw[i] == 0x25, i + 2 < raw.count, let hex = String(bytes: raw[(i + 1)...(i + 2)], encoding: .utf8), hex.allSatisfy(\.isHexDigit), let v = UInt8(hex, radix: 16) {
+                out.append(v)
+                i += 3
+            } else {
+                out.append(raw[i] == 0x2B ? 0x20 : raw[i])
+                i += 1
+            }
+        }
+        return String(bytes: out, encoding: .utf8)
+    }
+
+    /// Mốc Unix trong đoạn chữ, nhận cả giây lẫn mili giây.
+    public static func unixSeconds(_ text: String) -> Double? {
+        let t = text.trimmed
+        guard t.range(of: #"^(?:[0-9]{9,10}|[0-9]{12,13})(?:\.[0-9]+)?$"#, options: .regularExpression) != nil else { return nil }
+        let whole = t.prefix { $0 != "." }
+        return Double(whole).map { whole.count > 10 ? $0 / 1000 : $0 }
+    }
+
     /// Một dòng ngắn để nhắc lại đoạn chữ trong câu trả lời.
     public static func short(_ text: String, _ limit: Int = 160) -> String {
         let line = text.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")

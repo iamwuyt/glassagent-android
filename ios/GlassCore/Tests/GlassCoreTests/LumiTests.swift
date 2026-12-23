@@ -118,4 +118,17 @@ final class LumiTests: XCTestCase {
         XCTAssertEqual((0..<24).filter { Greetings.list(DaySlot(hour: $0)) == Greetings.night }, [0, 1, 2, 3, 4, 22, 23])
         for h in 0..<24 { XCTAssertFalse(Greetings.pick(name: "An", hour: h, seed: -7).contains("{name}")) }
     }
+
+    func testJumpChangesTheFaceOnRequest() {
+        let m = LumiMotion(start: 0)
+        for i in 1...40 {
+            let before = m.frame.face, now = Double(i)
+            m.jump(now, rest: false)
+            for k in 0..<30 { m.step(now + Double(k) / 60) }
+            XCTAssertNotEqual(m.frame.face, before)
+        }
+        m.jump(50, rest: true)
+        for k in 0..<30 { m.step(50 + Double(k) / 60) }
+        XCTAssertEqual(m.frame.face, 18)
+    }
 }

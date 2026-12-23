@@ -40,7 +40,8 @@ public final class LocalActions: @unchecked Sendable {
 
     /// Bộ mẫu cho câu có dấu hoặc không dấu.
     private struct Book {
-        let before, after, again, textTail, notApp, other: NSRegularExpression
+        let before, after, again, textTail, notApp, other, asks: NSRegularExpression
+        let site: [NSRegularExpression]
         let rules: [Rule]
     }
 
@@ -51,6 +52,7 @@ public final class LocalActions: @unchecked Sendable {
     private let unitNames: [String: String]
     private let zones: [String: [String]]
     private let days: [String: [String]]
+    private let spots: [String: [String]]
     private let link: NSRegularExpression
     private var books: [Bool: Book] = [:]
     private let lock = NSLock()
@@ -72,6 +74,7 @@ public final class LocalActions: @unchecked Sendable {
         unitNames = o["unit_names"] as? [String: String] ?? [:]
         zones = o["zones"] as? [String: [String]] ?? [:]
         days = o["days"] as? [String: [String]] ?? [:]
+        spots = o["spots"] as? [String: [String]] ?? [:]
         tet = o.strings("tet")
         tiers = Dictionary(uniqueKeysWithValues: o.list("actions").filter { $0.strings("on").contains(platform) }.map { ($0.str("id"), $0.str("tier")) })
         names = Dictionary(uniqueKeysWithValues: o.list("actions").map { ($0.str("id"), $0.str("name")) })
@@ -113,7 +116,8 @@ public final class LocalActions: @unchecked Sendable {
         }
         let b = Book(
             before: compile("^" + data.str("before") + " ", plain), after: compile(" " + data.str("after") + "$", plain), again: word(data.str("repeat")),
-            textTail: compile(data.str("text_tail"), plain), notApp: word(data.str("not_app")), other: word(data.obj("other")?.str(platform) ?? "$^"), rules: rules
+            textTail: compile(data.str("text_tail"), plain), notApp: word(data.str("not_app")), other: word(data.obj("other")?.str(platform) ?? "$^"),
+            asks: compile("^(?:" + data.str("asks") + ")$", plain), site: data.strings("site").map { compile("^(?:" + $0 + ")$", plain) }, rules: rules
         )
         books[plain] = b
         return b
@@ -153,20 +157,55 @@ public final class LocalActions: @unchecked Sendable {
     public func match(_ text: String) -> LocalMatch? {
         // Xét trước khi bỏ dấu câu, vì đường dẫn có dấu ? và dấu chấm.
         let whole = text.precomposedStringWithCanonicalMapping.trimmed
-        if let tier = tiers["59"], let m = link.firstMatch(in: whole, range: NSRange(whole.startIndex..., in: whole)), let r = Range(m.range(at: 1), in: whole) {
-            return LocalMatch(id: "59", name: names["59"] ?? "", tier: tier, op: "url", args: ["url": String(whole[r])])
-        }
+        if let url = Self.first(link, in: whole) { return fixed("59", "url", ["url": url]) }
+        if let site = site(whole) { return fixed("138", "", ["site": site]) }
         guard text.count <= Self.maxLength, !text.trimmed.contains(where: \.isNewline) else { return nil }
         var said = Self.clean(text)
         let book = book(LocalMath.fold(said) == said.lowercased())
         // Thử cả câu gốc trước, vì "giúp", "cho tôi" đôi khi thuộc về nội dung cần nhắc.
         while !said.isEmpty {
-            if let m = find(said, book) { return m }
+            if let m = find(said, book) { return withCommas(m, whole) }
             let shorter = Self.replace(Self.replace(said, book.before), book.after)
             if shorter == said { return nil }
             said = shorter
         }
         return nil
+    }
+
+    private func fixed(_ id: String, _ op: String, _ args: [String: String]) -> LocalMatch? {
+        tiers[id].map { LocalMatch(id: id, name: names[id] ?? "", tier: $0, op: op, args: args) }
+    }
+
+    /// Nhóm bắt đầu tiên của mẫu khớp.
+    private static func first(_ re: NSRegularExpression, in s: String) -> String? {
+        re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)).flatMap { Range($0.range(at: 1), in: s) }.map { String(s[$0]) }
+    }
+
+    /// Tên miền trong câu "kiểm tra trang a.vn có sống không", nil nếu câu nói việc khác.
+    private func site(_ whole: String) -> String? {
+        var raw = whole
+        while let c = raw.last, "?!. ".contains(c) { raw.removeLast() }
+        guard raw.count <= Self.maxLength else { return nil }
+        for re in book(LocalMath.fold(raw) == raw.lowercased()).site {
+            if let name = Self.first(re, in: raw)?.lowercased(), name.range(of: #"\.[a-z]{2,}(?:/|$)"#, options: .regularExpression) != nil { return name }
+        }
+        return nil
+    }
+
+    /// Nội dung là danh sách, mỗi món cách nhau bằng dấu phẩy.
+    private static let lists: Set<String> = ["167"]
+    /// "Việc hôm nay thế nào" là câu hỏi, không phải việc cần ghi.
+    private static let askable: Set<String> = ["167", "168"]
+
+    /// Trả lại dấu phẩy mà `clean` đã bỏ, để tách được "sữa, trứng" thành hai món.
+    private func withCommas(_ m: LocalMatch, _ raw: String) -> LocalMatch {
+        guard Self.lists.contains(m.id), let text = m.args["text"], raw.contains(",") else { return m }
+        let pattern = text.components(separatedBy: " ").map(NSRegularExpression.escapedPattern).joined(separator: #"[\s,]+"#)
+        let kept = Self.clean(raw.replacingOccurrences(of: ", ", with: " 0,0 ")).replacingOccurrences(of: " 0,0 ", with: ", ")
+        guard let r = kept.range(of: pattern, options: .regularExpression) else { return m }
+        var out = m
+        out.args["text"] = String(kept[r])
+        return out
     }
 
     private func find(_ said: String, _ book: Book) -> LocalMatch? {
@@ -212,7 +251,25 @@ public final class LocalActions: @unchecked Sendable {
             guard let n = LocalMath.number(s), n <= 100 else { return nil }
             out["n"] = LocalMath.plain(n)
         }
-        if let s = g["px"] { out["px"] = s }
+        for k in ["px", "stamp"] { if let s = g[k] { out[k] = s } }
+        for k in ["first", "last", "port", "work", "rest"] {
+            guard let s = g[k] else { continue }
+            guard let n = LocalMath.number(s), n == n.rounded(), (1...65535).contains(n) else { return nil }
+            out[k] = String(Int(n))
+        }
+        for k in ["cut", "end"] {
+            guard let s = g[k] else { continue }
+            guard let at = LocalClock.mark(s) else { return nil }
+            out[k] = LocalMath.plain(at)
+        }
+        if let s = g["vnd"] {
+            guard let n = LocalMath.money(s) else { return nil }
+            out["vnd"] = String(n)
+        }
+        if let s = g["spot"] {
+            guard let spot = lookup(s, spots) else { return nil }
+            out["spot"] = spot.0
+        }
         if g["a"] != nil {
             guard let s = LocalClock.duration(g) else { return nil }
             out["sec"] = String(s)
@@ -224,7 +281,7 @@ public final class LocalActions: @unchecked Sendable {
         if let s = g["text"] {
             if rule.id == "283", Self.found(book.again, in: s) { return nil }
             let text = Self.replace(s, book.textTail).trimmed
-            if text.isEmpty { return nil }
+            if text.isEmpty || Self.askable.contains(rule.id) && Self.found(book.asks, in: text) { return nil }
             out["text"] = text
         }
         if let s = g["place"] {

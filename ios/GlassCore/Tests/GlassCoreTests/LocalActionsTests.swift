@@ -25,7 +25,7 @@ final class LocalActionsTests: XCTestCase {
 
     func testLeavesTheRestToAi() {
         XCTAssertGreaterThanOrEqual(data.strings("ai").count, 15)
-        for t in data.strings("ai") + ["tắt tiếng\nrồi gửi mail", "tắt tiếng máy tính", "mở zalo " + String(repeating: "a", count: 200)] {
+        for t in data.strings("ai") + ["tắt tiếng\nrồi gửi mail", "mở chrome trên máy tính", "mở zalo " + String(repeating: "a", count: 200)] {
             XCTAssertNil(actions.match(t), t)
         }
     }
@@ -55,12 +55,13 @@ final class LocalActionsTests: XCTestCase {
     }
 
     func testCoreActionsAndTiers() {
-        let all = (1...100).map { String(format: "%02d", $0) }
+        let all = (1...200).map { String(format: "%02d", $0) }
         XCTAssertTrue(Set(all).isSubset(of: actions.names.keys))
         // Đúng những việc iPhone làm được, theo cột "on" trong rules.json.
         let core = (Array(1...10) + Array(31...38) + Array(41...51) + [59, 61, 62, 66, 68, 69] + Array(71...94) + [96, 97, 99, 100]).map { String(format: "%02d", $0) }
-        XCTAssertEqual(Set(core + ["171", "283"]), Set(actions.tiers.keys))
-        XCTAssertEqual(Set(actions.tiers.filter { $0.value == "orange" }.keys), ["79", "84", "86"])
+        let second = ([101, 107, 110, 121, 124, 126, 127, 129, 131, 134, 137, 138, 139, 142, 144, 145, 146, 151] + Array(153...158) + Array(160...173) + [175, 179] + Array(181...200)).map(String.init)
+        XCTAssertEqual(Set(core + second + ["283"]), Set(actions.tiers.keys))
+        XCTAssertEqual(Set(actions.tiers.filter { $0.value == "orange" }.keys), ["79", "84", "86", "139", "184"])
     }
 
     func testUndoFollowsTheSharedRules() {
@@ -110,6 +111,15 @@ final class LocalActionsTests: XCTestCase {
             case "count":
                 let c = LocalText.count(give)
                 XCTAssertEqual([c.words, c.chars, c.solid, c.lines], row["out"] as? [Int], give)
+            case "sort", "sort_down": XCTAssertEqual(LocalText.sortLines(give, down: row.str("do") == "sort_down"), row.str("out"))
+            case "unique": XCTAssertEqual(LocalText.uniqueLines(give), row.str("out"))
+            case "pretty_json", "small_json": XCTAssertEqual(LocalText.json(give, pretty: row.str("do") == "pretty_json"), row["out"] as? String, give)
+            case "small_css": XCTAssertEqual(LocalText.smallCss(give), row.str("out"))
+            case "to_base64": XCTAssertEqual(LocalText.toBase64(give), row.str("out"))
+            case "from_base64": XCTAssertEqual(LocalText.fromBase64(give), row["out"] as? String, give)
+            case "to_url": XCTAssertEqual(LocalText.toUrl(give), row.str("out"))
+            case "from_url": XCTAssertEqual(LocalText.fromUrl(give), row["out"] as? String, give)
+            case "unix": XCTAssertEqual(LocalText.unixSeconds(give), (row["out"] as? NSNumber)?.doubleValue, give)
             default: XCTAssertEqual(row.str("do"), "suggest")
             }
         }
@@ -120,7 +130,9 @@ final class LocalActionsTests: XCTestCase {
     func testRouterOrder() {
         func quick(_ s: String) -> VoiceIntent? { VoiceRouter.local(s, actions: actions) }
         XCTAssertEqual(quick("Dừng lại!"), .stop)
-        XCTAssertEqual(quick("Tắt tiếng trên máy tính"), .remote(.pc, command: "Tắt tiếng"))
+        XCTAssertEqual(quick("Mở chrome trên máy tính"), .remote(.pc, command: "Mở chrome"))
+        guard case .local(let mute) = quick("Tắt tiếng trên máy tính") else { return XCTFail("loa máy tính phải là lệnh tại máy") }
+        XCTAssertEqual([mute.id, mute.op], ["182", "mute"])
         guard case .local(let m) = quick("Mở Zalo giúp mình") else { return XCTFail("mở ứng dụng quen phải chạy tại máy") }
         XCTAssertEqual(m.id, "171")
         // Việc liên máy có lệnh sẵn thì chạy tại chỗ, không chuyển cho AI của máy tính.
@@ -150,5 +162,56 @@ final class LocalActionsTests: XCTestCase {
         XCTAssertTrue(names.isSubset(of: AppleShortcut.all.map(\.name)))
         XCTAssertEqual(Set(AppleShortcut.all.map(\.name)).count, AppleShortcut.all.count)
         XCTAssertNil(AppleShortcut.of(LocalMatch(id: "47", name: "", tier: "green")))
+    }
+
+    private func say(_ book: inout DayBook, _ said: String, _ now: String = "2026-12-23T09:05") throws -> String {
+        let m = try XCTUnwrap(actions.match(said), said)
+        var cal = Calendar.local
+        cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        return try book.apply(m, now: VoiceRouter.formatter(cal.timeZone).date(from: now)!, cal)
+    }
+
+    func testDayBook() throws {
+        var b = DayBook()
+        XCTAssertEqual(try say(&b, "uống một cốc nước"), "Hôm nay bạn đã uống 1 cốc nước, còn 7 cốc nữa là đủ 8.")
+        XCTAssertEqual(try say(&b, "hôm nay uống mấy cốc nước rồi", "2026-12-24T08:00"), "Hôm nay bạn chưa ghi cốc nước nào.")
+        XCTAssertEqual(try say(&b, "ghi chi 50k ăn trưa"), "Đã ghi ăn trưa: 50.000đ. Hôm nay đã chi 50.000đ, cả tháng 50.000đ.")
+        XCTAssertEqual(try say(&b, "ghi chi 1tr2 sửa xe", "2026-12-25T10:00"), "Đã ghi sửa xe: 1.200.000đ. Hôm nay đã chi 1.200.000đ, cả tháng 1.250.000đ.")
+        XCTAssertEqual(try say(&b, "tháng này tiêu bao nhiêu", "2027-01-02T10:00"), "Tháng này chưa ghi khoản chi nào.")
+        XCTAssertEqual(try say(&b, "thêm sữa, bánh mì vào danh sách mua"), "Đã thêm sữa, bánh mì. Danh sách cần mua có 2 món.")
+        XCTAssertEqual(try say(&b, "đã mua sữa"), "Đã gạch sữa. Còn 1 món.")
+        XCTAssertThrowsError(try say(&b, "đã mua trứng")) { XCTAssertEqual(($0 as? DayBook.Problem)?.text, "Danh sách cần mua không có trứng.") }
+        XCTAssertEqual(try say(&b, "xem danh sách mua"), "Cần mua:\n1. bánh mì")
+        _ = try say(&b, "ghi nháp quay video xe rùa")
+        XCTAssertEqual(try say(&b, "xem hộp nháp"), "1 ý mới nhất trong Hộp nháp:\n23/12/2026 09:05: quay video xe rùa")
+        XCTAssertEqual(try JSONDecoder().decode(DayBook.self, from: JSONEncoder().encode(b)), b)
+
+        XCTAssertEqual(try DayBook.bill(XCTUnwrap(actions.match("chia tiền 500k cho 3 người"))), "500.000đ chia 3 người, mỗi người 166.667đ. Làm tròn thì mỗi người 167.000đ.")
+        var cal = Calendar.local
+        cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        XCTAssertTrue(DayBook.workdays(cal.date(from: DateComponents(year: 2026, month: 12, day: 23))!, cal).hasPrefix("Tháng 12 còn 7 ngày làm việc, tính cả hôm nay."))
+    }
+
+    func testPasswords() {
+        let all = (0..<50).map { _ in DayBook.password() }
+        XCTAssertEqual(Set(all).count, 50)
+        for p in all {
+            XCTAssertEqual(p.count, 16)
+            XCTAssertTrue(p.contains(where: \.isLowercase) && p.contains(where: \.isUppercase) && p.contains(where: \.isNumber) && p.contains { !$0.isLetter && !$0.isNumber }, p)
+        }
+    }
+
+    func testCalmMatchesThePc() {
+        func breath(_ s: Double) -> String { Calm.breath(at: s).map { "\($0.round) \($0.label) \($0.left)" } ?? "hết" }
+        XCTAssertEqual([0, 3.9, 4, 10.9, 11, 18.9, 19, 56.9, 57].map(breath), ["1 Hít vào 4", "1 Hít vào 1", "1 Giữ hơi 7", "1 Giữ hơi 1", "1 Thở ra 8", "1 Thở ra 1", "2 Hít vào 4", "3 Thở ra 1", "hết"])
+        func train(_ s: Double) -> String { Calm.workout(at: s, work: 30, rest: 15, rounds: 2).map { "\($0.label) \($0.round) \($0.left)" } ?? "hết" }
+        XCTAssertEqual([0, 5, 34.5, 35, 50, 79.9, 80].map(train), ["Chuẩn bị 1 5", "Tập 1 30", "Tập 1 1", "Nghỉ 1 15", "Tập 2 30", "Tập 2 1", "hết"])
+        for kind in ["rain", "white"] {
+            let s = Tones.noise(kind)
+            XCTAssertEqual(s.count, Tones.rate * 6)
+            XCTAssertLessThan(abs(s[0] - s[s.count - 1]), 0.2) // chỗ nối vòng lặp không kêu tách
+        }
+        XCTAssertEqual(Tones.wav([0, 1, -1]).count, 50)
+        XCTAssertGreaterThan(Tones.chime().max() ?? 0, 0.2)
     }
 }
