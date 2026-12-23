@@ -32,6 +32,7 @@ import com.glassagent.android.bridge.FileState
 import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bridge.PcFiles
 import com.glassagent.android.bridge.Peer
+import com.glassagent.android.bridge.PinPairing
 import com.glassagent.android.bridge.RemoteCommand
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.Halted
@@ -75,6 +76,7 @@ import com.glassagent.android.ui.theme.GlassTheme
 import com.glassagent.android.ui.theme.StaticBackground
 import com.glassagent.android.bug.BugReports
 import com.glassagent.android.ui.components.BUG_PAGE
+import com.glassagent.android.ui.components.ApartCard
 import com.glassagent.android.ui.components.LocalAskCard
 
 /**
@@ -520,6 +522,25 @@ fun PreviewLanMeet(others: List<String>, at: Double, light: Boolean) {
     GlassTheme {
         Column(Modifier.fillMaxSize().background(if (light) Color.White else Color(0xFF05070C)).padding(top = 24.dp)) {
             LanMeetCard(listOf("Máy này") + others, 6, at) {}
+        }
+    }
+}
+
+/** Màn Kết nối PC khi ba máy đang nối chéo. */
+@Composable
+fun PreviewPcTab() = GlassPreviewScreen(Mode.CHAT, settingsTab = 2) {
+    PcBridge.preview(listOf(Peer("pc", "MAY-TINH-NHA", "pc", emptySet(), 2, true), Peer("ip", "iPhone 17", "ios", emptySet(), 2, true)), emptyList(), latency = 6)
+}
+
+/** Điện thoại đang dùng 5G, và điện thoại đang ở Wi-Fi khác. */
+@Composable
+fun PreviewApart() {
+    PreviewData.ensureInit(LocalContext.current)
+    AppState.glassMode.set("light")
+    GlassTheme {
+        Column(Modifier.fillMaxSize().background(Color.White).padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            ApartCard(PinPairing.Apart("192.168.1.100", ""), "MAY-TINH-NHA") {}
+            ApartCard(PinPairing.Apart("192.168.1.100", "172.20.10.4"), "MAY-TINH-NHA") {}
         }
     }
 }

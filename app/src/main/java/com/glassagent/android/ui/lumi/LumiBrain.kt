@@ -112,7 +112,7 @@ class LumiMotion(startMs: Long, private val random: () -> Double = { Math.random
         if (pending == null && (mood != frame.mood || face != frame.face)) {
             pending = mood to face
             changedAt = nowMs
-            kick(if (face in LumiFaces.LIVELY) LIVELY_KICK else 0.032)
+            kick(if (face in LumiFaces.LIVELY || mood in LumiFaces.LOUD) LIVELY_KICK else 0.032)
         }
         val age = (nowMs - changedAt).toDouble()
         val next = pending

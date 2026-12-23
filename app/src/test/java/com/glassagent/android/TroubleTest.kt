@@ -132,6 +132,15 @@ class TroubleTest {
         assertNull(PinPairing.otherNetwork("192.168.1.42", emptyList()))
     }
 
+    @Test fun phoneOnAnotherNetworkIsNoticed() {
+        val pc = listOf("192.168.1.42", "10.8.0.2")
+        assertEquals(PinPairing.Apart("192.168.1.42", "172.20.10.4"), PinPairing.apart(pc, listOf("172.20.10.4")))
+        assertEquals("chỉ có 5G", PinPairing.Apart("192.168.1.42", ""), PinPairing.apart(pc, emptyList()))
+        assertNull(PinPairing.apart(pc, listOf("192.168.1.9")))
+        assertNull("PC có hai card mạng", PinPairing.apart(pc, listOf("10.8.0.9")))
+        assertNull(PinPairing.apart(emptyList(), listOf("192.168.1.9")))
+    }
+
     /** PC giả trả [reply] sau khi nhận mã PIN; trả về kết quả ghép và gói điện thoại đã gửi. */
     private fun redeem(reply: (fp: String) -> String): Pair<PinPairing.Result, JSONObject> {
         val cert = HeldCertificate.Builder().commonName("GlassAgent").build()

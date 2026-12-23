@@ -124,7 +124,7 @@ public final class LumiMotion {
         if pending == nil && (mood != frame.mood || face != frame.face) {
             pending = (mood, face)
             changedAt = now
-            squashSpeed = face.map(LumiFaces.lively.contains) == true ? Self.livelyKick : 0.032
+            squashSpeed = face.map(LumiFaces.lively.contains) == true || LumiFaces.loud.contains(mood) ? Self.livelyKick : 0.032
         }
         let ms = (now - changedAt) * 1000
         if let next = pending, ms >= LumiFaces.closeMs {

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,7 @@ import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.agent.Rounds
 import com.glassagent.android.agent.SkillAi
 import com.glassagent.android.bridge.ClipboardSyncManager
+import com.glassagent.android.bridge.PairingCodec
 import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bridge.Peer
 import com.glassagent.android.bridge.PinPairing
@@ -45,8 +47,15 @@ import com.glassagent.android.data.Skill
 import com.glassagent.android.data.SkillRepository
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.Pickers
+import com.glassagent.android.ui.lumi.LanSceneView
+import com.glassagent.android.ui.lumi.Lumi
+import com.glassagent.android.ui.lumi.LumiMood
+import com.glassagent.android.ui.lumi.lanNames
 import com.glassagent.android.ui.theme.LocalGlass
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -408,6 +417,7 @@ fun PcTab() {
     }) {
         GText(if (PcBridge.connected) PcBridge.pcName else if (PcBridge.connecting) "Đang kết nối..." else if (PcBridge.wanted) "Mất kết nối, đang tự nối lại" else "Chưa ghép với PC", size = 12f, weight = FontWeight.SemiBold, maxLines = 1)
         if (PcBridge.connected) {
+            LanSceneView(lanNames(), PcBridge.latencyMs)
             GText(PcBridge.address + (if (PcBridge.secure) " · Đã mã hóa" else ""), size = 10f, mono = true, alpha = 0.7f, maxLines = 1)
             if (!PcBridge.secure) GText("PC đang dùng bản cũ, kết nối chưa mã hóa. Hãy cập nhật GlassAgent trên PC.", size = 10f, sub = true)
             PcBridge.peers.filter { it.id != Peer.PC }.forEach { d ->
@@ -426,7 +436,10 @@ fun PcTab() {
         }
         GlassField(manual, { manual = it }, "Dán mã QR dạng JSON {host, port, token, pcName}", Modifier.fillMaxWidth(), mono = true)
     }
-    if (!PcBridge.connected) PinCard()
+    if (!PcBridge.connected) {
+        ApartWatch()
+        PinCard()
+    }
     RemoteCommandCard()
     PcFilesCard()
     val keyFrom = Peer.options(PcBridge.peers, "keys", all = false)
@@ -489,6 +502,57 @@ fun PcTab() {
         } else {
             GText("Chạm Mở rộng để chọn dữ liệu đồng bộ giữa điện thoại và PC.", size = 10f, alpha = 0.65f)
         }
+    }
+}
+
+/** Xem lại mỗi 3 giây, để điện thoại vừa vào đúng Wi-Fi là thẻ tự ẩn. */
+@Composable
+private fun ApartWatch() {
+    val ctx = LocalContext.current
+    val saved = AppState.lastPairing.value
+    val pc = remember(saved) { PairingCodec.parse(saved) } ?: return
+    var apart by remember(pc) { mutableStateOf<PinPairing.Apart?>(null) }
+    LaunchedEffect(pc) {
+        while (true) {
+            apart = withContext(Dispatchers.IO) { PinPairing.apart(pc.hosts) }
+            delay(3_000)
+        }
+    }
+    apart?.let { ApartCard(it, pc.pcName) { PcBridge.connect(ctx, saved) } }
+}
+
+/** PC và điện thoại ở hai dải mạng khác nhau: chỉ cách nối lại cùng một Wi-Fi. */
+@Composable
+internal fun ApartCard(at: PinPairing.Apart, pcName: String, onRetry: () -> Unit) {
+    val p = LocalGlass.current
+    GlassCard {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Lumi(56.dp, p.light, mood = LumiMood.ASK)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                GText("PC và Điện thoại đang ở hai dải mạng khác nhau", size = 13f, weight = FontWeight.Bold, lineHeight = 18f)
+                GText("Hai máy không truyền trực tiếp qua LAN được.", size = 11f, sub = true, lineHeight = 16.5f)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ApartSide(pcName, at.pc, "Mạng PC dùng lần trước", Modifier.weight(1f))
+            ApartSide("Điện thoại này", at.phone.ifEmpty { "Chưa vào Wi-Fi" }, if (at.phone.isEmpty()) "Đang dùng 5G di động" else "Wi-Fi khác", Modifier.weight(1f))
+        }
+        GText("Cách sửa: nối điện thoại vào cùng Wi-Fi với PC, không dùng 5G hay Wi-Fi khách.", size = 11f, lineHeight = 16.5f)
+        GBtn("Đã chuyển cùng Wi-Fi · Quét lại", onRetry, Modifier.fillMaxWidth(), warm = true, size = 10.5f, v = 7.dp)
+    }
+}
+
+@Composable
+private fun ApartSide(name: String, address: String, note: String, modifier: Modifier) {
+    val p = LocalGlass.current
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier.background(p.unselFill, shape).border(1.dp, p.unselBorder, shape).padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        GText(name, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
+        GText(address, size = 11f, mono = address.first().isDigit(), maxLines = 1)
+        GText(note, size = 10f, sub = true, maxLines = 1)
     }
 }
 

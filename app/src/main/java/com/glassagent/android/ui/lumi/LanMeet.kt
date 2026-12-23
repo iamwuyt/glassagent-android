@@ -45,8 +45,14 @@ import kotlin.math.sin
 
 private const val SHOW_MS = 9_000L
 
+/** Tắt chuyển động thì vẽ luôn cảnh cuối, các Lumi đã nối và cùng cười. */
+private const val STILL_AT = 4.0
+
 /** Các PC đã chào nhau trong lần mở app này. Mạng chập chờn nối lại nhiều lần cũng chỉ hiện một lần. */
 private val met = HashSet<String>()
+
+/** Máy này đứng đầu, rồi tới PC và các máy khác. */
+fun lanNames(): List<String> = listOf("Máy này") + PcBridge.peers.map { it.name }.ifEmpty { listOf(PcBridge.pcName) }
 
 /** Thẻ trượt xuống khi vừa nối PC: các Lumi nhảy lại gần nhau. Chạm để đóng sớm. */
 @Composable
@@ -66,31 +72,35 @@ fun LanMeet(modifier: Modifier = Modifier) {
         open = false
     }
     AnimatedVisibility(open, modifier, enter = fadeIn() + slideInVertically { -it / 3 }, exit = fadeOut() + slideOutVertically { -it / 3 }) {
-        LanMeetCard(listOf("Máy này") + PcBridge.peers.map { it.name }.ifEmpty { listOf(pc) }, PcBridge.latencyMs) { open = false }
+        LanMeetCard(lanNames(), PcBridge.latencyMs) { open = false }
     }
 }
 
 @Composable
 fun LanMeetCard(names: List<String>, latencyMs: Int, startAt: Double = 0.0, onClose: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    LanSceneView(names, latencyMs, Modifier.padding(horizontal = 14.dp, vertical = 8.dp).glassPanel(shape).clip(shape).tap(onClose), startAt)
+}
+
+/** Cảnh ghép máy, đặt được trong thẻ khác. Rời màn hình thì vòng vẽ dừng theo. */
+@Composable
+fun LanSceneView(names: List<String>, latencyMs: Int, modifier: Modifier = Modifier, startAt: Double = 0.0) {
     val ctx = LocalContext.current
     val light = LocalGlass.current.light
-    val shape = RoundedCornerShape(22.dp)
+    val still = remember { motionOff(ctx) }
     val painter = remember { LanPainter(ResourcesCompat.getFont(ctx, R.font.inter_semibold)) }
-    var e by remember { mutableDoubleStateOf(startAt) }
+    var e by remember { mutableDoubleStateOf(if (still) STILL_AT else startAt) }
     LaunchedEffect(Unit) {
+        if (still) return@LaunchedEffect
         val began = withFrameNanos { it }
         while (true) withFrameNanos { e = startAt + (it - began) / 1e9 }
     }
     androidx.compose.foundation.Canvas(
-        modifierFor(shape, names.size).tap(onClose).semantics { contentDescription = "Đã kết nối: ${names.joinToString()}" },
+        modifier.fillMaxWidth().aspectRatio((LanPainter.WIDTH / LanPainter.heightOf(names.size)).toFloat()).semantics { contentDescription = "Đã kết nối: ${names.joinToString()}" },
     ) {
         drawIntoCanvas { painter.draw(it.nativeCanvas, size.width, names, latencyMs, e, light) }
     }
 }
-
-@Composable
-private fun modifierFor(shape: RoundedCornerShape, count: Int): Modifier =
-    Modifier.padding(horizontal = 14.dp, vertical = 8.dp).fillMaxWidth().aspectRatio((LanPainter.WIDTH / LanPainter.heightOf(count)).toFloat()).glassPanel(shape).clip(shape)
 
 /** Vẽ [LanScene], cắt bớt phần trống quanh khung maket để chữ trên điện thoại vẫn đọc được. */
 private class LanPainter(font: android.graphics.Typeface?) {
@@ -112,7 +122,7 @@ private class LanPainter(font: android.graphics.Typeface?) {
             beam(c, t, scene.lumis[0].x.toFloat(), scene.lumis[1].x.toFloat(), beamY, scene.beam.toFloat())
             label(c, mid, beamY - 76, if (scene.linked) lan else "Đang nối LAN", light, true)
         } else if (names.size > 2) {
-            label(c, mid, beamY, "${names.size} thiết bị · " + if (latencyMs > 0) "$latencyMs ms" else "LAN", light, true)
+            label(c, mid, beamY, "${names.size} Thiết bị · LAN Đồng bộ", light, true, 21f)
         }
         // Lumi ở phía sau vẽ trước để Lumi phía trước che lên.
         scene.lumis.withIndex().sortedBy { it.value.y }.forEach { (i, l) ->
@@ -130,8 +140,8 @@ private class LanPainter(font: android.graphics.Typeface?) {
         c.restore()
     }
 
-    private fun label(c: Canvas, x: Float, y: Float, text: String, light: Boolean, strong: Boolean) {
-        words.textSize = if (strong) 29f else 27f
+    private fun label(c: Canvas, x: Float, y: Float, text: String, light: Boolean, strong: Boolean, textSize: Float = if (strong) 29f else 27f) {
+        words.textSize = textSize
         var shown = text
         while (shown.length > 4 && words.measureText(shown) > (if (strong) 270 else 232)) shown = shown.dropLast(2).trimEnd() + "…"
         val half = words.measureText(shown) / 2 + 15

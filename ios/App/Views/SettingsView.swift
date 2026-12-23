@@ -561,19 +561,33 @@ private struct LinkSections: View {
     @Environment(AppModel.self) private var app
     @Environment(LinkModel.self) private var link
     @State private var scanning = false
+    @State private var apart: PinPairing.Apart?
+
+    /// Xem lại mạng mỗi 3 giây, để iPhone vừa vào đúng Wi-Fi là thẻ báo tự ẩn.
+    private func watchNetwork() async {
+        while !Task.isCancelled, !link.online {
+            apart = link.pairing.flatMap { PinPairing.apart($0.hosts) }
+            try? await Task.sleep(for: .seconds(3))
+        }
+    }
 
     var body: some View {
         @Bindable var app = app
         Section {
             Label(link.stateText, systemImage: link.online ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(link.online ? .green : .secondary)
+                .task(id: link.online) { await watchNetwork() }
             if link.online { Label(link.secure ? "Đã mã hóa" : "Chưa mã hóa, hãy cập nhật GlassAgent trên PC", systemImage: link.secure ? "lock.fill" : "lock.open") }
             Button("Quét mã QR trên PC", systemImage: "qrcode.viewfinder") { scanning = true }.sheet(isPresented: $scanning) { ScannerView() }
             if link.pairing != nil {
                 if link.state == .off { Button("Kết nối lại", systemImage: "arrow.clockwise") { link.reconnect() } } else { Button("Ngắt kết nối", systemImage: "xmark") { link.disconnect() } }
                 Button("Quên máy tính này", systemImage: "trash", role: .destructive) { link.forget() }
             }
+            if link.online { LanSceneView(names: link.lanNames, latency: link.latency).listRowInsets(EdgeInsets()) }
         } footer: { Text("iPhone và máy tính cần cùng mạng Wi-Fi. Android cũng nối vào cùng máy tính thì cả ba máy ra lệnh được cho nhau.") }
-        if !link.online { PinSection() }
+        if !link.online {
+            if let apart { ApartSection(apart: apart) }
+            PinSection()
+        }
         if !link.peers.isEmpty {
             Section("Các máy đang nối") {
                 ForEach(link.peers) { p in
@@ -601,6 +615,28 @@ private struct LinkSections: View {
                 Button("Sao chép vào iPhone", systemImage: "doc.on.doc") { UIPasteboard.general.string = link.clipboard }
             }
         } header: { Text("Bộ nhớ tạm") } footer: { Text("Nội dung sao chép trên PC hiện ở đây. Bật tự nhận thì dán được ngay ở app khác.") }
+    }
+}
+
+/// PC và iPhone ở hai dải mạng khác nhau: chỉ cách nối lại cùng một Wi-Fi.
+private struct ApartSection: View {
+    @Environment(LinkModel.self) private var link
+    @Environment(\.colorScheme) private var scheme
+    let apart: PinPairing.Apart
+
+    var body: some View {
+        Section {
+            HStack(spacing: 12) {
+                LumiView(size: 56, light: scheme == .light, mood: .ask)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("PC và Điện thoại đang ở hai dải mạng khác nhau").font(.subheadline.bold())
+                    Text("Hai máy không truyền trực tiếp qua LAN được.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            LabeledContent(link.name(of: "pc"), value: apart.pc)
+            LabeledContent("iPhone này", value: apart.phone.isEmpty ? "Đang dùng 5G di động" : apart.phone)
+            Button("Đã chuyển cùng Wi-Fi · Quét lại", systemImage: "arrow.clockwise") { link.reconnect() }
+        } footer: { Text("Cách sửa: nối iPhone vào cùng Wi-Fi với PC, không dùng 5G hay Wi-Fi khách.") }
     }
 }
 

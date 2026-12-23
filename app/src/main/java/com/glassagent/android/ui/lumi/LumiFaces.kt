@@ -31,6 +31,9 @@ object LumiFaces {
         listOf(28, 24, 17, 25, 16, 29, 18),
     )
     val LIVELY = setOf(6, 19, 21, 27)
+
+    /** Xong việc và cảnh báo thì nảy mạnh như lúc được chạm. */
+    val LOUD = setOf(LumiMood.DONE, LumiMood.ASK, LumiMood.RED_LOCK)
     val SLOW = setOf(9, 18, 20, 22)
     val FAST = setOf(19, 21, 27)
 

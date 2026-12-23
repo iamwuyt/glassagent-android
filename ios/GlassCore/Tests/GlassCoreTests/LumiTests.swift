@@ -59,6 +59,25 @@ final class LumiTests: XCTestCase {
         XCTAssertLessThan(abs(m.frame.squash), 0.05)
     }
 
+    /// Xong việc, cảnh báo và chạm vào thì nảy rõ hơn đổi nét thường, rồi về yên.
+    func testLumiBouncesForNewsAndTaps() {
+        func peak(_ mood: LumiMood, tap: Bool = false) -> Double {
+            let m = LumiMotion(start: 0) { 0.5 }
+            for t in stride(from: 0, through: 2, by: 0.016) { m.step(t, forced: .voice) }
+            if tap { m.kick() }
+            var top = 0.0
+            for t in stride(from: 2.016, through: 5, by: 0.016) {
+                m.step(t, forced: mood)
+                top = max(top, abs(m.frame.squash))
+            }
+            XCTAssertLessThan(abs(m.frame.squash), 0.005, "\(mood)")
+            return top
+        }
+        let calm = peak(.think)
+        for mood in LumiFaces.loud { XCTAssertGreaterThan(peak(mood), calm * 2, "\(mood)") }
+        XCTAssertGreaterThan(peak(.voice, tap: true), calm * 2)
+    }
+
     func testTones() {
         XCTAssertEqual(LumiMood.redLock.tone, .crimson)
         XCTAssertEqual(LumiMood.ask.tone, .amber)

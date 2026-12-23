@@ -50,6 +50,15 @@ final class TroubleTests: XCTestCase {
         XCTAssertNil(PinPairing.otherNetwork("192.168.1.42", own: []))
     }
 
+    func testPhoneOnAnotherNetworkIsNoticed() {
+        let pc = ["192.168.1.42", "10.8.0.2"]
+        XCTAssertEqual(PinPairing.apart(pc, own: ["172.20.10.4"]), .init(pc: "192.168.1.42", phone: "172.20.10.4"))
+        XCTAssertEqual(PinPairing.apart(pc, own: []), .init(pc: "192.168.1.42", phone: ""))
+        XCTAssertNil(PinPairing.apart(pc, own: ["192.168.1.9"]))
+        XCTAssertNil(PinPairing.apart(pc, own: ["10.8.0.9"]))
+        XCTAssertNil(PinPairing.apart([], own: ["192.168.1.9"]))
+    }
+
     func testPinReply() throws {
         let ok = #"{"type":"pin_ok","payload":{"host":"192.168.1.42","port":3777,"token":"t","pcName":"PC","tlsPort":3779,"fp":"abc"}}"#
         XCTAssertEqual(try PinPairing.read(ok, seen: "abc").tlsPort, 3779)
