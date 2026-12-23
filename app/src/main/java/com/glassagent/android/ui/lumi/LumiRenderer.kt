@@ -15,6 +15,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -28,24 +29,37 @@ class LumiRenderer {
     private val path = Path()
     private val rect = RectF()
     private val halo = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
     private val face = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
     private val screen = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
 
-    fun draw(canvas: Canvas, size: Float, t: Float, mood: LumiMood, light: Boolean, speed: Float, blink: Float = 0f, symbols: Boolean = true) {
+    fun draw(canvas: Canvas, size: Float, t: Float, mood: LumiMood, light: Boolean, speed: Float, blink: Float = 0f, symbols: Boolean = true, eyes: Boolean = true) {
         val glow = if (mood == LumiMood.AGENT_TIMER) 1.15f else 1f
-        drawRing(canvas, size, t, mood.tone, light, speed, glow)
-        drawFace(canvas, size, t, mood, light, blink, glow, symbols)
+        drawRing(canvas, size, t, mood.tone, light, speed, glow, STILL)
+        if (eyes) drawFace(canvas, size, t, mood, light, blink, glow, symbols)
     }
 
-    private fun drawRing(canvas: Canvas, size: Float, t: Float, tone: LumiTone, light: Boolean, speed: Float, glow: Float) {
+    /** Vẽ trong đoạn mở đầu, luôn trên nền trắng. [gazeX], [gazeY] từ -1 đến 1. */
+    fun drawIntro(canvas: Canvas, size: Float, t: Float, mood: LumiMood, pose: IntroPose, gazeX: Float, gazeY: Float) {
+        drawRing(canvas, size, t, mood.tone, true, pose.speed.toFloat(), 1f, pose)
+        if (pose.eyes <= 0.02) return
+        val s = size / 260f
+        canvas.saveLayerAlpha(0f, 0f, size, size, (pose.eyes * 255).toInt())
+        canvas.translate(gazeX * 14 * s, gazeY * 10 * s)
+        if (mood == LumiMood.CURIOUS) canvas.rotate(Math.toDegrees(gazeX * 0.1).toFloat(), size / 2, size / 2)
+        drawFace(canvas, size, t, mood, true, 0f, 1f, true)
+        canvas.restore()
+    }
+
+    private fun drawRing(canvas: Canvas, size: Float, t: Float, tone: LumiTone, light: Boolean, speed: Float, glow: Float, pose: IntroPose) {
         val c = size / 2
         val sc = size / 260f
         val r = BASE_R * sc
         val frozen = tone == LumiTone.FROZEN
         val spd = if (frozen) 0f else speed
-        val wob = (if (frozen) 1.2f else 4.8f) * sc
+        val wob = (if (frozen) 1.2f else pose.wobble.toFloat()) * sc
         val thick = 1.04f * sc
+        drawPulse(canvas, c, r, sc, pose.pulse.toFloat())
 
         val haloColor = when (tone) {
             LumiTone.PRISM -> if (light) rgba(56, 189, 248, 0.22f * glow) else rgba(139, 92, 246, 0.28f * glow)
@@ -62,10 +76,12 @@ class LumiRenderer {
         )
         canvas.drawCircle(c, c, outer, halo)
 
+        val whole = pose.arc >= 0.999
+        val last = if (whole) SEGMENTS - 1 else max(3, (SEGMENTS * pose.arc).roundToInt())
         fun wave(phase: Float, offset: Float, k: Float) {
             path.rewind()
-            for (i in 0 until SEGMENTS) {
-                val a = i * TAU / SEGMENTS
+            for (i in 0..last) {
+                val a = i * TAU / SEGMENTS - TAU / 4
                 val rr = r + offset * sc +
                     sin(a * 3 + t * 1.45f * spd + phase) * wob * k +
                     cos(a * 5 - t * 1.1f * spd + phase * 1.7f) * wob * 0.55f * k +
@@ -74,7 +90,7 @@ class LumiRenderer {
                 val y = c + sin(a) * rr
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            path.close()
+            if (whole) path.close()
         }
 
         ring.shader = null
@@ -102,6 +118,35 @@ class LumiRenderer {
         ring.strokeWidth = 3 * thick
         ring.color = rgba(255, 255, 255, 0.82f)
         canvas.drawPath(path, ring)
+        if (pose.sparkles) drawSparkles(canvas, c, r, sc, t)
+    }
+
+    /** Quầng sáng loang ra ngoài vòng, mềm và không có viền cứng. */
+    private fun drawPulse(canvas: Canvas, c: Float, r: Float, sc: Float, pulse: Float) {
+        if (pulse <= 0.001f || pulse >= 0.999f) return
+        val fade = sin(pulse * PI.toFloat()) * (1 - pulse * 0.45f)
+        val wave = r * (0.94f + pulse * 0.48f)
+        val band = 18 * sc
+        val outer = wave + band
+        val inner = (wave - band) / outer
+        fun stop(k: Float) = inner + (1 - inner) * k
+        halo.shader = RadialGradient(
+            c, c, outer,
+            intArrayOf(rgba(249, 115, 22, 0f), rgba(249, 115, 22, 0f), rgba(249, 115, 22, 0.16f * fade), rgba(56, 189, 248, 0.10f * fade), rgba(56, 189, 248, 0f)),
+            floatArrayOf(0f, inner, stop(0.5f), stop(0.75f), 1f), Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(c, c, outer, halo)
+    }
+
+    private fun drawSparkles(canvas: Canvas, c: Float, r: Float, sc: Float, t: Float) {
+        face.shader = null
+        face.clearShadowLayer()
+        for (k in 0 until 5) {
+            val a = t * 1.4f + k * TAU / 5
+            val far = r + (20 + sin(t * 3 + k) * 7) * sc
+            fill(if (k % 2 == 1) rgba(125, 211, 252, 0.85f) else rgba(251, 146, 60, 0.85f))
+            canvas.drawCircle(c + cos(a) * far, c + sin(a) * far, (2.6f + sin(t * 5 + k) * 1.1f) * sc, face)
+        }
     }
 
     private fun drawFace(canvas: Canvas, size: Float, t: Float, mood: LumiMood, light: Boolean, blink: Float, glow: Float, symbols: Boolean) {
@@ -139,6 +184,12 @@ class LumiRenderer {
                 }
             }
             LumiMood.DONE, LumiMood.SMILE -> arcs(canvas, ink, 4f, 9f, up = true)
+            LumiMood.CUTE -> {
+                arcs(canvas, ink, 4f, 9f, up = true)
+                fill(rgba(251, 146, 60, 0.72f))
+                canvas.drawCircle(-32f, 10f, 5f, face)
+                canvas.drawCircle(32f, 10f, 5f, face)
+            }
             LumiMood.ZEN -> arcs(canvas, ink, -1f, 8.5f, up = false)
             LumiMood.SLEEPY -> {
                 val y = 2 + sin(t * 1.4f) * 2
@@ -270,6 +321,7 @@ class LumiRenderer {
     private fun ribbons(tone: LumiTone): List<Ribbon> = RIBBONS.getValue(tone)
 
     private companion object {
+        val STILL = IntroPose()
         const val TAU = (PI * 2).toFloat()
         const val SEGMENTS = 104
         const val BASE_R = 88f

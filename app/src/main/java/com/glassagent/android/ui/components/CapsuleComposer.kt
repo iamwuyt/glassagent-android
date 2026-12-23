@@ -53,12 +53,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.glassagent.android.data.AppState
+import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.rememberLumiMood
+import com.glassagent.android.ui.lumi.tourSpot
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
 import com.glassagent.android.ui.theme.OrangeDark
@@ -78,6 +81,8 @@ class VoiceController(
     private val onPartial: (String) -> Unit,
 ) {
     var holding by mutableStateOf(false)
+    /** Đã vuốt lên để khóa: thả tay vẫn nghe tiếp, chạm nút lần nữa mới gửi. */
+    var locked by mutableStateOf(false)
     private var rec: SpeechRecognizer? = null
 
     fun start() {
@@ -90,6 +95,8 @@ class VoiceController(
             return
         }
         holding = true
+        Sounds.stopMusic()
+        Sounds.sfx("voice")
         rec?.destroy()
         val r = SpeechRecognizer.createSpeechRecognizer(ctx)
         rec = r
@@ -102,6 +109,7 @@ class VoiceController(
             override fun onEvent(eventType: Int, params: Bundle?) {}
             override fun onError(error: Int) {
                 holding = false
+                locked = false
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -111,6 +119,7 @@ class VoiceController(
 
             override fun onResults(results: Bundle?) {
                 holding = false
+                locked = false
                 val t = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 if (!t.isNullOrBlank()) onFinal(t)
             }
@@ -123,11 +132,14 @@ class VoiceController(
     }
 
     fun release() {
+        locked = false
+        if (holding) Sounds.sfx("voice_stop")
         rec?.stopListening()
     }
 
     fun destroy() {
         holding = false
+        locked = false
         rec?.destroy()
         rec = null
     }
@@ -160,11 +172,17 @@ fun CapsuleComposer(
     val lift = if (p.light && !p.liquid) Modifier.shadow(10.dp, pill, ambientColor = Color(0x1F0F172A), spotColor = Color(0x330F172A)) else Modifier
     val ring = if (focused) Modifier.border(1.5.dp, Color(0xB8FB923C), pill) else Modifier
     Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp)) {
+        if (voice.holding) {
+            GText(
+                if (voice.locked) "Đang nghe, chạm nút cam để gửi" else "Đang nghe, thả tay để gửi, vuốt lên để khóa",
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), size = 11f, color = p.sub, align = TextAlign.Center, maxLines = 1,
+            )
+        }
         if (chips != null) {
             Row(Modifier.padding(bottom = 6.dp, start = 4.dp)) { chips() }
         }
         Row(
-            Modifier.fillMaxWidth().height(48.dp).then(lift).glassPanel(pill).then(ring).clip(pill).padding(start = 8.dp, end = 6.dp),
+            Modifier.tourSpot("input").fillMaxWidth().height(48.dp).then(lift).glassPanel(pill).then(ring).clip(pill).padding(start = 8.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (AppState.currentMessages().isNotEmpty()) {
@@ -204,6 +222,9 @@ fun CapsuleComposer(
     }
 }
 
+/** Vuốt lên quá chừng này khi đang giữ nút thì khóa micro. */
+private val LOCK_SLIDE = 56.dp
+
 @Composable
 private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
     val tapCb by rememberUpdatedState(onTapSend)
@@ -216,7 +237,7 @@ private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
         initialValue = 0.5f, targetValue = 0f,
         animationSpec = infiniteRepeatable(tween(1200, easing = LinearEasing), RepeatMode.Restart), label = "ringAlpha",
     )
-    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.tourSpot("send").size(32.dp), contentAlignment = Alignment.Center) {
         if (voice.holding) {
             Box(
                 Modifier.size(32.dp).graphicsLayer {
@@ -231,18 +252,28 @@ private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
                 .background(Orange, CircleShape).clip(CircleShape).semantics { contentDescription = "Gửi, giữ để nói" }
                 .pointerInput(Unit) {
                     awaitEachGesture {
-                        awaitFirstDown()
+                        val down = awaitFirstDown()
+                        if (voice.locked) {
+                            waitForUpOrCancellation()
+                            voice.release()
+                            return@awaitEachGesture
+                        }
                         val up = withTimeoutOrNull(350L) { waitForUpOrCancellation() }
                         if (up != null) {
                             tapCb()
                         } else {
                             voice.start()
-                            waitForUpOrCancellation()
-                            voice.release()
+                            while (true) {
+                                val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (!c.pressed) break
+                                if (voice.holding && down.position.y - c.position.y > LOCK_SLIDE.toPx()) voice.locked = true
+                                c.consume()
+                            }
+                            if (!voice.locked) voice.release()
                         }
                     }
                 },
             contentAlignment = Alignment.Center,
-        ) { GText("↑", size = 16f, weight = FontWeight.Bold, color = Color.White, maxLines = 1) }
+        ) { GText(if (voice.locked) "■" else "↑", size = if (voice.locked) 12f else 16f, weight = FontWeight.Bold, color = Color.White, maxLines = 1) }
     }
 }

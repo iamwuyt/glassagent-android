@@ -76,6 +76,7 @@ class GlassAccessibilityService : AccessibilityService() {
         main.removeCallbacks(holdToAssist)
         AppState.log("Agent", "Dịch vụ Trợ năng đã ngắt")
         AgentRuntime.onAccessibilityLost(applicationContext)
+        AppState.onMain { AppState.permTick++ }
         return super.onUnbind(intent)
     }
 

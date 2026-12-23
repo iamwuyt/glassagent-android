@@ -1,5 +1,6 @@
 package com.glassagent.android.ai
 
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -60,6 +61,7 @@ object ImageFallbackClient {
         val full = stylePrefix(style) + prompt
         val (w, h) = ProviderRouter.imageSize(ratio)
         val notes = ArrayList<String>()
+        val errors = ArrayList<Exception>()
         for (m in chain) {
             try {
                 val bytes: ByteArray? = when (m) {
@@ -76,8 +78,11 @@ object ImageFallbackClient {
                 throw e
             } catch (e: Exception) {
                 notes.add("$m lỗi: ${e.message?.take(80)}")
+                errors.add(e)
             }
         }
+        // Mọi nguồn đều không tới được là do mạng, báo đúng như vậy để app tự thử lại.
+        errors.firstOrNull()?.let { if (notes.size == errors.size && errors.all { e -> e is IOException }) throw it }
         throw ApiException(0, "Tất cả nguồn tạo ảnh đều lỗi: " + notes.joinToString("; "))
     }
 }

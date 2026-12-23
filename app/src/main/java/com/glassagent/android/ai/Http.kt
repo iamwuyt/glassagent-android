@@ -38,7 +38,11 @@ class ApiException(
 }
 
 /** Tất cả hãng có key đều lỗi: gom lý do từng hãng để người dùng biết sửa chỗ nào. */
-class AllProvidersFailedException(message: String) : Exception(message)
+class AllProvidersFailedException(
+    message: String,
+    /** Lỗi gốc của từng lần thử: hãng và nguyên nhân. */
+    val causes: List<Pair<String, Throwable>> = emptyList(),
+) : Exception(message)
 
 class NoKeyException : Exception("Chưa có API Key. Mở Cài đặt, tab Model AI để thêm khóa.")
 
@@ -68,6 +72,11 @@ object Http {
     /** Đọc thời gian chờ từ header Retry-After hoặc nội dung lỗi của hãng. */
     fun parseRetryAfter(header: String?, body: String): Double? {
         header?.trim()?.toDoubleOrNull()?.let { return it }
+        // Groq ghi thời gian chờ dài theo dạng "2h14m8.5s".
+        Regex("try again in (?:(\\d+)h)?(?:(\\d+)m(?!s))?(?:([0-9.]+)s)?", RegexOption.IGNORE_CASE).find(body)?.let { m ->
+            val (h, min, s) = m.destructured
+            if (h.isNotEmpty() || min.isNotEmpty()) return (h.toDoubleOrNull() ?: 0.0) * 3600 + (min.toDoubleOrNull() ?: 0.0) * 60 + (s.toDoubleOrNull() ?: 0.0)
+        }
         val pats = listOf(
             Regex("try again in ([0-9.]+)\\s*(ms|s)", RegexOption.IGNORE_CASE),
             Regex("\"retryDelay\"\\s*:\\s*\"([0-9.]+)s\""),

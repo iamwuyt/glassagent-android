@@ -39,7 +39,25 @@ public struct ApiError: Error, Equatable {
 public struct NoKeyError: Error { public init() {} }
 
 /// Mọi key đều lỗi: gom lý do từng key để người dùng biết sửa chỗ nào.
-public struct AllKeysFailedError: Error { public let reasons: [String] }
+public struct AllKeysFailedError: Error {
+    public struct Cause: Sendable {
+        public let provider: String
+        public let error: Error
+        public init(provider: String, error: Error) {
+            self.provider = provider
+            self.error = error
+        }
+    }
+
+    public let reasons: [String]
+    /// Lỗi gốc của từng lần thử.
+    public let causes: [Cause]
+
+    public init(reasons: [String], causes: [Cause] = []) {
+        self.reasons = reasons
+        self.causes = causes
+    }
+}
 
 /// Câu báo lỗi dễ hiểu cho người dùng.
 public func friendly(_ error: Error) -> String {
@@ -112,6 +130,19 @@ public enum Http {
 
     public static func retryAfter(header: String?, body: String) -> Double? {
         if let h = header.flatMap({ Double($0.trimmed) }) { return h }
+        // Groq ghi thời gian chờ dài theo dạng "2h14m8.5s".
+        if let r = body.range(of: #"try again in (\d+h)?(\d+m(?!s))?([0-9.]+s)?"#, options: [.regularExpression, .caseInsensitive]) {
+            var total = 0.0, digits = "", long = false
+            for ch in body[r].lowercased().dropFirst("try again in ".count) {
+                switch ch {
+                case "h": total += (Double(digits) ?? 0) * 3600; digits = ""; long = true
+                case "m": total += (Double(digits) ?? 0) * 60; digits = ""; long = true
+                case "s": total += Double(digits) ?? 0; digits = ""
+                default: digits.append(ch)
+                }
+            }
+            if long { return total }
+        }
         let patterns = [#"try again in ([0-9.]+)\s*(ms|s)"#, #""retryDelay"\s*:\s*"([0-9.]+)(s)""#, #"retry after ([0-9.]+)\s*(ms|s)?"#]
         let ns = body as NSString
         for p in patterns {

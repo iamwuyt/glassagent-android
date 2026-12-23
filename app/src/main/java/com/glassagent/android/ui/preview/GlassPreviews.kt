@@ -1,11 +1,28 @@
 package com.glassagent.android.ui.preview
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import android.widget.FrameLayout
+import com.glassagent.android.data.GlassMode
+import com.glassagent.android.data.ScheduleItem
+import com.glassagent.android.overlay.MiniBarView
+import com.glassagent.android.ui.lumi.SplashFrame
+import com.glassagent.android.widget.LumiWidgets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
@@ -15,6 +32,13 @@ import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bridge.PcFiles
 import com.glassagent.android.bridge.Peer
 import com.glassagent.android.bridge.RemoteCommand
+import com.glassagent.android.agent.AgentRuntime
+import com.glassagent.android.agent.Halted
+import com.glassagent.android.agent.RunLog
+import com.glassagent.android.agent.RunUi
+import com.glassagent.android.ai.AiProblem
+import com.glassagent.android.ai.AllProvidersFailedException
+import com.glassagent.android.ai.ApiException
 import com.glassagent.android.ai.KeyRef
 import com.glassagent.android.ai.KeySlots
 import com.glassagent.android.ai.SubAgentSlot
@@ -23,11 +47,16 @@ import com.glassagent.android.assist.Assistant
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
 import com.glassagent.android.data.Msg
+import com.glassagent.android.data.PendingProblem
 import com.glassagent.android.data.Session
 import com.glassagent.android.ui.components.HistoryDrawer
 import com.glassagent.android.ui.components.ModeMenu
+import com.glassagent.android.ui.components.RunLogContent
 import com.glassagent.android.ui.components.SettingsSheet
 import com.glassagent.android.ui.components.TopBar
+import com.glassagent.android.ui.lumi.IntroScreen
+import com.glassagent.android.ui.lumi.Tour
+import com.glassagent.android.ui.lumi.Welcome
 import com.glassagent.android.ui.screens.AgentWorkspace
 import com.glassagent.android.ui.screens.ChatWorkspace
 import com.glassagent.android.ui.screens.CodeWorkspace
@@ -49,7 +78,10 @@ object PreviewData {
         } catch (e: UninitializedPropertyAccessException) {
             false
         }
-        if (!ready) AppState.init(ctx.applicationContext ?: ctx)
+        if (!ready) {
+            AppState.init(ctx.applicationContext ?: ctx)
+            com.glassagent.android.sound.Sounds.init(ctx.applicationContext ?: ctx)
+        }
     }
 
     /** Key giả để xem 5 ô Sub-Agent (chỉ chạy trong ảnh xem trước). */
@@ -76,6 +108,13 @@ object PreviewData {
         AppState.plusMenuOpen = false
         AppState.modelSub = if (keyMode) 1 else 0
         if (keyMode) demoKeyMode()
+        AppState.problems.clear()
+        AppState.busySessions = emptySet()
+        AppState.unseen = emptySet()
+        AppState.trash = null
+        AppState.logRunId = null
+        AgentRuntime.halted.value = null
+        AgentRuntime.ui.value = RunUi()
         val now = System.currentTimeMillis()
         val demo = listOf(
             Session(
@@ -128,11 +167,14 @@ object PreviewData {
 fun GlassPreviewScreen(
     mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false, keyMode: Boolean = false,
     home: Boolean = false, look: Pair<String, String> = "light" to "white",
+    /** Đặt thêm trạng thái riêng của màn hình cần xem, sau dữ liệu mẫu chung. */
+    extra: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     remember(mode, settingsTab, drawer, modeMenu, keyMode, home, look) {
         PreviewData.ensureInit(ctx)
         PreviewData.apply(mode, settingsTab, drawer, modeMenu, keyMode, home, look)
+        extra()
         true
     }
     GlassTheme {
@@ -266,3 +308,157 @@ fun PreviewAssistProblem() = AssistPreview(
     Assistant.Phase.PROBLEM, "Nhắn mẹ là con về muộn",
     "Cần bật Dịch vụ Trợ năng để trợ lý tự bấm trên màn hình.", Assistant.Fix.ACCESSIBILITY,
 )
+
+/** Đoạn mở đầu [id]; ảnh chụp cho đồng hồ chạy tới giây cần xem. */
+@Composable
+fun PreviewIntro(id: String) {
+    val ctx = LocalContext.current
+    val intro = remember(id) {
+        PreviewData.ensureInit(ctx)
+        Welcome.intros(ctx).first { it.id == id }
+    }
+    GlassTheme { IntroScreen(intro) {} }
+}
+
+@Composable
+fun PreviewPin() = GlassPreviewScreen(Mode.CHAT, settingsTab = 2) { PcBridge.preview(emptyList(), emptyList()) }
+
+/** Hướng dẫn ở bước [step], tính từ 0. */
+@Composable
+fun PreviewTour(step: Int, look: Pair<String, String> = "light" to "white") {
+    val ctx = LocalContext.current
+    Box(Modifier.fillMaxSize()) {
+        GlassPreviewScreen(Mode.CHAT, home = true, look = look)
+        GlassTheme { Tour(remember { Welcome.steps(ctx) }, look.first != "dark", start = step) {} }
+    }
+}
+
+/** Thẻ lỗi nguồn AI dưới một câu hỏi chưa được trả lời. */
+@Composable
+fun PreviewProblem(kind: AiProblem.Kind, look: Pair<String, String> = "light" to "white") {
+    GlassPreviewScreen(Mode.CHAT, look = look) {
+        val cause = when (kind) {
+            AiProblem.Kind.QUOTA -> ApiException(429, "rate limit", 8_048.0)
+            AiProblem.Kind.AUTH -> ApiException(401, "invalid api key")
+            else -> java.net.UnknownHostException("api.groq.com")
+        }
+        val now = System.currentTimeMillis()
+        val problem = AiProblem.of(AllProvidersFailedException("", listOf("groq" to cause)), now)
+        val id = AppState.currentSessionId
+        AppState.sessions = AppState.sessions.map { if (it.id == id) it.copy(messages = it.messages + Msg("user", "Viết giúp mình ý tưởng số 2")) else it }
+        AppState.problems[id] = PendingProblem(problem, retry = {}, autoAt = if (kind == AiProblem.Kind.NETWORK) now + 15_000 else 0)
+    }
+}
+
+@Composable
+fun PreviewHalted() {
+    GlassPreviewScreen(Mode.AGENT) { AgentRuntime.halted.value = Halted("Nhắn chào nhóm Gia đình", 4, resumes = true, sessionId = "preview-agent") }
+}
+
+/** Danh sách phiên khi có việc đang chạy nền, đang chờ duyệt và vừa bị xóa. */
+@Composable
+fun PreviewSessions() {
+    GlassPreviewScreen(Mode.CHAT, drawer = true) {
+        AgentRuntime.ui.value = RunUi(running = true, title = "Bước 4/12", approvalText = "Chạm Gửi", sessionId = "preview-agent")
+        AppState.busySessions = setOf("preview-code")
+        AppState.unseen = setOf("preview-img")
+        AppState.trash = AppState.sessions.first().copy(id = "preview-trash", title = "Bản nháp cũ")
+    }
+}
+
+@Composable
+fun PreviewRunLog() {
+    GlassPreviewScreen(Mode.AGENT)
+    val start = 1_797_900_000_000L
+    val rows = listOf(
+        Triple("Mở ứng dụng Zalo", RunLog.Tier.GREEN, true), Triple("Chạm Gia đình", RunLog.Tier.GREEN, true),
+        Triple("Nhập chữ vào Tin nhắn", RunLog.Tier.GREEN, true), Triple("Chạm Gửi", RunLog.Tier.ORANGE, true),
+        Triple("Chạm Chuyển tiền", RunLog.Tier.RED, false), Triple("Tự dừng: Pin dưới 20%", RunLog.Tier.STOP, true),
+    ).mapIndexed { i, (what, tier, ok) ->
+        RunLog.Entry(start + i * 4_000, "Bước ${i + 1}", what, ok, if (tier == RunLog.Tier.STOP) 0 else 300L + i * 60, "Tìm theo tên nút", null, tier, i + 1, 0.82f, 0.91f)
+    }
+    GlassTheme {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            RunLogContent(
+                RunLog.Run("preview", "Mở Zalo gửi lời chào", start, 0, "", rows.toMutableList()).copy(endedAt = start + 258_000),
+                RunUi(running = true, paused = true, title = "Bước 7", desc = "Chờ bạn bấm Tiếp tục"),
+            )
+        }
+    }
+}
+
+private object NoActions : MiniBarView.Actions {
+    override fun read() = Unit
+    override fun togglePause() = Unit
+    override fun nextGlass() = Unit
+    override fun stop() = Unit
+    override fun allow() = Unit
+    override fun always() = Unit
+    override fun deny() = Unit
+}
+
+/** Mini-Bar đang chạy, đang xin duyệt và ba kiểu bong bóng. */
+@Composable
+fun PreviewMiniBar(mode: GlassMode, light: Boolean) {
+    val run = RunUi(visible = true, running = true, title = "Bước 4/12: Chạm Gia đình", desc = "Tìm theo tên nút, nhịp 0,8 đến 2,4 giây", remainingSec = 167)
+    @Composable
+    fun bar(s: RunUi, small: Boolean = false) = AndroidView({ c ->
+        MiniBarView(c, NoActions).apply { theme(mode, light); bubble = small; bind(s, canRead = true) }
+    }, if (small) Modifier else Modifier.width(MiniBarView.WIDTH_DP.dp))
+    Column(
+        Modifier.fillMaxSize().background(if (light) Color(0xFFDCE7F2) else Color(0xFF27407A)).padding(top = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(22.dp),
+    ) {
+        bar(run)
+        bar(run.copy(paused = true, totalRounds = 5, rounds = 1))
+        bar(run.copy(approvalText = "Gửi tin nhắn \"Con về muộn, cả nhà ăn trước nhé\" vào nhóm Gia đình"))
+        Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            bar(run, small = true)
+            bar(run.copy(totalRounds = 5), small = true)
+            bar(RunUi(visible = true, recording = true, dotCount = 3, swipeCount = 1), small = true)
+            bar(run.copy(infinite = true), small = true)
+        }
+    }
+}
+
+/** Sáu widget màn hình chính, đúng tỉ lệ ô. */
+@Composable
+fun PreviewWidgets(glass: String) {
+    val ctx = LocalContext.current
+    remember {
+        PreviewData.apply(Mode.CHAT, 2)
+        AppState.settingsOpen = false
+        AppState.glassMode.set(glass)
+        AppState.schedules.clear()
+        AppState.schedules.add(ScheduleItem("w1", "x", "Lướt TikTok 5 phút", 18, 0, "daily", true))
+        AppState.pcClipboard = "Báo cáo tuần: doanh thu tăng 12%, cần chốt lịch họp thứ Năm"
+        true
+    }
+    @Composable
+    fun tile(k: LumiWidgets.Kind, w: Int, h: Int) = AndroidView({ c ->
+        FrameLayout(c).apply { addView(LumiWidgets.build(ctx, k).apply(ctx, this)) }
+    }, Modifier.size(w.dp, h.dp))
+    Column(
+        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(Color(0xFF93C5FD), Color(0xFF6D5BD0), Color(0xFFF59E6B)))).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                tile(LumiWidgets.Kind.LUMI, 176, 176)
+                tile(LumiWidgets.Kind.TALK, 176, 176)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                tile(LumiWidgets.Kind.TALL, 176, 260)
+                tile(LumiWidgets.Kind.NEXT, 176, 80)
+            }
+        }
+        tile(LumiWidgets.Kind.SCHEDULE, 176, 176)
+        tile(LumiWidgets.Kind.PC, 364, 176)
+    }
+}
+
+@Composable
+fun PreviewSplash(ms: Float, light: Boolean) = SplashFrame(ms, "Quýt", light)
+
+@Composable
+fun PreviewSettingsUpdate() = GlassPreviewScreen(Mode.CHAT, settingsTab = 6)

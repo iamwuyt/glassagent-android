@@ -1,5 +1,7 @@
 package com.glassagent.android.ui.components
 
+import com.glassagent.android.ui.lumi.Welcome
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -41,6 +43,7 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.data.GlassMode
 import com.glassagent.android.data.ThemeInfo
 import com.glassagent.android.data.Themes
+import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
 import com.glassagent.android.ui.theme.drawWallpaper
@@ -118,7 +121,7 @@ fun LookTab() {
     SCard("Màu giao diện") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GlassMode.values().forEach { g ->
-                OptionBtn(g.label, AppState.glassMode.value == g.key, { AppState.glassMode.set(g.key) }, Modifier.weight(1f), size = 10.5f, v = 8.dp)
+                OptionBtn(g.label, AppState.glassMode.value == g.key, { pickLook(g) }, Modifier.weight(1f), size = 10.5f, v = 8.dp)
             }
         }
     }
@@ -129,6 +132,7 @@ fun LookTab() {
                     WallpaperBtn(t, AppState.effectiveTheme().key == t.key, Modifier.weight(1f)) {
                         AppState.autoTheme.set(false)
                         AppState.theme.set(t.key)
+                        Sounds.sfx("theme_switch")
                     }
                 }
             }
@@ -137,6 +141,18 @@ fun LookTab() {
         ToggleRow("Gợn sóng khi chạm", AppState.ripple.value) { AppState.ripple.set(it) }
         ToggleRow("Đổi nền theo chế độ", AppState.autoTheme.value) { AppState.autoTheme.set(it) }
     }
+    SoundCard()
+    SCard("Lumi chào khi mở app") {
+        ToggleRow("Phát một đoạn mở đầu ngắn", AppState.introOnOpen.value) { AppState.introOnOpen.set(it) }
+        GBtn("Xem lại hướng dẫn 8 bước", Welcome::replayTour, Modifier.fillMaxWidth(), size = 10.5f, v = 7.dp)
+    }
+}
+
+private fun pickLook(g: GlassMode) {
+    if (AppState.glassMode.value == g.key) return
+    AppState.glassMode.set(g.key)
+    Sounds.sfx("theme_switch")
+    if (g == GlassMode.DARK) Sounds.track("night")
 }
 
 @Composable
@@ -193,6 +209,7 @@ fun LogTab() {
             }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
             GBtn(if (copied) "Đã chép" else "Sao chép", {
                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                Sounds.sfx("copy_clip")
                 cm.setPrimaryClip(ClipData.newPlainText("log", shown.joinToString("\n") { "[" + it.time + "] " + it.tag + " " + it.msg }))
                 copied = true
             }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
@@ -226,6 +243,8 @@ private fun RunLogCard() {
                     GText(r.label, size = 11f, weight = FontWeight.Medium, maxLines = 1)
                     GText(com.glassagent.android.agent.RunLog.fmt(r.startedAt) + " · " + r.steps + " bước · " + r.failed + " lỗi · " + r.summary, size = 9.5f, sub = true, maxLines = 2)
                 }
+                GBtn("Xem", { AppState.logRunId = r.id }, warm = true, size = 10f, v = 5.dp)
+                Box(Modifier.width(6.dp))
                 GBtn("Xuất", {
                     com.glassagent.android.ui.Pickers.exportText(r.id + ".json", com.glassagent.android.agent.RunLog.exportAll(ctx, r.id), "application/json")
                 }, size = 10f, v = 5.dp)

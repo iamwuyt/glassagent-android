@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension Locale {
+    /// Giao diện luôn là tiếng Việt, nên ngày giờ cũng viết kiểu Việt dù iPhone đặt vùng khác.
+    static let vi = Locale(identifier: "vi_VN")
+}
+
 /// Màu của thẻ, ô nhập và bong bóng.
 enum Look: String, Codable, CaseIterable, Identifiable {
     case light, liquid, dark
@@ -108,19 +113,6 @@ enum Theme: String, Codable, CaseIterable, Identifiable {
         case .lumen: return [Glow(0x0EA5E9, 0.33, 0.30, 0.25, 0.43), Glow(0x8B5CF6, 0.36, 0.75, 0.75, 0.48)]
         }
     }
-}
-
-extension Color {
-    init(hex: UInt32) {
-        self.init(red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255)
-    }
-
-    static let lumiOrange = Color(hex: 0xF97316)
-    /// Cam đậm: chữ trắng trên nền này, hoặc chữ cam trên nền trắng, đọc rõ.
-    static let lumiDeep = Color(hex: 0xD4470C)
-
-    /// Chữ và nút màu cam, đậm hơn trên nền sáng.
-    static let lumiAccent = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(Color(hex: 0xFB923C)) : UIColor(Color(hex: 0xC2410C)) })
 }
 
 /// Vẽ hình nền trong khung bất kỳ, dùng cho cả nền app và ô chọn trong Cài đặt.

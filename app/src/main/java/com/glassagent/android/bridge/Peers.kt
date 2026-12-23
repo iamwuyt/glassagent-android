@@ -79,6 +79,7 @@ data class RemoteCommand(
             "queued" -> "Đang xếp hàng"
             "running" -> "Đang chạy"
             "approval" -> "Chờ duyệt trên máy đó"
+            "paused" -> "Đang tạm dừng"
             "done" -> "Đã xong"
             "rejected" -> "Không nhận lệnh"
             else -> "Lỗi"
@@ -87,7 +88,7 @@ data class RemoteCommand(
     companion object {
         const val SENT = "sent"
         val FINAL = setOf("done", "error", "rejected")
-        private val KNOWN = FINAL + setOf("queued", "running", "approval")
+        private val KNOWN = FINAL + setOf("queued", "running", "approval", "paused")
 
         /** Cập nhật đúng lệnh của đúng máy. Lệnh đã kết thúc giữ nguyên kết quả vì trạng thái có thể đến trùng. */
         fun update(list: List<RemoteCommand>, cmdId: String, peerId: String, state: String, message: String): List<RemoteCommand> {

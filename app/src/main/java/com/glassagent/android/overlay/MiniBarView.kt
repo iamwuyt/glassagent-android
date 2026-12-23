@@ -1,0 +1,260 @@
+package com.glassagent.android.overlay
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.View
+import android.view.animation.DecelerateInterpolator
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.glassagent.android.R
+import com.glassagent.android.agent.RunUi
+import com.glassagent.android.data.GlassMode
+
+/**
+ * Hình dạng của Mini-Bar: thanh 312dp có Lumi, tên việc, sóng và nút; thu lại thì chỉ còn vòng Lumi mang con số.
+ * Chỉ vẽ và báo lại cú bấm, mọi việc với cửa sổ nổi nằm ở [MiniBarService].
+ */
+class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
+    interface Actions {
+        fun read()
+        fun togglePause()
+        fun nextGlass()
+        fun stop()
+        fun allow()
+        fun always()
+        fun deny()
+    }
+
+    val orb = LumiOrbView(ctx)
+    private val side = column()
+    private val dot = View(ctx)
+    private val status = label(12f, bold = true)
+    private val time = label(11.5f, bold = true)
+    private val title = label(11f, bold = true)
+    private val desc = label(10.5f)
+    private val wave = HarmonicWaveView(ctx)
+    private val read = label(10.5f, bold = true)
+    private val pause = icon(R.drawable.ic_bar_pause, "Tạm dừng") { on.togglePause() }
+    private val glass = icon(R.drawable.ic_bar_glass, "Đổi màu kính") { on.nextGlass() }
+    private val stop = icon(R.drawable.ic_bar_stop, "Dừng") { on.stop() }
+    private val ask = column()
+    private val askText = label(11.5f)
+    private val allow = answer { on.allow() }
+    private val always = answer { on.always() }
+    private val deny = answer { on.deny() }
+    private var asking = false
+    private var lastPulse = -1
+    private var light = true
+    private var mode = GlassMode.LIGHT
+
+    var bubble = false
+        set(v) {
+            if (field == v) return
+            field = v
+            layoutParts()
+            paint()
+            morph()
+        }
+
+    init {
+        orientation = VERTICAL
+        val top = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(orb)
+        top.addView(side, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) })
+
+        val head = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(dot, LayoutParams(dp(7), dp(7)).apply { rightMargin = dp(6) })
+        head.addView(status, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(time, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(6) })
+        time.fontFeatureSettings = "tnum"
+
+        val foot = LinearLayout(ctx).apply { gravity = Gravity.CENTER_VERTICAL }
+        foot.addView(wave, LayoutParams(0, dp(18), 1f))
+        read.text = "Đọc"
+        read.contentDescription = "Đọc nội dung màn hình"
+        read.gravity = Gravity.CENTER
+        read.setPadding(dp(10), 0, dp(10), 0)
+        read.setOnClickListener { on.read() }
+        foot.addView(read, LayoutParams(LayoutParams.WRAP_CONTENT, dp(26)).apply { leftMargin = dp(6) })
+        for (b in listOf(pause, glass, stop)) foot.addView(b, LayoutParams(dp(26), dp(26)).apply { leftMargin = dp(5) })
+
+        side.addView(head)
+        side.addView(title)
+        side.addView(desc)
+        side.addView(foot, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
+        addView(top)
+
+        ask.setPadding(dp(10), dp(9), dp(10), dp(10))
+        ask.visibility = GONE
+        askText.maxLines = 4
+        askText.setPadding(0, 0, 0, dp(8))
+        ask.addView(askText)
+        val row = LinearLayout(ctx)
+        for ((i, b) in listOf(allow, always, deny).withIndex()) {
+            row.addView(b, LayoutParams(0, dp(34), 1f).apply { if (i > 0) leftMargin = dp(6) })
+        }
+        ask.addView(row)
+        addView(ask, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        layoutParts()
+    }
+
+    fun bind(s: RunUi, canRead: Boolean) {
+        val step = s.approvalKind == "step"
+        val waiting = s.approvalText != null
+        orb.mood = LumiOrbView.moodOf(s)
+        val number = LumiOrbView.numberOf(s)
+        orb.number = if (bubble) number else ""
+        numberText = number
+        time.text = number
+        status.text = when {
+            waiting && step -> "Chạy thử, chờ bấm Tiếp"
+            waiting -> "Cần bạn xác nhận"
+            s.recording -> "Đang ghi thao tác"
+            s.paused -> "Đang tạm dừng"
+            s.running && s.totalRounds == 0 && s.infinite -> "Lumi đang xử lý, vòng ${s.rounds + 1}"
+            else -> "Lumi đang xử lý"
+        }
+        dot.background = round(
+            when {
+                waiting || s.recording -> 0xFFF97316.toInt()
+                s.paused -> 0xFF94A3B8.toInt()
+                else -> 0xFF10B981.toInt()
+            },
+            99,
+        )
+        title.show(s.title)
+        desc.show(s.desc)
+        pause.setImageResource(if (s.paused) R.drawable.ic_bar_play else R.drawable.ic_bar_pause)
+        pause.contentDescription = if (s.paused) "Tiếp tục" else "Tạm dừng"
+        pause.visibility = if (s.running && !waiting) VISIBLE else GONE
+        stop.visibility = if (s.running || s.recording) VISIBLE else GONE
+        read.visibility = if (canRead && !s.recording) VISIBLE else GONE
+        wave.visibility = if (waiting) INVISIBLE else VISIBLE
+        if (s.pulse != lastPulse) {
+            lastPulse = s.pulse
+            wave.pulse()
+        }
+        allow.text = if (step) "Tiếp" else "Cho phép"
+        always.text = if (step) "Chạy hết" else "Luôn cho phép"
+        deny.text = if (step) "Dừng" else "Từ chối"
+        if (waiting) askText.text = s.approvalText
+        val opening = waiting && !asking
+        asking = waiting
+        ask.visibility = if (asking && !bubble) VISIBLE else GONE
+        if (opening) {
+            ask.pivotY = 0f
+            ask.scaleY = 0f
+            ask.alpha = 0f
+            ask.animate().scaleY(1f).alpha(1f).setDuration(220).setInterpolator(DecelerateInterpolator()).start()
+        }
+    }
+
+    private var numberText = ""
+
+    /** [light] là chữ tối trên nền sáng; kính lỏng đổi theo màn hình bên dưới. */
+    fun theme(mode: GlassMode, light: Boolean) {
+        this.mode = mode
+        this.light = light
+        paint()
+    }
+
+    private fun layoutParts() {
+        side.visibility = if (bubble) GONE else VISIBLE
+        ask.visibility = if (asking && !bubble) VISIBLE else GONE
+        orb.number = if (bubble) numberText else ""
+        orb.backed = bubble
+        orb.contentDescription = if (bubble) "Mở Mini-Bar" else "Thu nhỏ còn Lumi"
+        orb.layoutParams = LayoutParams(dp(if (bubble) BUBBLE_DP else 56), dp(if (bubble) BUBBLE_DP else 56))
+    }
+
+    private fun paint() {
+        val main = if (light) 0xFF0B0F19.toInt() else 0xFFF8FAFC.toInt()
+        val sub = if (light) 0xFF475569.toInt() else 0xFFCBD5E1.toInt()
+        val soft = if (light) 0x140F172A else 0x24FFFFFF
+        orb.light = light
+        if (bubble) {
+            background = null
+            setPadding(0, 0, 0, 0)
+        } else {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, fills()).apply {
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), if (light) 0x290F172A else 0x3DFFFFFF)
+            }
+            setPadding(dp(10), dp(9), dp(12), dp(9))
+        }
+        for (t in listOf(status, time, title, askText, always, deny)) t.setTextColor(main)
+        desc.setTextColor(sub)
+        read.setTextColor(main)
+        read.background = round(soft, 13)
+        for (b in listOf(pause, glass, stop)) {
+            b.background = round(soft, 13)
+            b.imageTintList = ColorStateList.valueOf(main)
+        }
+        ask.background = round(0x1FF97316, 16, 0x5CF97316)
+        allow.setTextColor(Color.WHITE)
+        allow.background = round(0xFFD4470C.toInt(), 12) // cam đậm để chữ trắng đọc được
+        for (b in listOf(always, deny)) b.background = round(if (light) Color.WHITE else 0x1FFFFFFF, 12, if (light) 0x290F172A else 0x3DFFFFFF)
+    }
+
+    /** Cửa sổ nổi không làm mờ được nền phía sau nên kính lỏng ở đây phải đục hơn trong app để chữ vẫn đọc được. */
+    private fun fills(): IntArray = when {
+        mode == GlassMode.LIQUID && light -> intArrayOf(0xEBFFFFFF.toInt(), 0xD1F1F5F9.toInt(), 0xE6FFFFFF.toInt())
+        mode == GlassMode.LIQUID -> intArrayOf(0xD9273146.toInt(), 0xCC141A29.toInt(), 0xD9372420.toInt())
+        light -> intArrayOf(0xFAFFFFFF.toInt(), 0xFAFFFFFF.toInt())
+        else -> intArrayOf(0xF50B0F19.toInt(), 0xF50B0F19.toInt())
+    }
+
+    private fun morph() {
+        animate().cancel()
+        scaleX = 0.88f
+        scaleY = 0.88f
+        animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    private fun column() = LinearLayout(context).apply { orientation = VERTICAL }
+
+    private fun label(size: Float, bold: Boolean = false) = TextView(context).apply {
+        textSize = size
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        includeFontPadding = false
+        setPadding(0, dp(1), 0, dp(1))
+        typeface = Typeface.create(if (bold) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
+    }
+
+    private fun icon(res: Int, name: String, tap: () -> Unit) = ImageView(context).apply {
+        setImageResource(res)
+        contentDescription = name
+        setPadding(dp(6), dp(6), dp(6), dp(6))
+        setOnClickListener { tap() }
+    }
+
+    private fun answer(tap: () -> Unit) = label(11.5f, bold = true).apply {
+        gravity = Gravity.CENTER
+        setOnClickListener { tap() }
+    }
+
+    private fun TextView.show(value: String) {
+        if (value != text.toString()) text = value
+        visibility = if (value.isBlank()) GONE else VISIBLE
+    }
+
+    private fun round(fill: Int, radius: Int, edge: Int = 0) = GradientDrawable().apply {
+        cornerRadius = dp(radius).toFloat()
+        setColor(fill)
+        if (edge != 0) setStroke(dp(1), edge)
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    companion object {
+        const val WIDTH_DP = 312
+        const val BUBBLE_DP = 62
+    }
+}

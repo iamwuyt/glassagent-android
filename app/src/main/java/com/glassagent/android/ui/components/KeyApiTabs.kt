@@ -59,7 +59,7 @@ private fun healthColor(h: KeyHealth): Color {
 }
 
 /** Kiểm tra 1 key và ghi trạng thái, model chạy được (giống PC). */
-private fun runTest(k: KeyRef, model: String?): KeyTestResult {
+internal fun runTest(k: KeyRef, model: String?): KeyTestResult {
     LlmGateway.limiter.record(k.id) // lượt kiểm tra cũng tính vào giới hạn mỗi phút
     val r = KeyTester.test(k.provider, k.key, model)
     val src = AppKeySource.instance

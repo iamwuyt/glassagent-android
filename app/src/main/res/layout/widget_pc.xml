@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/w_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:gravity="center_horizontal" android:padding="14dp" android:background="@drawable/widget_bg_light">
+<LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+<TextView android:id="@+id/w_kind" android:layout_width="0dp" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#C2410C" android:text="PC LAN" android:fontFamily="sans-serif-medium" android:layout_weight="1"/>
+<ImageView android:id="@+id/w_dot" android:layout_width="9dp" android:layout_height="9dp" android:src="@drawable/widget_dot_green" android:importantForAccessibility="no" />
+<TextView android:id="@+id/w_pc" android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textSize="12sp" android:textColor="#0B0F19" android:text="Chưa nối PC" android:fontFamily="sans-serif-medium" android:layout_marginStart="6dp"/>
+</LinearLayout>
+<TextView android:id="@+id/w_title" android:layout_width="match_parent" android:layout_height="0dp" android:maxLines="3" android:ellipsize="end" android:includeFontPadding="false" android:textSize="12.5sp" android:textColor="#0B0F19" android:text="Chưa có nội dung từ PC"  android:layout_weight="1" android:gravity="center_vertical"/>
+<LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="wrap_content">
+<TextView android:id="@+id/w_paste" android:layout_width="0dp" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textSize="12.5sp" android:textColor="#0B0F19" android:text="Dán Chat" android:fontFamily="sans-serif-medium" android:gravity="center" android:paddingStart="14dp" android:paddingEnd="14dp" android:minHeight="40dp" android:background="@drawable/widget_btn" android:layout_weight="1.6"/>
+<TextView android:id="@+id/w_mic" android:layout_width="0dp" android:layout_height="wrap_content" android:maxLines="1" android:ellipsize="end" android:includeFontPadding="false" android:textSize="12.5sp" android:textColor="#0B0F19" android:text="Micro PC" android:fontFamily="sans-serif-medium" android:gravity="center" android:paddingStart="14dp" android:paddingEnd="14dp" android:minHeight="40dp" android:background="@drawable/widget_btn" android:layout_weight="1" android:layout_marginStart="8dp"/>
+</LinearLayout>
+</LinearLayout>

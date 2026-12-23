@@ -90,7 +90,7 @@ public actor LlmGateway {
     /// `branch` khác nil: nhánh song song thứ mấy của Agent, được gọi bằng key Sub-Agent riêng.
     public func complete(preferred: String, _ request: ChatRequest, branch: Int? = nil) async throws -> Reply {
         let needsVision = request.turns.contains { !$0.images.isEmpty }
-        var reasons: [String] = []
+        var reasons: [String] = [], causes: [AllKeysFailedError.Cause] = []
         for round in 0..<2 {
             var pending = KeyRouter.plan(preferred: preferred, config: config, health: health, branch: branch, now: clock())
                 .filter { !needsVision || Providers.vision.contains($0.provider) }
@@ -100,6 +100,7 @@ public actor LlmGateway {
             }
             let ids = pending.map(\.key.id)
             reasons = []
+            causes = []
             var onlyTransient = true
             while !pending.isEmpty {
                 let a = pending.remove(at: try await acquire(pending.map(\.key)))
@@ -121,6 +122,7 @@ public actor LlmGateway {
                     setHealth(a.key.id) { $0.failed(error, now: now) }
                     let api = error as? ApiError
                     if !(api.map { ($0.isQuota || $0.isBusy) && $0.code != 402 } ?? false) { onlyTransient = false }
+                    causes.append(.init(provider: a.provider, error: error))
                     reasons.append("\(Providers.label(a.provider)) \(a.key.masked)\(a.role == KeyRouter.plain ? "" : " (\(a.role))"): \(friendly(error))")
                 }
             }
@@ -129,7 +131,7 @@ public actor LlmGateway {
             if round == 1 || !onlyTransient || soonest > 20 { break }
             try await sleep(max(soonest, 0.5))
         }
-        throw AllKeysFailedError(reasons: reasons)
+        throw AllKeysFailedError(reasons: reasons, causes: causes)
     }
 
     /// Kiểm tra key: tải danh sách model thật, rồi gửi 1 câu ngắn.

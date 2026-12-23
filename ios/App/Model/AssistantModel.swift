@@ -42,6 +42,8 @@ final class AssistantModel {
         heard = ""
         needsPermission = false
         phase = .listening
+        sounds.stopMusic()
+        sounds.sfx("voice")
         job = Task {
             do {
                 try await listener.start(
@@ -49,10 +51,12 @@ final class AssistantModel {
                     done: { [weak self] text in
                         guard let self else { return }
                         level = 0
+                        sounds.sfx("voice_stop")
                         if text.isEmpty { phase = .idle } else { handle(text) }
                     }
                 )
             } catch {
+                listener.stop()
                 let p = error as? Listener.Problem
                 needsPermission = p == .denied
                 fail((p ?? .unavailable).text)
@@ -83,6 +87,7 @@ final class AssistantModel {
     }
 
     private func fail(_ text: String) {
+        sounds.sfx("confused_tilt")
         reply = text
         phase = .problem
     }
@@ -106,6 +111,7 @@ final class AssistantModel {
             } else if o.text.isEmpty {
                 app.showAssistant = false
             } else {
+                if !o.ok { sounds.sfx("confused_tilt") } else if !app.settings.speakReplies { sounds.sfx("done") }
                 show(o.text, ok: o.ok)
             }
         }
@@ -136,7 +142,8 @@ final class AssistantModel {
     func commandChanged(_ id: String, _ state: CommandState, _ message: String) {
         guard waiting == id else { return }
         switch state {
-        case .approval: reply = "Máy kia đang chờ bạn duyệt: " + message
+        case .approval: reply = "Cần bạn duyệt: " + message
+        case .paused: reply = "Đang tạm dừng."
         case .queued: reply = "Máy kia đang bận, lệnh đã xếp hàng."
         case .sent, .running: reply = "Đang làm…"
         case .done, .error, .rejected:
@@ -197,7 +204,7 @@ final class AssistantModel {
         case .answer(let t): return Outcome(text: t)
         case .remote(let target, let command):
             guard allowRemote else { return Outcome(ok: false, text: "iPhone không chuyển tiếp lệnh nhận từ máy khác.") }
-            guard app.link.online else { return Outcome(ok: false, text: "Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối.") }
+            guard app.link.online else { return Outcome(ok: false, text: "Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối PC LAN.") }
             guard let id = target == .pc ? "pc" : android?.id else { return Outcome(ok: false, text: "Điện thoại Android chưa kết nối với máy tính.") }
             return Outcome(text: "Đã giao cho \(app.link.name(of: id)): \(command)", command: app.link.command(command, to: id))
         case .openApp(let link, let query):
@@ -209,8 +216,8 @@ final class AssistantModel {
     }
 
     private func spoken(_ d: Date) -> String {
-        d.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: Locale(identifier: "vi_VN")))
-            + " " + d.formatted(Date.FormatStyle(locale: Locale(identifier: "vi_VN")).weekday(.wide).day().month(.defaultDigits))
+        d.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: .vi))
+            + " " + d.formatted(Date.FormatStyle(locale: .vi).weekday(.wide).day().month(.defaultDigits))
     }
 
     private func addReminder(_ title: String, _ due: Date?) async -> Outcome {

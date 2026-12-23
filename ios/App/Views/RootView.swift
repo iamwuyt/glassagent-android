@@ -3,7 +3,7 @@ import PhotosUI
 import SwiftUI
 
 struct RootView: View {
-    enum Sheet: String, Identifiable { case history, settings, files; var id: String { rawValue } }
+    enum Sheet: String, Identifiable { case history, settings, files, sound; var id: String { rawValue } }
 
     @Environment(AppModel.self) private var app
     @Environment(LinkModel.self) private var link
@@ -16,7 +16,8 @@ struct RootView: View {
         ZStack {
             Backdrop(theme: app.settings.theme)
             VStack(spacing: 0) {
-                TopBar(openHistory: { sheet = .history }, openSettings: { sheet = .settings })
+                TopBar(openHistory: { open(.history) }, openSettings: { open(.settings) })
+                if let run = LiveRun.front(link.runs) { MiniBar(run: run).transition(.move(edge: .top).combined(with: .opacity)) }
                 if app.current.messages.isEmpty { EmptyState(openFiles: { sheet = .files }) } else { Transcript() }
                 Composer(openFiles: { sheet = .files })
             }
@@ -25,15 +26,57 @@ struct RootView: View {
         .sheet(item: $sheet) { s in
             switch s {
             case .history: HistoryView()
-            case .settings: SettingsView()
+            case .settings: settings
             case .files: FilesView()
+            case .sound: NavigationStack { SoundPage() }
             }
         }
+        .overlayPreferenceValue(TourSpots.self) { spots in
+            if app.touring {
+                GeometryReader { g in
+                    TourView(steps: Welcome.steps, spots: spots.mapValues { g[$0] }, size: g.size, start: Welcome.firstStep) { app.closeTour() }
+                }
+                .ignoresSafeArea()
+            }
+        }
+        .overlay { if let intro = app.intro { IntroView(intro: intro) { app.closeIntro() } } }
+        .overlay { opening }
         .fullScreenCover(isPresented: $app.showAssistant) { AssistantView() }
-        .onChange(of: app.showAssistant) { _, on in if on { sheet = nil } }
+        .onChange(of: app.showAssistant) { _, on in
+            guard on else { return }
+            sheet = nil
+            app.skipWelcome()
+        }
+        .onChange(of: app.touring) { _, on in if on { sheet = nil } }
+        .onChange(of: app.busy) { _, on in if on { app.skipWelcome() } }
+        .onChange(of: link.online) { _, on in if on { sounds.sfx("lan_sync") } }
         #if DEBUG
         .onAppear { if let s = Demo.sheet { sheet = s } }
+        .overlay { if Demo.name == "live" { LockScreenDemo() } }
         #endif
+    }
+
+    private var settings: SettingsView {
+        #if DEBUG
+        SettingsView(group: Demo.group ?? .model)
+        #else
+        SettingsView()
+        #endif
+    }
+
+    @ViewBuilder
+    private var opening: some View {
+        let light = app.settings.look.scheme(over: app.settings.theme) == .light
+        switch app.opening {
+        case .waiting: SplashFrame.ground(light).ignoresSafeArea()
+        case .splash: SplashView(name: app.settings.userName, light: light) { app.closeSplash() }
+        case .done: EmptyView()
+        }
+    }
+
+    private func open(_ s: Sheet) {
+        sounds.sfx("glass_slide")
+        sheet = s
     }
 }
 
@@ -65,10 +108,13 @@ private struct TopBar: View {
         HStack(spacing: 2) {
             button("line.3.horizontal", "Lịch sử", openHistory)
             if !app.current.messages.isEmpty { LumiView(size: 28, light: lightBar, mood: app.lumiMood).padding(.trailing, 4) }
-            modeMenu
+            modeMenu.tourSpot("mode")
             Spacer(minLength: 0)
-            button("plus", "Cuộc trò chuyện mới") { app.start(app.current.mode) }
-            button("gearshape", "Cài đặt", openSettings)
+            button("plus", "Cuộc trò chuyện mới") {
+                sounds.sfx("wake_tap")
+                app.start(app.current.mode)
+            }
+            button("gearshape", "Cài đặt", openSettings).tourSpot("settings")
         }
         .padding(.horizontal, 8).frame(height: 52)
         .foregroundStyle(look == .liquid ? app.settings.theme.ink : Color.primary)
@@ -89,7 +135,10 @@ private struct TopBar: View {
     private var modeMenu: some View {
         Menu {
             ForEach(Mode.allCases) { m in
-                Button { app.start(m) } label: {
+                Button {
+                    sounds.sfx("blink")
+                    app.start(m)
+                } label: {
                     Label(m.label, systemImage: m.icon)
                     Text(m.hint)
                 }
@@ -120,9 +169,17 @@ private struct EmptyState: View {
     @Environment(LinkModel.self) private var link
     @Environment(\.accessibilityReduceMotion) private var still
     @State private var up = false
+    @State private var pokes = 0
+    @State private var winking = false
     let openFiles: () -> Void
 
     private var device: Bool { app.current.mode == .device }
+
+    private func poke() {
+        sounds.play(Cue.poke(pokes))
+        winking = true
+        pokes += 1
+    }
 
     private var greeting: String {
         if device && !link.online { return "Ghép nối máy tính để ra lệnh từ iPhone" }
@@ -143,8 +200,16 @@ private struct EmptyState: View {
         GeometryReader { g in
             ScrollView {
                 VStack(spacing: 18) {
-                    LumiView(size: device ? 88 : 120, light: app.settings.theme.light, mood: app.lumiMood, activity: app.draft)
+                    LumiView(size: device ? 88 : 120, light: app.settings.theme.light, mood: app.lumiMood ?? (winking ? .wink : nil), activity: app.draft)
                         .offset(y: up ? -6 : 0)
+                        .tourSpot("lumi")
+                        .onTapGesture { poke() }
+                        .accessibilityAddTraits(.isButton).accessibilityLabel("Chạm vào Lumi")
+                        .task(id: pokes) {
+                            guard pokes > 0 else { return }
+                            try? await Task.sleep(for: .seconds(1.4))
+                            if !Task.isCancelled { winking = false }
+                        }
                     Text(greeting).font(.title3.weight(.semibold)).multilineTextAlignment(.center).padding(.horizontal, 32)
                     if app.config.allKeys.isEmpty && !device { keyHint }
                     if !suggestions.isEmpty { chips }
@@ -241,6 +306,7 @@ private struct Transcript: View {
                 LazyVStack(spacing: 14) {
                     ForEach(app.current.messages) { MessageView(message: $0) }
                     if app.busy && app.current.messages.last?.fromUser == true { ProgressView().tint(app.settings.theme.ink).frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 8) }
+                    if let p = app.problems[app.current.id] { ProblemCard(id: app.current.id, pending: p) }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
@@ -248,6 +314,7 @@ private struct Transcript: View {
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
             .onChange(of: app.current.messages.count) { withAnimation { proxy.scrollTo("end") } }
+            .onChange(of: app.problems[app.current.id] == nil) { withAnimation { proxy.scrollTo("end") } }
         }
     }
 }
@@ -282,8 +349,13 @@ struct MessageView: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .replySurface(RoundedRectangle(cornerRadius: 22))
-            .contextMenu { if !message.text.isEmpty { Button("Sao chép", systemImage: "doc.on.doc") { UIPasteboard.general.string = message.text } } }
+            .contextMenu { if !message.text.isEmpty { Button("Sao chép", systemImage: "doc.on.doc") { copy() } } }
         }
+    }
+
+    private func copy() {
+        UIPasteboard.general.string = message.text
+        sounds.sfx("copy_clip")
     }
 }
 
@@ -299,21 +371,9 @@ private struct CommandHeader: View {
                 ProgressView().controlSize(.small)
             }
             Text(message.device).fontWeight(.semibold)
-            Text(label(s)).foregroundStyle(.secondary)
+            Text(s.label).foregroundStyle(.secondary)
         }
         .font(.footnote)
-    }
-
-    private func label(_ s: CommandState) -> String {
-        switch s {
-        case .sent: return "đã gửi"
-        case .queued: return "đã xếp hàng"
-        case .running: return "đang làm"
-        case .approval: return "chờ duyệt trên máy đó"
-        case .done: return "xong"
-        case .error: return "lỗi"
-        case .rejected: return "không nhận lệnh"
-        }
     }
 }
 
@@ -394,11 +454,14 @@ private struct Composer: View {
             if device && link.targets.count > 1 { targetPicker }
             if !app.pendingImages.isEmpty { attachments }
             HStack(alignment: .bottom, spacing: 8) {
-                field(device ? "Ra lệnh cho \(link.name(of: app.settings.target))…" : app.current.mode == .agent ? "Giao việc cho Lumi…" : "Hỏi Lumi…")
+                field(device ? "Ra lệnh cho \(link.name(of: app.settings.target))…" : app.current.mode == .agent ? "Giao việc cho Lumi…" : "Hỏi Lumi…").tourSpot("input")
                 if app.busy {
-                    circle("stop.fill", "Dừng") { app.stop() }
+                    circle("stop.fill", "Dừng") {
+                        app.stop()
+                        sounds.sfx("reject_cancel")
+                    }
                 } else {
-                    circle("arrow.up", "Gửi") { focused = nothing; app.send() }
+                    circle("arrow.up", "Gửi") { focused = nothing; app.send() }.tourSpot("send")
                 }
             }
         }
@@ -411,6 +474,7 @@ private struct Composer: View {
                 for i in items {
                     if let d = try? await i.loadTransferable(type: Data.self), let jpeg = Self.shrink(d) { app.pendingImages.append(jpeg) }
                 }
+                sounds.sfx("file_drop")
             }
         }
         .onChange(of: link.targets.map(\.id)) { _, ids in
@@ -505,38 +569,5 @@ private struct Composer: View {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.8) { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
-    }
-}
-
-private struct HistoryView: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    @State private var search = ""
-
-    var body: some View {
-        let list = app.conversations.filter { c in search.isEmpty || c.messages.contains { $0.text.localizedStandardContains(search) } }
-        NavigationStack {
-            List {
-                ForEach(list) { c in
-                    Button { app.open(c); dismiss() } label: {
-                        HStack {
-                            Image(systemName: c.mode.icon).foregroundStyle(c.mode.color).frame(width: 26)
-                            VStack(alignment: .leading) {
-                                Text(c.title).lineLimit(1).foregroundStyle(.primary)
-                                Text(c.updated.formatted(.relative(presentation: .named).locale(Locale(identifier: "vi_VN")))).font(.caption).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                .onDelete { $0.map { list[$0] }.forEach(app.delete) }
-            }
-            .overlay { if list.isEmpty { ContentUnavailableView(search.isEmpty ? "Chưa có cuộc trò chuyện nào" : "Không tìm thấy", systemImage: "clock") } }
-            .searchable(text: $search, prompt: "Tìm trong lịch sử")
-            .navigationTitle("Lịch sử").navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Đóng") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) { Button("Cuộc mới", systemImage: "square.and.pencil") { app.start(app.current.mode); dismiss() } }
-            }
-        }
     }
 }

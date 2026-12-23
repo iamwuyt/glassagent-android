@@ -47,6 +47,10 @@ struct LumiDrawing {
     let speed: Double
     let blink: Double
     let symbols: Bool
+    /// Dáng trong đoạn mở đầu; bình thường thì đứng yên.
+    var pose = IntroPose()
+    /// Hướng nhìn, mỗi chiều từ -1 đến 1.
+    var gaze = CGPoint.zero
 
     private struct Ribbon {
         let phase, offset, width: Double
@@ -59,7 +63,7 @@ struct LumiDrawing {
 
     func draw(in ctx: GraphicsContext, size: Double) {
         drawRing(ctx, size)
-        drawFace(ctx, size)
+        if pose.eyes > 0.02 { drawFace(ctx, size) }
     }
 
     // MARK: Vòng
@@ -69,14 +73,18 @@ struct LumiDrawing {
         let c = size / 2, sc = size / 260
         let r = Self.baseRadius * sc
         let spd = frozen ? 0 : speed
-        let wob = (frozen ? 1.2 : 4.8) * sc
+        let wob = (frozen ? 1.2 : pose.wobble) * sc
         let thick = 1.04 * sc
+        drawPulse(ctx, center: c, radius: r, scale: sc)
         drawHalo(ctx, center: c, radius: r, scale: sc)
+        let whole = pose.arc >= 0.999
+        let last = whole ? Self.segments - 1 : max(3, Int((Double(Self.segments) * pose.arc).rounded()))
+        func pen(_ width: Double) -> StrokeStyle { StrokeStyle(lineWidth: width * thick, lineCap: .round, lineJoin: .round) }
 
         func wave(_ phase: Double, _ offset: Double, _ k: Double) -> Path {
             var p = Path()
-            for i in 0..<Self.segments {
-                let a = Double(i) * 2 * .pi / Double(Self.segments)
+            for i in 0...last {
+                let a = Double(i) * 2 * .pi / Double(Self.segments) - .pi / 2
                 let w1 = sin(a * 3 + time * 1.45 * spd + phase)
                 let w2 = cos(a * 5 - time * 1.1 * spd + phase * 1.7) * 0.55
                 let w3 = sin(a * 7 + time * 0.8 * spd) * 0.24
@@ -84,12 +92,12 @@ struct LumiDrawing {
                 let at = CGPoint(x: c + cos(a) * rr, y: c + sin(a) * rr)
                 if i == 0 { p.move(to: at) } else { p.addLine(to: at) }
             }
-            p.closeSubpath()
+            if whole { p.closeSubpath() }
             return p
         }
 
         let body: Color = light ? rgba(203, 213, 225, 0.72) : frozen ? rgba(186, 230, 253, 0.32) : rgba(220, 232, 255, 0.18)
-        ctx.stroke(wave(0, 0, 1), with: .color(body), lineWidth: 22 * thick)
+        ctx.stroke(wave(0, 0, 1), with: .color(body), style: pen(22))
 
         var layer = ctx
         if !light { layer.blendMode = .screen }
@@ -99,9 +107,36 @@ struct LumiDrawing {
             let paint = GraphicsContext.Shading.linearGradient(
                 Gradient(colors: [b.from, b.to]), startPoint: CGPoint(x: c + gx, y: c + gy), endPoint: CGPoint(x: c - gx, y: c - gy)
             )
-            layer.stroke(wave(b.phase, b.offset, 1.04), with: paint, lineWidth: b.width * thick)
+            layer.stroke(wave(b.phase, b.offset, 1.04), with: paint, style: pen(b.width))
         }
-        ctx.stroke(wave(-0.4, 8, 1), with: .color(.white.opacity(0.82)), lineWidth: 3 * thick)
+        ctx.stroke(wave(-0.4, 8, 1), with: .color(.white.opacity(0.82)), style: pen(3))
+        if pose.sparkles { drawSparkles(ctx, center: c, radius: r, scale: sc) }
+    }
+
+    /// Quầng sáng loang ra ngoài vòng, mềm và không có viền cứng.
+    private func drawPulse(_ ctx: GraphicsContext, center c: Double, radius r: Double, scale sc: Double) {
+        let k = pose.pulse
+        guard k > 0.001, k < 0.999 else { return }
+        let fade = sin(k * .pi) * (1 - k * 0.45)
+        let wave = r * (0.94 + k * 0.48), band = 18 * sc
+        let outer = wave + band
+        let stops: [Gradient.Stop] = [
+            .init(color: rgba(249, 115, 22, 0), location: 0), .init(color: rgba(249, 115, 22, 0.16 * fade), location: 0.5),
+            .init(color: rgba(56, 189, 248, 0.10 * fade), location: 0.75), .init(color: rgba(56, 189, 248, 0), location: 1),
+        ]
+        let area = Path(ellipseIn: CGRect(x: c - outer, y: c - outer, width: outer * 2, height: outer * 2))
+        ctx.fill(area, with: .radialGradient(Gradient(stops: stops), center: CGPoint(x: c, y: c), startRadius: max(1, wave - band), endRadius: outer))
+    }
+
+    private func drawSparkles(_ ctx: GraphicsContext, center c: Double, radius r: Double, scale sc: Double) {
+        for i in 0..<5 {
+            let k = Double(i)
+            let a = time * 1.4 + k * 2 * .pi / 5
+            let far = r + (20 + sin(time * 3 + k) * 7) * sc
+            let dot = (2.6 + sin(time * 5 + k) * 1.1) * sc
+            let box = CGRect(x: c + cos(a) * far - dot, y: c + sin(a) * far - dot, width: dot * 2, height: dot * 2)
+            ctx.fill(Path(ellipseIn: box), with: .color(i % 2 == 1 ? rgba(125, 211, 252, 0.85) : rgba(251, 146, 60, 0.85)))
+        }
     }
 
     private func drawHalo(_ ctx: GraphicsContext, center c: Double, radius r: Double, scale sc: Double) {
@@ -140,14 +175,19 @@ struct LumiDrawing {
         let sy = max(0.08, (1 - blink * 0.92) * (sin(time * 1.5) > 0.968 ? 0.16 : 1))
         let sx = 1 + blink * 0.14
         var ctx = outer
-        ctx.translateBy(x: size / 2, y: size / 2 + sin(time * 2.2) * 2.8 * s)
+        ctx.opacity = pose.eyes
+        ctx.translateBy(x: size / 2 + gaze.x * 14 * s, y: size / 2 + (sin(time * 2.2) * 2.8 + gaze.y * 10) * s)
         ctx.scaleBy(x: s, y: s)
+        if mood == .curious { ctx.rotate(by: .radians(gaze.x * 0.1)) }
         let plain = ctx
         ctx.addFilter(.shadow(color: shadow, radius: light ? 4 : 10 * glow))
 
         switch mood {
         case .redLock: crosses(ctx)
         case .done, .smile: arcs(ctx, y: 4, r: 9, up: true)
+        case .cute:
+            arcs(ctx, y: 4, r: 9, up: true)
+            for x in [-32.0, 32] { ctx.fill(Path(ellipseIn: CGRect(x: x - 5, y: 5, width: 10, height: 10)), with: .color(rgba(251, 146, 60, 0.72))) }
         case .zen: arcs(ctx, y: -1, r: 8.5, up: false)
         case .sleepy:
             let y = 2 + sin(time * 1.4) * 2

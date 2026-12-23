@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.glassagent.android.MainActivity
 import com.glassagent.android.data.AppState
+import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.theme.GlassTheme
 
 /**
@@ -77,6 +78,7 @@ class AssistActivity : ComponentActivity() {
             Assistant.problem("Máy chưa có dịch vụ nhận diện giọng nói (cần ứng dụng Google). Bạn có thể gõ yêu cầu bên dưới.")
             return
         }
+        Sounds.sfx("voice")
         listener.start()
     }
 

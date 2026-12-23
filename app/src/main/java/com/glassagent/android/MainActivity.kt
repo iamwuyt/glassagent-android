@@ -2,9 +2,13 @@ package com.glassagent.android
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.content.ComponentName
+import com.glassagent.android.agent.GlassAccessibilityService
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.result.PickVisualMediaRequest
@@ -22,8 +26,10 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -38,10 +44,15 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
 import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.components.HistoryDrawer
+import com.glassagent.android.ui.components.RunLogSheet
 import com.glassagent.android.ui.components.ModeMenu
 import com.glassagent.android.ui.components.Perms
 import com.glassagent.android.ui.components.SettingsSheet
 import com.glassagent.android.ui.components.TopBar
+import com.glassagent.android.ui.lumi.IntroScreen
+import com.glassagent.android.ui.lumi.Splash
+import com.glassagent.android.ui.lumi.Tour
+import com.glassagent.android.ui.lumi.Welcome
 import com.glassagent.android.ui.screens.AgentWorkspace
 import com.glassagent.android.ui.screens.ChatWorkspace
 import com.glassagent.android.ui.screens.CodeWorkspace
@@ -110,6 +121,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            // Màn chờ của hệ thống hiện trước khi app chạy, nên màu được nhớ sẵn cho lần mở sau.
+            snapshotFlow { AppState.isLightGlass() }.collect { light ->
+                window.setBackgroundDrawable(ColorDrawable(if (light) Color.WHITE else 0xFF07090E.toInt()))
+                if (Build.VERSION.SDK_INT >= 31) splashScreen.setSplashScreenTheme(if (light) R.style.Theme_GlassAgent_Splash_Light else R.style.Theme_GlassAgent_Splash_Dark)
+            }
+        }
         streamer = RemoteMicCamStreamer(this)
 
         Pickers.pickImage = { cb -> imageCb = cb; imageLauncher.launch("image/*") }
@@ -147,7 +165,20 @@ class MainActivity : ComponentActivity() {
         Pickers.requestOverlay = {
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
         }
-        Pickers.openAccessibility = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        Pickers.openAccessibility = {
+            val service = ComponentName(this, GlassAccessibilityService::class.java).flattenToString()
+            try {
+                // Trang riêng của GlassAgent; nhiều máy chỉ cho ứng dụng hệ thống mở trang này.
+                startActivity(Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, service))
+            } catch (_: Exception) {
+                // Trang danh sách, máy nào hỗ trợ thì cuộn tới và làm nổi dòng GlassAgent.
+                val key = ":settings:fragment_args_key"
+                startActivity(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).putExtra(key, service)
+                        .putExtra(":settings:show_fragment_args", Bundle().apply { putString(key, service) }),
+                )
+            }
+        }
         Pickers.requestNotifications = {
             if (Build.VERSION.SDK_INT >= 33) permLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -180,6 +211,7 @@ class MainActivity : ComponentActivity() {
             snapshotFlow { AppState.camToPc }.collect { on -> if (on) streamer?.startCamera() else streamer?.stopCamera() }
         }
 
+        if (savedInstanceState == null) Welcome.onLaunch(this)
         setContent {
             GlassTheme { Root() }
         }
@@ -189,6 +221,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         AppState.permTick++
         com.glassagent.android.overlay.AppForeground.inApp.value = true
+        if (AppState.micAsked) {
+            AppState.micAsked = false
+            if (AppState.micToPc) AppState.micToPc = false
+            else Perms.ask?.invoke(android.Manifest.permission.RECORD_AUDIO) { AppState.micCam.set(true); AppState.micToPc = true }
+        }
     }
 
     override fun onPause() {
@@ -203,8 +240,9 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun Root() {
-        BackHandler(AppState.settingsOpen || AppState.drawerOpen || AppState.modeMenuOpen || AppState.plusMenuOpen) {
+        BackHandler(AppState.logRunId != null || AppState.settingsOpen || AppState.drawerOpen || AppState.modeMenuOpen || AppState.plusMenuOpen) {
             when {
+                AppState.logRunId != null -> AppState.logRunId = null
                 AppState.settingsOpen -> AppState.settingsOpen = false
                 AppState.drawerOpen -> AppState.drawerOpen = false
                 else -> {
@@ -216,7 +254,7 @@ class MainActivity : ComponentActivity() {
         // Khi mở ngăn Lịch sử / tờ Cài đặt: làm mờ toàn bộ nội dung phía sau (giống backdrop-filter của lớp nền tối
         // trong maket) để chữ, ô nhập và thanh trên cùng không hiện sắc nét xuyên qua tấm kính. Máy dưới Android 12 không
         // có hiệu ứng mờ nên làm nhạt nội dung thay thế. Chỉ là lớp vẽ (graphicsLayer), không ảnh hưởng thao tác chạm.
-        val panelOpen = AppState.settingsOpen || AppState.drawerOpen
+        val panelOpen = AppState.settingsOpen || AppState.drawerOpen || AppState.logRunId != null
         val behindBlur by animateDpAsState(
             if (panelOpen && BackdropBlurSupported) 14.dp else 0.dp, tween(180), label = "behindBlur",
         )
@@ -225,7 +263,7 @@ class MainActivity : ComponentActivity() {
         )
         // Giờ, pin trên thanh trạng thái đổi màu theo hình nền; khi mở Lịch sử hoặc Cài đặt thì theo màu của tấm đó.
         val wallpaper = AppState.effectiveTheme()
-        val darkIcons = if (panelOpen) AppState.isLightGlass() else wallpaper.light
+        val darkIcons = if (Welcome.intro != null) true else if (panelOpen) AppState.isLightGlass() else wallpaper.light
         SideEffect {
             WindowCompat.getInsetsController(window, window.decorView).apply {
                 isAppearanceLightStatusBars = darkIcons
@@ -254,7 +292,13 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().statusBarsPadding()) { ModeMenu() }
                 HistoryDrawer()
                 SettingsSheet()
+                RunLogSheet()
             }
+            LaunchedEffect(AppState.busy) { if (AppState.busy) Welcome.stepAside() }
+            val steps = remember { Welcome.steps(this@MainActivity) }
+            if (Welcome.touring) Tour(steps, AppState.isLightGlass(), onDone = Welcome::closeTour)
+            Welcome.intro?.let { IntroScreen(it, Welcome::closeIntro) }
+            if (Welcome.splash) Splash(AppState.userName.value.trim(), AppState.isLightGlass(), Welcome::closeSplash)
         }
     }
 }

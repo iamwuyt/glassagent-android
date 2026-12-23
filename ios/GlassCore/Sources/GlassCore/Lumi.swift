@@ -1,9 +1,9 @@
 import Foundation
 
 /// Nét mặt của Lumi, tên giống bản PC (desktop/src/lumi/drawLumi.js) và Android (ui/lumi/LumiBrain.kt).
-public enum LumiMood: String, CaseIterable, Sendable {
+public enum LumiMood: String, CaseIterable, Decodable, Sendable {
     case happy, blinkCalm, lookLeft, zen, sleepy, smile, sleep
-    case curious, wink, ask, think, voice, infinite, done, agentTimer, pause, resume, freeze, redLock
+    case curious, wink, cute, ask, think, voice, infinite, done, agentTimer, pause, resume, freeze, redLock
 
     public var tone: LumiTone {
         switch self {

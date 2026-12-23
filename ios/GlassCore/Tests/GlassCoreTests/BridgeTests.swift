@@ -17,7 +17,7 @@ final class BridgeTests: XCTestCase {
 
     func testMessages() {
         XCTAssertEqual(
-            BridgeMessage.parse(#"{"type":"cmd_status","from":"x","payload":{"cmdId":"c-1","state":"done","message":"xong"}}"#), .status(id: "c-1", .done, message: "xong")
+            BridgeMessage.parse(#"{"type":"cmd_status","from":"x","payload":{"cmdId":"c-1","state":"done","message":"xong"}}"#), .status(id: "c-1", .done, message: "xong", CommandProgress())
         )
         XCTAssertEqual(BridgeMessage.parse(#"{"type":"cmd_status","payload":{"cmdId":"c","state":"moi"}}"#), .ignored("cmd_status"))
         XCTAssertEqual(

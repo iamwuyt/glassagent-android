@@ -20,6 +20,7 @@ import com.glassagent.android.bridge.Peer
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.DailySkills
 import com.glassagent.android.data.Msg
+import com.glassagent.android.sound.Sounds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,6 +105,8 @@ object Assistant {
     }
 
     fun listening() {
+        // Nhạc đang phát sẽ lọt vào micro.
+        Sounds.stopMusic()
         phase = Phase.LISTENING
         heard = ""
         reply = followUp?.question ?: ""
@@ -112,6 +115,7 @@ object Assistant {
     }
 
     fun problem(text: String, need: Fix? = null) {
+        Sounds.sfx("confused_tilt")
         phase = Phase.PROBLEM
         reply = text
         fix = need
@@ -119,6 +123,7 @@ object Assistant {
 
     private fun answer(ctx: Context, text: String) {
         phase = Phase.ANSWER
+        Sounds.sfx("done")
         reply = text
         fix = null
         AppState.addMsg(Msg("ai", text), sessionId(), "agent")
@@ -129,6 +134,7 @@ object Assistant {
     fun handle(ctx: Context, said: String, close: () -> Unit) {
         val text = said.trim()
         if (text.isEmpty() || phase == Phase.THINKING) return
+        Sounds.sfx("voice_stop")
         heard = text
         reply = ""
         fix = null

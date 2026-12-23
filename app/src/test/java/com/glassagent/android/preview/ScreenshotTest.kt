@@ -6,6 +6,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
+import com.glassagent.android.ai.AiProblem
 import com.glassagent.android.ui.preview.PreviewAgent
 import com.glassagent.android.ui.preview.PreviewAssistListening
 import com.glassagent.android.ui.preview.PreviewAssistProblem
@@ -18,7 +19,13 @@ import com.glassagent.android.ui.preview.PreviewHome
 import com.glassagent.android.ui.preview.PreviewHomeDark
 import com.glassagent.android.ui.preview.PreviewHomeLiquid
 import com.glassagent.android.ui.preview.PreviewImage
+import com.glassagent.android.ui.preview.PreviewIntro
 import com.glassagent.android.ui.preview.PreviewModeMenu
+import com.glassagent.android.ui.preview.PreviewHalted
+import com.glassagent.android.ui.preview.PreviewPin
+import com.glassagent.android.ui.preview.PreviewProblem
+import com.glassagent.android.ui.preview.PreviewRunLog
+import com.glassagent.android.ui.preview.PreviewSessions
 import com.glassagent.android.ui.preview.PreviewSettingsAssist
 import com.glassagent.android.ui.preview.PreviewSettingsKeyMode
 import com.glassagent.android.ui.preview.PreviewSettingsLog
@@ -27,6 +34,12 @@ import com.glassagent.android.ui.preview.PreviewSettingsModel
 import com.glassagent.android.ui.preview.PreviewSettingsPc
 import com.glassagent.android.ui.preview.PreviewSettingsPerm
 import com.glassagent.android.ui.preview.PreviewSettingsSkills
+import com.glassagent.android.ui.preview.PreviewTour
+import com.glassagent.android.data.GlassMode
+import com.glassagent.android.ui.preview.PreviewMiniBar
+import com.glassagent.android.ui.preview.PreviewSettingsUpdate
+import com.glassagent.android.ui.preview.PreviewSplash
+import com.glassagent.android.ui.preview.PreviewWidgets
 import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
@@ -46,11 +59,11 @@ import org.robolectric.shadows.ShadowEnvironment
 @Config(sdk = [34], qualifiers = "w393dp-h873dp-hdpi")
 class ScreenshotTest(private val name: String) {
 
-    /** Tab Chế độ Key API và Kết nối PC dài hơn 1 màn hình: dùng màn hình cao để ảnh chụp thấy đủ. */
+    /** Tab Chế độ Key API, Kết nối PC và Giao diện dài hơn 1 màn hình: dùng màn hình cao để ảnh chụp thấy đủ. */
     @get:Rule(order = 0)
     val tallScreen = object : ExternalResource() {
         override fun before() {
-            if (name.startsWith("13") || name.startsWith("09")) RuntimeEnvironment.setQualifiers("+h2200dp")
+            if (name.take(2) in setOf("09", "10", "13")) RuntimeEnvironment.setQualifiers("+h2200dp")
         }
     }
 
@@ -65,7 +78,7 @@ class ScreenshotTest(private val name: String) {
         ShadowEnvironment.addExternalDir("sdcard")
         compose.mainClock.autoAdvance = false
         compose.setContent { Screen(name) }
-        compose.mainClock.advanceTimeBy(1_500)
+        compose.mainClock.advanceTimeBy(if ("mo-dau" in name) 4_900 else 1_500)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
@@ -78,6 +91,10 @@ class ScreenshotTest(private val name: String) {
             "11-cai-dat-nhat-ky", "12-cai-dat-quyen", "13-che-do-key-api",
             "14-cai-dat-tro-ly", "15-tro-ly-dang-nghe", "16-tro-ly-thieu-quyen",
             "17-man-hinh-chinh", "18-chinh-kinh-long", "19-chinh-toi", "20-chat-toi", "21-chat-kinh-long",
+            "22-mo-dau-minimal", "23-mo-dau-dynamic", "24-mo-dau-cute", "25-mo-dau-cinematic", "26-mo-dau-interactive",
+            "27-huong-dan-1", "28-huong-dan-3", "29-huong-dan-5", "30-huong-dan-8-toi",
+            "31-het-luot-ai", "32-mat-quyen-tro-nang", "33-nhieu-phien", "34-nhat-ky-agent", "35-mat-mang-toi", "36-sai-key-kinh-long", "37-ghep-bang-pin",
+            "38-mini-bar", "39-mini-bar-toi", "40-mini-bar-kinh-long", "41-widget", "42-widget-kinh-long", "43-widget-toi", "44-man-chao-1", "45-man-chao-2", "46-man-chao-toi", "47-cai-dat-cap-nhat",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -105,6 +122,29 @@ private fun Screen(name: String) {
         "19-chinh-toi" -> PreviewHomeDark()
         "20-chat-toi" -> PreviewChatDark()
         "21-chat-kinh-long" -> PreviewChatLiquid()
+        "22-mo-dau-minimal", "23-mo-dau-dynamic", "24-mo-dau-cute", "25-mo-dau-cinematic", "26-mo-dau-interactive" ->
+            PreviewIntro(name.substringAfterLast('-'))
+        "27-huong-dan-1" -> PreviewTour(0)
+        "28-huong-dan-3" -> PreviewTour(2)
+        "29-huong-dan-5" -> PreviewTour(4)
+        "30-huong-dan-8-toi" -> PreviewTour(7, "dark" to "black")
+        "31-het-luot-ai" -> PreviewProblem(AiProblem.Kind.QUOTA)
+        "32-mat-quyen-tro-nang" -> PreviewHalted()
+        "33-nhieu-phien" -> PreviewSessions()
+        "34-nhat-ky-agent" -> PreviewRunLog()
+        "35-mat-mang-toi" -> PreviewProblem(AiProblem.Kind.NETWORK, "dark" to "black")
+        "36-sai-key-kinh-long" -> PreviewProblem(AiProblem.Kind.AUTH, "liquid" to "sunset")
+        "37-ghep-bang-pin" -> PreviewPin()
+        "38-mini-bar" -> PreviewMiniBar(GlassMode.LIGHT, true)
+        "39-mini-bar-toi" -> PreviewMiniBar(GlassMode.DARK, false)
+        "40-mini-bar-kinh-long" -> PreviewMiniBar(GlassMode.LIQUID, false)
+        "41-widget" -> PreviewWidgets("light")
+        "42-widget-kinh-long" -> PreviewWidgets("liquid")
+        "43-widget-toi" -> PreviewWidgets("dark")
+        "44-man-chao-1" -> PreviewSplash(260f, true)
+        "45-man-chao-2" -> PreviewSplash(640f, true)
+        "46-man-chao-toi" -> PreviewSplash(640f, false)
+        "47-cai-dat-cap-nhat" -> PreviewSettingsUpdate()
         else -> PreviewSettingsPerm()
     }
 }

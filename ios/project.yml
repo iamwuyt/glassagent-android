@@ -16,9 +16,20 @@ targets:
   GlassAgent:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - App
+      - Shared
+      # Âm thanh của Lumi, dùng chung với app Android; giữ nguyên thư mục trong bundle.
+      - path: ../sounds
+        type: folder
+        buildPhase: resources
+      # Lời thoại mở đầu và hướng dẫn.
+      - path: ../lumi
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: GlassCore
+      - target: GlassAgentWidgets
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.glassagent.ios
@@ -32,6 +43,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
+        NSSupportsLiveActivities: true
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -53,6 +65,31 @@ targets:
         NSPhotoLibraryAddUsageDescription: Lưu ảnh, video nhận từ máy khác vào thư viện Ảnh.
         NSRemindersFullAccessUsageDescription: Tạo lời nhắc khi bạn yêu cầu trợ lý.
         NSCalendarsWriteOnlyAccessUsageDescription: Thêm sự kiện vào lịch khi bạn yêu cầu trợ lý.
+  # Màn hình khóa, Dynamic Island và widget Lumi.
+  GlassAgentWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widgets
+      - Shared
+      - App/Views/LumiView.swift
+    dependencies:
+      - package: GlassCore
+      - sdk: SwiftUI.framework
+      - sdk: WidgetKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.glassagent.ios.widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_PREVIEWS: NO
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: GlassAgent
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 schemes:
   GlassAgent:
     build:

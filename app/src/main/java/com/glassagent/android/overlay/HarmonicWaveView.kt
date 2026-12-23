@@ -32,7 +32,7 @@ class HarmonicWaveView(ctx: Context) : View(ctx) {
         super.onSizeChanged(w, h, ow, oh)
         paint.shader = LinearGradient(
             0f, 0f, w.toFloat(), 0f,
-            intArrayOf(Color.parseColor("#EA580C"), Color.parseColor("#FB923C"), Color.parseColor("#FDBA74")),
+            intArrayOf(Color.parseColor("#38BDF8"), Color.parseColor("#FB923C"), Color.parseColor("#F97316")),
             null, Shader.TileMode.CLAMP,
         )
     }

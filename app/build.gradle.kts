@@ -55,6 +55,9 @@ android {
         compose = true
         buildConfig = true
     }
+    // Âm thanh và lời thoại của Lumi, dùng chung với app iPhone.
+    sourceSets["main"].assets.srcDirs("../sounds", "../lumi")
+    androidResources { ignoreAssetsPatterns += "!*.md" }
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -64,6 +67,11 @@ android {
         unitTests.isReturnDefaultValues = true
         // Robolectric cần tài nguyên Android để chụp ảnh màn hình xem trước (ScreenshotTest).
         unitTests.isIncludeAndroidResources = true
+        // Maven Central hay chặn máy CI (HTTP 429), nên tải Android giả lập từ bản sao chính thức của Google.
+        unitTests.all {
+            it.systemProperty("robolectric.dependency.repo.id", "maven-central-google")
+            it.systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2")
+        }
     }
 }
 

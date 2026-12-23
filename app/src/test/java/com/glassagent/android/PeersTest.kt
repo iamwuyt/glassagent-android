@@ -51,6 +51,7 @@ class PeersTest {
         val list = listOf(RemoteCommand("c1", "pc", "PC", "x"), RemoteCommand("c1", "i1", "iPhone", "x"))
         val run = RemoteCommand.update(list, "c1", "i1", "running", "")
         assertEquals(listOf("sent", "running"), run.map { it.state })
+        assertEquals("Đang tạm dừng: Mất mạng", RemoteCommand.update(run, "c1", "i1", "paused", "Mất mạng").first { it.cmdId == "c1" && it.peerId == "i1" }.label)
         val done = RemoteCommand.update(run, "c1", "i1", "done", "Xong rồi")
         assertEquals("Đã xong: Xong rồi", done[1].label)
         // Trạng thái đến trùng hoặc đến muộn, trạng thái lạ: giữ nguyên.

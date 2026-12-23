@@ -5,6 +5,7 @@
 """
 import asyncio
 import hashlib
+import inspect
 import json
 import os
 import ssl
@@ -71,13 +72,27 @@ async def main():
                         if c.platform == "ios":
                             await c.ws.close(code=1001)
                     await asyncio.sleep(0.3)
+                if prompt == "xin duyệt" and on_status:
+                    await on_status("approval", "Bấm Đăng", ask="q1", step=2, action="Mở trang", remaining=200, limit=300)
+                    prompt_answer = await asyncio.wait_for(answers.get(), 10)
+                    await on_status("done", "PC nhận: " + prompt_answer)
+                    return
                 if on_status:
                     await on_status("running", "")
                     await on_status("done", "PC xong: " + prompt)
             asyncio.create_task(work())
-            return {"ok": True}
+            return {"ok": True, "session_id": "s1"}
 
-        bridge = MobileBridge(tmp / "data", emit, start_agent, key_export=lambda: KEYS)
+        answers = asyncio.Queue()
+
+        async def control(session_id, action):
+            answers.put_nowait(f"{session_id} {action}")
+            return True
+
+        # PC bản cũ chưa cho điều khiển từ xa.
+        can_control = "control_agent" in inspect.signature(MobileBridge).parameters
+        extra = {"control_agent": control} if can_control else {}
+        bridge = MobileBridge(tmp / "data", emit, start_agent, key_export=lambda: KEYS, **extra)
         bridge.settings.update(port=PORT, sync_clipboard=False, receive_dir=str(tmp / "nhan"))
         await bridge.start()
         assert bridge.running and not bridge.tls_error, bridge.error or bridge.tls_error
@@ -90,6 +105,10 @@ async def main():
             **os.environ, "GLASS_PAIRING": json.dumps(qr), "GLASS_RECEIVED": str(tmp / "nhan"),
             "GLASS_FILE_SHA": hashlib.sha256(big.read_bytes()).hexdigest(), "NO_PROXY": "127.0.0.1", "no_proxy": "127.0.0.1",
         }
+        if hasattr(bridge, "new_pin"):  # PC bản cũ chưa có ghép bằng mã PIN
+            env.update(GLASS_PIN=bridge.new_pin()["code"], GLASS_PORT=str(PORT))
+        if can_control:
+            env["GLASS_CONTROL"] = "1"
         code = await (await asyncio.create_subprocess_exec(*command, env=env)).wait()
         other.cancel()
         await bridge.stop()

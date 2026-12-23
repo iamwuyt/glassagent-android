@@ -54,6 +54,8 @@ final class LinkModel {
     private(set) var clipboard = ""
     private(set) var transfers: [Transfer] = []
     private(set) var keyNote = ""
+    /// Lệnh máy khác đang làm cho iPhone, cho Mini-Bar và màn hình khóa.
+    private(set) var runs: [LiveRun] = []
     var notice = ""
 
     @ObservationIgnored private unowned let app: AppModel
@@ -64,6 +66,7 @@ final class LinkModel {
     @ObservationIgnored private var receiveTail: Task<Void, Never>?
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var background = UIBackgroundTaskIdentifier.invalid
+    @ObservationIgnored private let lockScreen = RunActivityCenter()
 
     init(app: AppModel) {
         self.app = app
@@ -80,6 +83,10 @@ final class LinkModel {
         }
         monitor.start(queue: .global())
         pairing = Keychain.load("pairing", as: Pairing.self)
+        // PC chỉ giữ kết quả 30 phút, lệnh cũ hơn thì không còn gì để chờ.
+        runs = (Disk.load("runs", as: [LiveRun].self) ?? []).filter { Date().timeIntervalSince($0.started) < 3600 }
+        lockScreen.adopt(runs)
+        RunControl.perform = { [weak self] run, action, ask in await self?.controlFromLockScreen(run, action, ask) }
         if let pairing { connect(pairing) }
     }
 
@@ -114,6 +121,8 @@ final class LinkModel {
         return true
     }
 
+    func pair(_ p: Pairing) { connect(p) }
+
     private func connect(_ p: Pairing) {
         pairing = p
         Keychain.save("pairing", p)
@@ -130,8 +139,15 @@ final class LinkModel {
     }
 
     func wake() {
-        if background != .invalid { UIApplication.shared.endBackgroundTask(background); background = .invalid }
+        endBackground()
+        runs.forEach { lockScreen.show($0, online: online) }
         Task { await link.wake() }
+    }
+
+    private func endBackground() {
+        guard background != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(background)
+        background = .invalid
     }
 
     /// iOS chỉ cho chạy nền thêm vài chục giây: đủ để xong nốt tệp nhỏ hoặc nhận kết quả lệnh ngắn.
@@ -139,8 +155,11 @@ final class LinkModel {
         guard online, background == .invalid else { return }
         background = UIApplication.shared.beginBackgroundTask { [weak self] in
             guard let self else { return }
-            UIApplication.shared.endBackgroundTask(background)
-            background = .invalid
+            for run in self.runs { self.lockScreen.show(run, online: true, asleep: true) }
+            Task {
+                await self.lockScreen.flush()
+                self.endBackground()
+            }
         }
     }
 
@@ -161,6 +180,7 @@ final class LinkModel {
                 skills = [:]
                 latency = 0
                 if keyAsked != nil { keyNote = "Mất kết nối giữa chừng."; keyAsked = nil }
+                for i in runs.indices { runs[i].pending = false }
             }
         case .pairing(let p):
             pairing = p
@@ -178,7 +198,11 @@ final class LinkModel {
         case .playbooks(let list): playbooks = list
         case .skills(let from, let list): skills[from] = list
         case .skillRequest(let from): Task { await link.send("skill_list", to: from, ["skills": [Any]()]) }
-        case .status(let id, let state, let message): update(id, state, message)
+        case .status(let id, let state, let message, let progress): update(id, state, message, progress)
+        case .routeError("cmd_control", let id, let message):
+            // Chỉ nút vừa bấm không có tác dụng, lệnh vẫn chạy.
+            if let i = runs.firstIndex(where: { $0.id == id }) { runs[i].pending = false }
+            notice = message
         case .routeError(let type, let id, let message):
             if !id.isEmpty { update(id, .rejected, message) } else if type.hasPrefix("key_sync") { keyAsked = nil; keyNote = message } else { notice = message }
         case .clipboard(let text, _): clipboard = text
@@ -211,8 +235,12 @@ final class LinkModel {
         let device = name(of: id)
         app.edit(app.current.id) {
             $0.messages.append(Message(fromUser: true, text: shown))
-            $0.messages.append(Message(fromUser: false, text: "", commandId: cmd, commandState: .sent, device: device))
+            $0.messages.append(Message(fromUser: false, text: "", commandId: cmd, commandState: .sent, device: device, at: Date()))
         }
+        runs.append(LiveRun(id: cmd, prompt: shown, device: device))
+        saveRuns()
+        if let run = runs.last { lockScreen.show(run, online: online) }
+        sounds.sfx("step")
         Task {
             var payload: JSONObject = ["cmdId": cmd]
             if let playbook { payload["playbookId"] = playbook.id } else if let skill { payload["skillId"] = skill.id } else { payload["prompt"] = prompt }
@@ -230,21 +258,90 @@ final class LinkModel {
         return cmd
     }
 
-    private func update(_ id: String, _ state: CommandState, _ message: String) {
+    private func update(_ id: String, _ state: CommandState, _ message: String, _ progress: CommandProgress = CommandProgress()) {
+        track(id, state, message, progress)
         var changed = false
         app.editMessage(command: id) { m in
             // PC có thể gửi lại trạng thái cũ sau khi nối lại.
             guard m.commandState?.finished != true else { return }
+            changed = m.commandState != state
             m.commandState = state
-            if !message.isEmpty || state.finished { m.text = message.isEmpty ? (state == .done ? "Đã làm xong." : "Không làm được.") : message }
+            m.text = state.finished && message.isEmpty ? (state == .done ? "Đã làm xong." : "Không làm được.") : message
             m.failed = state == .error || state == .rejected
-            changed = true
         }
         if changed {
+            sounds.play(Cue.command(state))
             app.assistant.commandChanged(id, state, message)
             if state == .done { app.celebrate() }
         }
     }
+
+    // MARK: Lệnh đang chạy
+
+    private func track(_ id: String, _ state: CommandState, _ message: String, _ progress: CommandProgress) {
+        guard let i = runs.firstIndex(where: { $0.id == id }), !runs[i].state.finished else { return }
+        runs[i].apply(state, message, progress)
+        lockScreen.show(runs[i], online: true)
+        saveRuns()
+        guard state.finished else { return }
+        // Để thẻ "Đã xong việc" lại vài giây rồi mới cất.
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            runs.removeAll { $0.id == id }
+        }
+    }
+
+    private func saveRuns() { Disk.save("runs", runs.filter { !$0.state.finished }) }
+
+    /// Cất Mini-Bar của một lệnh, lệnh vẫn chạy và kết quả vẫn vào cuộc trò chuyện.
+    func hide(_ id: String) {
+        runs.removeAll { $0.id == id }
+        lockScreen.remove(id)
+        saveRuns()
+    }
+
+    func control(_ id: String, _ action: RunAction) {
+        guard let i = runs.firstIndex(where: { $0.id == id }), !runs[i].pending else { return }
+        runs[i].pending = true
+        sounds.sfx(action == .allow ? "approve_ok" : action == .resume ? "resume" : action == .pause ? "blink" : "reject_cancel")
+        let ask = runs[i].ask
+        Task {
+            if !(await send(id, action, ask)) { notice = "Chưa gửi được, đang nối lại với PC." }
+            // PC im lặng thì mở lại nút để bấm tiếp.
+            try? await Task.sleep(for: .seconds(5))
+            if let i = runs.firstIndex(where: { $0.id == id }) { runs[i].pending = false }
+        }
+    }
+
+    private func send(_ id: String, _ action: RunAction, _ ask: String) async -> Bool {
+        await link.send("cmd_control", to: "pc", ["cmdId": id, "action": action.rawValue, "ask": ask])
+    }
+
+    /// iOS đánh thức app ở nền để chạy nút này nên phải nối lại trước.
+    private func controlFromLockScreen(_ id: String, _ action: RunAction, _ ask: String) async {
+        let before = runs.first { $0.id == id }?.state
+        for attempt in 0..<2 {
+            if attempt == 1, let pairing {
+                // Kết nối trông như còn sống nhưng đã chết lúc app ngủ.
+                await link.connect(pairing)
+                try? await Task.sleep(for: .milliseconds(300))
+            }
+            await link.wake()
+            guard await waitOnline(seconds: 8), await send(id, action, ask) else { continue }
+            // Chờ PC trả lời để thẻ trên màn hình khóa đổi theo.
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(200))
+                if runs.first(where: { $0.id == id })?.state != before { return await lockScreen.flush() }
+            }
+        }
+    }
+
+    #if DEBUG
+    func demo(_ list: [LiveRun], online: Bool) {
+        runs = list
+        if online { state = .online(host: "192.168.1.42", secure: true) }
+    }
+    #endif
 
     /// Chờ lệnh có kết quả; nil nếu quá thời gian.
     func result(of cmd: String, seconds: Double) async -> Message? {

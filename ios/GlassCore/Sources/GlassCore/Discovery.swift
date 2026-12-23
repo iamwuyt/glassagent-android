@@ -32,7 +32,7 @@ public enum Discovery {
         return nets.prefix(4).flatMap { n in (1...254).map { "\(n).\($0)" } }
     }
 
-    static func ownAddresses() -> [String] {
+    public static func ownAddresses() -> [String] {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0 else { return [] }
         defer { freeifaddrs(list) }

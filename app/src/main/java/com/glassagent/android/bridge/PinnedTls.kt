@@ -30,6 +30,22 @@ object PinnedTls {
         base.newBuilder().sslSocketFactory(ctx.socketFactory, trust).hostnameVerifier { _, _ -> true }.build()
     }
 
+    /** Chỉ dùng để đổi mã PIN lấy mã ghép nối: chấp nhận mọi chứng chỉ và báo lại dấu vân tay của nó qua [seen]. */
+    fun anyCertificate(base: OkHttpClient, seen: (String) -> Unit): OkHttpClient {
+        val trust = object : X509TrustManager {
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
+                seen(fingerprint((chain?.firstOrNull() ?: throw CertificateException("PC không gửi chứng chỉ")).encoded))
+            }
+
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) =
+                throw CertificateException("Không dùng")
+
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val ctx = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), SecureRandom()) }
+        return base.newBuilder().sslSocketFactory(ctx.socketFactory, trust).hostnameVerifier { _, _ -> true }.build()
+    }
+
     private fun trustManager(fp: String) = object : X509TrustManager {
         override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {
             val leaf = chain?.firstOrNull() ?: throw CertificateException("PC không gửi chứng chỉ")

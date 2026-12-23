@@ -29,7 +29,7 @@ object MediaSaver {
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
 
     fun open(ctx: Context, name: String, mime: String): MediaSink {
-        if (needsPermission(ctx)) throw SaveFailedException("Chưa có quyền lưu ảnh. Mở tab Kết nối PC và bấm Cấp quyền lưu ảnh.")
+        if (needsPermission(ctx)) throw SaveFailedException("Chưa có quyền lưu ảnh. Mở mục Kết nối PC LAN và bấm Cấp quyền lưu ảnh.")
         return if (Build.VERSION.SDK_INT >= 29) openMediaStore(ctx, name, mime) else openFile(ctx, name, mime)
     }
 

@@ -4,4 +4,16 @@
     <string name="accessibility_desc">Cho phép GlassAgent đọc giao diện màn hình, chạm, vuốt và nhập liệu để thực hiện tác vụ do bạn giao.</string>
     <string name="assist_short">Trợ lý</string>
     <string name="assist_long">Ra lệnh bằng giọng nói</string>
+    <string name="widget_lumi_name">Lumi</string>
+    <string name="widget_lumi_about">Lumi đổi nét mặt khi chạm, chạm hai lần để gọi trợ lý</string>
+    <string name="widget_lumi_tall_name">Lumi và trạng thái</string>
+    <string name="widget_lumi_tall_about">Lumi kèm việc Agent đang làm</string>
+    <string name="widget_talk_name">Chạm nói lệnh</string>
+    <string name="widget_talk_about">Chạm một lần để ra lệnh bằng giọng nói</string>
+    <string name="widget_schedule_name">Lịch tự động</string>
+    <string name="widget_schedule_about">Lịch chạy kế tiếp, bật tắt ngay trên màn hình chính</string>
+    <string name="widget_next_name">Lịch nhanh</string>
+    <string name="widget_next_about">Lịch kế tiếp và nút nói lệnh</string>
+    <string name="widget_pc_name">PC LAN</string>
+    <string name="widget_pc_about">Clipboard và micro của PC đang nối</string>
 </resources>

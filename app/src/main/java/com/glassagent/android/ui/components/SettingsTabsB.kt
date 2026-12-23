@@ -35,6 +35,7 @@ import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.agent.SkillAi
 import com.glassagent.android.bridge.ClipboardSyncManager
 import com.glassagent.android.bridge.PcBridge
+import com.glassagent.android.bridge.PinPairing
 import com.glassagent.android.bridge.Peer
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.DailySkills
@@ -424,6 +425,7 @@ fun PcTab() {
         }
         GlassField(manual, { manual = it }, "Dán mã QR dạng JSON {host, port, token, pcName}", Modifier.fillMaxWidth(), mono = true)
     }
+    if (!PcBridge.connected) PinCard()
     RemoteCommandCard()
     PcFilesCard()
     val keyFrom = Peer.options(PcBridge.peers, "keys", all = false)
@@ -489,6 +491,41 @@ fun PcTab() {
     }
 }
 
+/** Ghép với PC bằng địa chỉ và mã PIN 6 số khi không quét được QR. */
+@Composable
+private fun PinCard() {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var host by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var msg by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val at = PinPairing.parseAddress(host)
+    SCard("Nhập địa chỉ và mã PIN") {
+        GText("Khi không quét được QR: trên PC mở Kết nối điện thoại, bấm \"Tạo mã PIN để nhập tay\" rồi nhập hai dòng PC hiện ra.", size = 10f, alpha = 0.7f)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GlassField(host, { host = it.trim(); msg = "" }, "Địa chỉ, ví dụ 192.168.1.42", Modifier.weight(1.7f), mono = true)
+            GlassField(pin, { pin = it.filter(Char::isDigit).take(6); msg = "" }, "Mã PIN", Modifier.weight(1f), mono = true, number = true)
+        }
+        at?.let { PinPairing.otherNetwork(it.host) }?.let {
+            GText("Điện thoại đang ở mạng $it, khác mạng của PC. Hãy nối cả hai vào cùng một Wi-Fi.", size = 10.5f, sub = true, lineHeight = 15f)
+        }
+        if (msg.isNotEmpty()) GText(msg, size = 10.5f, sub = true, lineHeight = 15f)
+        GBtn(if (busy) "Đang kết nối..." else "Kết nối bằng mã PIN", {
+            if (at != null) {
+                busy = true
+                scope.launch {
+                    when (val r = PinPairing.redeem(com.glassagent.android.ai.Http.client, at, pin, Build.MODEL)) {
+                        is PinPairing.Result.Ok -> PcBridge.connect(ctx, r.json)
+                        is PinPairing.Result.Failed -> msg = r.message
+                    }
+                    busy = false
+                }
+            }
+        }, Modifier.fillMaxWidth(), enabled = at != null && pin.length == 6 && !busy, warm = true, size = 10.5f, v = 7.dp)
+    }
+}
+
 @Composable
 internal fun PermRow(label: String, ok: Boolean, onFix: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -497,12 +534,12 @@ internal fun PermRow(label: String, ok: Boolean, onFix: () -> Unit) {
     }
 }
 
-private fun batteryOk(ctx: android.content.Context): Boolean {
+internal fun batteryOk(ctx: android.content.Context): Boolean {
     val pm = ctx.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
     return pm.isIgnoringBatteryOptimizations(ctx.packageName)
 }
 
-private fun openBatterySettings(ctx: android.content.Context) {
+internal fun openBatterySettings(ctx: android.content.Context) {
     val direct = android.content.Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:" + ctx.packageName))
         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     try {

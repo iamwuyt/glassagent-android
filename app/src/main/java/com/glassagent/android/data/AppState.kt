@@ -7,8 +7,10 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.glassagent.android.sound.Sounds
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -70,6 +72,13 @@ object AppState {
     lateinit var theme: StrPref
     lateinit var autoTheme: BoolPref
     lateinit var ripple: BoolPref
+    lateinit var soundOn: BoolPref
+    lateinit var soundTimbre: StrPref
+    lateinit var soundVolume: IntPref // hiệu ứng, 0..100
+    lateinit var musicVolume: IntPref // nhạc theo tác vụ, 0..100
+    lateinit var introOnOpen: BoolPref
+    lateinit var tourDone: BoolPref
+    lateinit var lastIntro: StrPref
     lateinit var greetSlot: StrPref
     lateinit var greetSeed: IntPref
 
@@ -156,7 +165,26 @@ object AppState {
     var mode: Mode by mutableStateOf(Mode.CHAT)
     var currentSessionId: String by mutableStateOf(newId())
     var sessions: List<Session> by mutableStateOf(emptyList())
-    var busy: Boolean by mutableStateOf(false)
+    /** Các phiên đang chờ AI trả lời; nhiều phiên chạy cùng lúc được. */
+    var busySessions: Set<String> by mutableStateOf(emptySet())
+
+    /** Phiên đang mở có đang chờ AI trả lời không. */
+    val busy: Boolean get() = currentSessionId in busySessions
+
+    /** Lỗi nguồn AI đang chờ người dùng xử lý, theo phiên. Không lưu xuống máy. */
+    val problems = mutableStateMapOf<String, PendingProblem>()
+
+    /** Phiên vừa xong mà người dùng chưa mở xem. */
+    var unseen: Set<String> by mutableStateOf(emptySet())
+
+    /** Phiên vừa bấm xóa, còn hoàn tác được trong [UNDO_MS]. */
+    var trash: Session? by mutableStateOf(null)
+    private val gone = HashSet<String>()
+    private var trashJob: Runnable? = null
+    private const val UNDO_MS = 5_000L
+
+    /** Lần chạy đang mở trong màn hình nhật ký; null = đóng. */
+    var logRunId: String? by mutableStateOf(null)
     /** Lượt trả lời vừa rồi bị lỗi hoặc bị dừng, để Lumi không cười khi việc chưa xong. */
     var lastRunFailed: Boolean by mutableStateOf(false)
     val logs = mutableStateListOf<LogEntry>()
@@ -170,6 +198,8 @@ object AppState {
     var keysTick by mutableIntStateOf(0)
     var pcClipboard: String by mutableStateOf("")
     var micToPc: Boolean by mutableStateOf(false)
+    /** Widget nhờ bật hoặc tắt micro cho PC; app mở lên mới xin quyền được. */
+    var micAsked: Boolean by mutableStateOf(false)
     var camToPc: Boolean by mutableStateOf(false)
 
     // ----- Điều hướng giao diện -----
@@ -192,6 +222,13 @@ object AppState {
         autoTheme = BoolPref(sp, "autoTheme", false)
         switchToLumiOnce()
         ripple = BoolPref(sp, "ripple", true)
+        soundOn = BoolPref(sp, "soundOn", true)
+        soundTimbre = StrPref(sp, "soundTimbre", "glass")
+        soundVolume = IntPref(sp, "soundVolume", 75)
+        musicVolume = IntPref(sp, "musicVolume", 62)
+        introOnOpen = BoolPref(sp, "introOnOpen", true)
+        tourDone = BoolPref(sp, "tourDone", false)
+        lastIntro = StrPref(sp, "lastIntro", "")
         greetSlot = StrPref(sp, "greetSlot", "auto")
         greetSeed = IntPref(sp, "greetSeed", (System.currentTimeMillis() % 1000).toInt())
 
@@ -331,6 +368,7 @@ object AppState {
     fun currentCodeHtml(): String = session(currentSessionId)?.codeHtml ?: ""
 
     private fun upsert(id: String, modeKey: String, block: (Session) -> Session) {
+        if (id in gone) return // kết quả về muộn của một phiên đã xóa
         val existing = session(id)
         val base = existing ?: Session(id, modeKey, "Phiên mới", false, System.currentTimeMillis(), emptyList())
         val updated = block(base).copy(updatedAt = System.currentTimeMillis())
@@ -352,6 +390,7 @@ object AppState {
     }
 
     fun newSession() {
+        Sounds.sfx("wake_tap")
         currentSessionId = newId()
         plusMenuOpen = false
         drawerOpen = false
@@ -361,14 +400,16 @@ object AppState {
         val s = session(id) ?: return
         mode = Mode.fromKey(s.mode)
         currentSessionId = id
+        unseen = unseen - id
         drawerOpen = false
     }
 
     fun switchMode(m: Mode) {
+        Sounds.sfx("blink")
         mode = m
         modeMenuOpen = false
         plusMenuOpen = false
-        val latest = sessions.filter { it.mode == m.key }.maxByOrNull { it.updatedAt }
+        val latest = sessions.filter { it.mode == m.key && it.id != trash?.id }.maxByOrNull { it.updatedAt }
         currentSessionId = latest?.id ?: newId()
     }
 
@@ -392,13 +433,32 @@ object AppState {
     }
 
     fun delete(id: String) {
-        sessions = sessions.filter { it.id != id }
+        val s = session(id) ?: return
+        emptyTrash()
+        trash = s
         if (currentSessionId == id) currentSessionId = newId()
+        trashJob = Runnable { emptyTrash() }.also { main.postDelayed(it, UNDO_MS) }
+    }
+
+    fun undoDelete() {
+        trashJob?.let { main.removeCallbacks(it) }
+        trash = null
+    }
+
+    /** Xóa hẳn phiên đang chờ hoàn tác. */
+    private fun emptyTrash() {
+        val s = trash ?: return
+        undoDelete()
+        gone.add(s.id)
+        onSessionDeleted(s.id)
+        sessions = sessions.filter { it.id != s.id }
+        problems.remove(s.id)
+        unseen = unseen - s.id
         saveSessions()
     }
 
-    fun sortedSessions(): List<Session> =
-        sessions.sortedWith(compareByDescending<Session> { it.pinned }.thenByDescending { it.updatedAt })
+    /** Dừng việc còn chạy của phiên bị xóa; gán khi app khởi động. */
+    var onSessionDeleted: (String) -> Unit = {}
 
     // ---------------- Lưu và đọc ----------------
     private fun sessionsFile() = File(app.filesDir, "sessions.json")
