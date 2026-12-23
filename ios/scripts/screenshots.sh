@@ -3,7 +3,7 @@
 set -e
 app=$1
 # Chỉ chụp vài màn hình: truyền tên ở tham số thứ hai, để trống là chụp hết.
-names=${2:-empty faces lan intro tour tour-send chat image-empty image code talk video agent device device-empty assistant sound files history quota key offline liquid dark splash minibar minibar-ask minibar-red minibar-pill minibar-orb live settings-model settings-skills settings-link settings-look settings-log settings-access}
+names=${2:-empty faces lan intro tour tour-send chat local shortcut image-empty image code talk video agent device device-empty assistant sound files history quota key offline liquid dark splash minibar minibar-ask minibar-red minibar-pill minibar-orb live settings-model settings-skills settings-link settings-look settings-log settings-access}
 xcrun simctl boot "iPhone 17" || true
 xcrun simctl bootstatus "iPhone 17" -b >/dev/null
 xcrun simctl status_bar booted override --time 9:41 --batteryState charged --batteryLevel 100 || true

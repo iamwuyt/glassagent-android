@@ -21,6 +21,13 @@ public struct AppleShortcut: Equatable, Sendable, Identifiable {
 
     public static let create = URL(string: "shortcuts://create-shortcut")!
 
+    /// Mọi phím tắt mà app có thể cần, để tìm lại theo tên khi ứng dụng Phím tắt gọi về.
+    public static let all: [AppleShortcut] = [
+        ("01", "", ""), ("04", "on", ""), ("04", "off", ""), ("05", "on", "wifi"), ("05", "off", "wifi"), ("05", "on", "bluetooth"), ("05", "off", "bluetooth"),
+        ("06", "", ""), ("10", "on", ""), ("10", "off", ""), ("61", "play", ""), ("61", "pause", ""), ("62", "next", ""), ("62", "prev", ""),
+        ("87", "on", ""), ("87", "off", ""), ("88", "", ""),
+    ].compactMap { of(LocalMatch(id: $0.0, name: "", tier: "", op: $0.1, args: ["what": $0.2])) }
+
     public static func of(_ m: LocalMatch) -> AppleShortcut? {
         let on = m.op == "on"
         let turn = on ? "Bật" : "Tắt"

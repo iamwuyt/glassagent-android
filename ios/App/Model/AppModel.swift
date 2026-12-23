@@ -77,6 +77,8 @@ struct Message: Codable, Identifiable, Equatable {
     var at: Date?
     /// Tên tệp ảnh Lumi đã vẽ, nằm trong `Pictures`.
     var image: String?
+    /// Tầng an toàn của việc làm ngay trên iPhone ("green", "orange"), để hiện trong Nhật ký.
+    var tier: String?
 }
 
 struct Conversation: Codable, Identifiable, Equatable {
@@ -152,6 +154,12 @@ struct Settings: Codable, Equatable {
     var faceID = true
     var target = "pc"
     var deviceKey = UUID().uuidString
+    /// Địa chỉ và số ưu tiên dùng cho lệnh tại máy, chỉ nằm trên iPhone này.
+    var homeAddress = ""
+    var workAddress = ""
+    var favoritePhone = ""
+    /// Tên các phím tắt người dùng đã tạo xong.
+    var shortcuts: [String] = []
 }
 
 @MainActor
@@ -190,6 +198,8 @@ final class AppModel {
     /// Lumi cười và tỏa sóng cam một lúc sau khi làm xong việc.
     private(set) var justDone = false
     var showAssistant = false
+    /// Hướng dẫn tạo phím tắt đang mở.
+    var guide: ShortcutGuide?
     /// Khung giờ hiện tại, cho hình nền tự đổi.
     private(set) var slot = DaySlot(hour: Calendar.current.component(.hour, from: Date()))
     /// Đoạn mở đầu đang chiếu; nil khi không chiếu.
@@ -202,6 +212,7 @@ final class AppModel {
     @ObservationIgnored let gateway = LlmGateway()
     @ObservationIgnored private(set) lazy var link = LinkModel(app: self)
     @ObservationIgnored private(set) lazy var assistant = AssistantModel(app: self)
+    @ObservationIgnored private(set) lazy var local = LocalRunner(app: self)
     @ObservationIgnored private(set) lazy var talk = TalkModel(app: self)
     @ObservationIgnored private var jobs: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var retries: [UUID: Task<Void, Never>] = [:]
@@ -591,8 +602,47 @@ final class AppModel {
         }
         edit(id) { $0.messages.append(asked) }
         clearProblem(id)
+        if mode == .chat || mode == .agent, images.isEmpty, files.isEmpty, let m = VoiceRouter.instant(question, local.actions) {
+            runLocal(m, in: id)
+            return
+        }
         if mode == .agent { Notifier.ask() }
         ask(id, q, answerId: UUID(), attempt: 0)
+    }
+
+    /// Làm ngay trên iPhone, không gọi AI.
+    private func runLocal(_ m: LocalMatch, in id: UUID) {
+        Task {
+            let r = await local.run(m)
+            edit(id) { $0.messages.append(Message(fromUser: false, text: r.text, by: LocalActions.label, failed: !r.ok, device: "iPhone này", at: Date(), tier: m.tier)) }
+            sounds.sfx(r.ok ? "done" : "confused_tilt")
+            if r.ok, id == current.id { celebrate() }
+        }
+    }
+
+    /// Bấm một gợi ý: `remote` là việc nhờ máy tính làm. Cả hai đều không gọi AI trên iPhone.
+    func run(chip say: String, remote: Bool) {
+        if remote {
+            link.command(say, to: "pc")
+            return
+        }
+        guard !busy, let m = VoiceRouter.instant(say, local.actions) else { return }
+        edit(current.id) { $0.messages.append(Message(fromUser: true, text: say)) }
+        clearProblem(current.id)
+        runLocal(m, in: current.id)
+    }
+
+    /// Khung trợ lý đang che thì đóng lại trước, iPhone không mở hai lớp cùng lúc được.
+    func show(guide g: ShortcutGuide) {
+        guard showAssistant else {
+            guide = g
+            return
+        }
+        showAssistant = false
+        Task {
+            try? await Task.sleep(for: .seconds(0.7))
+            guide = g
+        }
     }
 
     /// Hỏi AI cho một cuộc trò chuyện. Lỗi nguồn AI thì giữ nguyên câu hỏi để hỏi lại, mất mạng thì tự thử lại vài lần.

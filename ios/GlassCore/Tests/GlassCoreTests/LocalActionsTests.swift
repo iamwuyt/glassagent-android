@@ -96,6 +96,8 @@ final class LocalActionsTests: XCTestCase {
         let url = AppleShortcut.of(LocalMatch(id: "01", name: "", tier: "green", op: "set"))!.url(input: "50").absoluteString
         XCTAssertTrue(url.hasPrefix("shortcuts://x-callback-url/run-shortcut?name=Lumi%20"), url)
         XCTAssertTrue(url.contains("&input=text&text=50"))
+        XCTAssertTrue(names.isSubset(of: AppleShortcut.all.map(\.name)))
+        XCTAssertEqual(Set(AppleShortcut.all.map(\.name)).count, AppleShortcut.all.count)
         XCTAssertNil(AppleShortcut.of(LocalMatch(id: "47", name: "", tier: "green")))
     }
 }

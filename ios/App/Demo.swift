@@ -47,6 +47,14 @@ enum Demo {
                 Message(fromUser: false, text: "", commandId: "b", commandState: .running, device: "PC của Quýt"),
             ]
         case "device-empty": c.mode = .device
+        case "local":
+            c.messages = [
+                Message(fromUser: true, text: "200 + 10% bằng bao nhiêu"),
+                Message(fromUser: false, text: "200 + 10% = 220", by: LocalActions.label, device: "iPhone này", at: Date(), tier: "green"),
+                Message(fromUser: true, text: "hẹn giờ 25 phút"),
+                Message(fromUser: false, text: "Đã hẹn 25 phút.", by: LocalActions.label, device: "iPhone này", at: Date(), tier: "green"),
+            ]
+        case "shortcut": app.guide = AppleShortcut.all.first.map { ShortcutGuide(shortcut: $0, input: "") }
         case "minibar", "minibar-ask", "minibar-red", "minibar-pill", "minibar-orb": runs(app, name)
         case "assistant": app.showAssistant = true
         case "image-empty": c.mode = .image

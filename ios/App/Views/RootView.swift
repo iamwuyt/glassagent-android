@@ -44,6 +44,7 @@ struct RootView: View {
         }
         .overlay { if let intro = app.intro { IntroView(intro: intro) { app.closeIntro() } } }
         .overlay { opening }
+        .sheet(item: $app.guide) { ShortcutGuideView(guide: $0) }
         .fullScreenCover(isPresented: $app.showAssistant) { AssistantView() }
         .onChange(of: app.showAssistant) { _, on in
             guard on else { return }
@@ -223,6 +224,7 @@ private struct EmptyState: View {
                     Text(greeting).font(.callout.weight(.medium)).multilineTextAlignment(.center).padding(.horizontal, 32)
                     if app.config.allKeys.isEmpty && !device && app.current.mode != .image { keyHint }
                     if !suggestions.isEmpty { chips }
+                    if app.current.mode == .chat || app.current.mode == .agent { LocalChips() }
                     if device { DeviceShortcuts(openFiles: openFiles) }
                 }
                 .padding(.vertical, 24)
@@ -252,6 +254,38 @@ private struct EmptyState: View {
             }
         }
         .padding(.horizontal, 16)
+    }
+}
+
+/// Gợi ý theo giờ và theo việc có đang nối máy tính hay không. Bấm là làm luôn, không gọi AI.
+private struct LocalChips: View {
+    @Environment(AppModel.self) private var app
+    @Environment(LinkModel.self) private var link
+
+    var body: some View {
+        TimelineView(.everyMinute) { t in
+            let chips = app.local.actions?.chips(hour: Calendar.current.component(.hour, from: t.date), linked: link.online) ?? []
+            VStack(spacing: 8) {
+                ForEach(Array(stride(from: 0, to: chips.count, by: 2)), id: \.self) { row in
+                    HStack(spacing: 8) {
+                        ForEach(row..<min(row + 2, chips.count), id: \.self) { i in chip(chips[i].label, chips[i].say, remote: link.online && i == chips.count - 1) }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func chip(_ label: String, _ say: String, remote: Bool) -> some View {
+        Button { app.run(chip: say, remote: remote) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "bolt.fill").font(.system(size: 9)).foregroundStyle(Color.lumiOrange)
+                Text(label).font(.caption.weight(.medium)).lineLimit(1)
+            }
+            .padding(.horizontal, 12).frame(height: 32).contentShape(Capsule())
+        }
+        .buttonStyle(.plain).replySurface(Capsule())
+        .accessibilityLabel("\(label), làm ngay không tốn token AI")
     }
 }
 
@@ -357,6 +391,7 @@ struct MessageView: View {
                 }
                 if let image = message.image { PictureView(file: image) }
                 if !message.text.isEmpty { MarkdownText(message.text).foregroundStyle(message.failed ? AnyShapeStyle(Color.lumiAccent) : AnyShapeStyle(.primary)) }
+                if message.tier != nil { Text(message.by).font(.caption2).foregroundStyle(.secondary) }
                 if !message.sources.isEmpty { Text("Nguồn: " + message.sources.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary) }
             }
             .font(.subheadline)

@@ -34,6 +34,12 @@ public enum VoiceRouter {
         replace(replace(s.precomposedStringWithCanonicalMapping.lowercased(), #"[.,!?;:"“”]+"#, " "), #"\s+"#, " ").trimmed
     }
 
+    /// Việc iPhone làm được ngay, không gọi AI. Ứng dụng lạ thì để AI hiểu lại câu nói.
+    public static func instant(_ heard: String, _ actions: LocalActions?) -> LocalMatch? {
+        guard let m = actions?.match(heard), m.id != "171" || AppLink.named(m.args["app"] ?? "") != nil else { return nil }
+        return m
+    }
+
     /// Phân loại không cần mạng; nil = cần hỏi AI. `actions` là bảng tác vụ tại máy, xét sau lệnh dừng và lệnh cho máy khác.
     public static func local(_ heard: String, actions: LocalActions? = nil) -> VoiceIntent? {
         let low = clean(heard)
@@ -48,8 +54,7 @@ public enum VoiceRouter {
         }
         let t = replace(replace(low, polite), tail).trimmed
         if stopWords.contains(t) { return .stop }
-        // Ứng dụng lạ thì để AI hiểu lại câu nói.
-        if let m = actions?.match(heard), m.id != "171" || AppLink.named(m.args["app"] ?? "") != nil { return .local(m) }
+        if let m = instant(heard, actions) { return .local(m) }
         if t.range(of: openHead, options: .regularExpression) != nil, let app = AppLink.named(replace(t, openHead)) {
             return .openApp(app, query: "")
         }
