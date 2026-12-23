@@ -13,6 +13,7 @@ import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.Rounds
 import com.glassagent.android.ai.Http
 import com.glassagent.android.ai.ProviderRouter
+import com.glassagent.android.bug.BugReports
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.PcPlaybook
 import com.glassagent.android.data.SkillRepository
@@ -377,7 +378,8 @@ object PcBridge {
             val plan = KeySync.plan(p.optJSONArray("keys"), ProviderRouter.providers) { AppState.keys.keys(it) }
             var added = 0
             for ((prov, key) in plan.toAdd) if (AppState.keys.addIfMissing(prov, key)) added++
-            KeySync.summary(added, plan.skipped + (plan.toAdd.size - added), plan.unsupported)
+            val bug = appCtx?.let { BugReports.adopt(it, p.optJSONObject("bugReport")) } == true
+            KeySync.summary(added, plan.skipped + (plan.toAdd.size - added), plan.unsupported) + if (bug) " Đã nối luôn kho góp ý." else ""
         }
         if (finishKeySync(text)) AppState.log("PC", "Lấy key từ $name: $text")
     }
@@ -396,7 +398,7 @@ object PcBridge {
             return
         }
         val keys = KeySync.exportKeys(ProviderRouter.providers) { AppState.keys.keys(it) }
-        send("key_sync", out.put("keys", keys), from)
+        send("key_sync", out.put("keys", keys).put("bugReport", BugReports.share()), from)
         AppState.log("PC", "$name đã lấy ${keys.length()} API key từ điện thoại")
     }
 

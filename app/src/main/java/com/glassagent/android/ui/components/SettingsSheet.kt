@@ -40,8 +40,11 @@ import com.glassagent.android.ui.theme.LocalGlass
 
 private val TABS = listOf("Model AI", "Kĩ Năng", "Kết nối PC LAN", "Giao diện", "Nhật ký", "Quyền hệ thống")
 
+/** Trang Báo lỗi, mở thẳng được từ lịch sử phiên. */
+const val BUG_PAGE = 8
+
 /** Các trang trong mục Quyền hệ thống: số trang (AppState.settingsTab) và tên. */
-private val SYSTEM_PAGES = listOf(5 to "Quyền", 7 to "Trợ lý", 6 to "Cập nhật")
+private val SYSTEM_PAGES = listOf(5 to "Quyền", 7 to "Trợ lý", 6 to "Cập nhật", BUG_PAGE to "Báo lỗi")
 
 @Composable
 fun SettingsSheet() {
@@ -115,6 +118,7 @@ private fun SheetBody() {
                 4 -> LogTab()
                 6 -> UpdateTab()
                 7 -> AssistTab()
+                BUG_PAGE -> BugTab()
                 else -> PermTab()
             }
         }

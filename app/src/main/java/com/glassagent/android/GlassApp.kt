@@ -13,6 +13,7 @@ class GlassApp : Application() {
         com.glassagent.android.agent.local.LocalActionRegistry.warmUp()
         com.glassagent.android.bridge.PcBridge.autoStart(this)
         com.glassagent.android.update.AppUpdater.onAppStart(this)
+        com.glassagent.android.bug.BugReports.start(this)
         com.glassagent.android.widget.LumiWidgets.watch(this)
     }
 }

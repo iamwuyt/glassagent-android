@@ -133,6 +133,11 @@ private fun DrawerBody() {
         }
         AppState.trash?.let { UndoBar(it.title) }
         Divider()
+        GBtn("Báo lỗi hoặc góp ý", {
+            AppState.drawerOpen = false
+            AppState.settingsTab = BUG_PAGE
+            AppState.settingsOpen = true
+        }, Modifier.fillMaxWidth(), size = 11f, v = 7.dp)
         GText("HÌNH NỀN", size = 10f, weight = FontWeight.SemiBold, alpha = 0.7f, maxLines = 1, spacing = 0.05f)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("white" to "Trắng", "black" to "Đen", "classic" to "Video").forEach { (k, l) ->

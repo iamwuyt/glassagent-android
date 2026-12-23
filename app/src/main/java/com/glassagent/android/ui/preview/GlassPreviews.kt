@@ -73,6 +73,9 @@ import com.glassagent.android.ui.screens.CodeWorkspace
 import com.glassagent.android.ui.screens.ImageWorkspace
 import com.glassagent.android.ui.theme.GlassTheme
 import com.glassagent.android.ui.theme.StaticBackground
+import com.glassagent.android.bug.BugReports
+import com.glassagent.android.ui.components.BUG_PAGE
+import com.glassagent.android.ui.components.LocalAskCard
 
 /**
  * XEM TRƯỚC giao diện (chỉ để xem, không chạy trong app thật).
@@ -484,6 +487,24 @@ fun PreviewAttach() {
 
 @Composable
 fun PreviewSettingsUpdate() = GlassPreviewScreen(Mode.CHAT, settingsTab = 6)
+
+/** Báo lỗi: chưa nối kho, và khi đã có báo lỗi gửi rồi lẫn đang chờ. */
+@Composable
+fun PreviewBugReport(connected: Boolean) = GlassPreviewScreen(Mode.CHAT, settingsTab = BUG_PAGE, look = if (connected) "dark" to "black" else "light" to "white") {
+    BugReports.draft = if (connected) BugReports.Draft(text = "Nút gửi bị lệch khi xoay ngang màn hình") else BugReports.Draft()
+    BugReports.state.value = if (!connected) BugReports.State() else BugReports.State(
+        "quyt/glassagent-gop-y",
+        listOf(BugReports.Waiting("a", "Ảnh nền không đổi theo giờ", "Chưa ra được GitHub. Mình giữ lại và tự gửi khi có mạng.")),
+        listOf(BugReports.Sent("b", "Bấm Agent hai lần thì mở hai việc", "https://github.com")),
+    )
+}
+
+/** Việc Tầng Cam tại máy đang chờ cho phép. */
+@Composable
+fun PreviewLocalAsk() = Box {
+    GlassPreviewScreen(Mode.CHAT, home = true)
+    GlassTheme { LocalAskCard(Modifier.align(Alignment.BottomCenter).padding(12.dp), "Chuyển 14 tệp ở thư mục Tải xuống vào các thư mục Ảnh, Tài liệu, Video") }
+}
 
 /** Đang nối PC trên nền có chi tiết: thấy độ trễ ở ô nhập và mép kính bẻ cong hình phía sau. */
 @Composable

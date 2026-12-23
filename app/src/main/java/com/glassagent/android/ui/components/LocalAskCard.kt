@@ -19,8 +19,8 @@ import com.glassagent.android.ui.theme.LocalGlass
 
 /** Việc Tầng Cam tại máy: nói rõ sắp làm gì, chỉ làm khi người dùng bấm Cho phép. */
 @Composable
-fun LocalAskCard(modifier: Modifier = Modifier) {
-    val what = LocalAsk.text ?: return
+fun LocalAskCard(modifier: Modifier = Modifier, what: String? = LocalAsk.text) {
+    if (what == null) return
     val p = LocalGlass.current
     val shape = RoundedCornerShape(22.dp)
     Column(

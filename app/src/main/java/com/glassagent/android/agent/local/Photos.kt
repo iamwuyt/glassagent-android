@@ -10,16 +10,18 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
 
 /** Đọc và ghi ảnh cho các tác vụ tại máy. */
 internal object Photos {
-    /** Ảnh đã xoay đúng chiều, cạnh dài không quá [edge] (0: giữ nguyên cỡ). */
-    fun load(ctx: Context, uri: Uri, edge: Int): Bitmap {
-        val raw = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IOException()
+    /** Ảnh đã xoay đúng chiều, cạnh dài không quá [edge] (0: giữ nguyên cỡ). Tệp nặng hơn [max] byte thì báo lỗi. */
+    fun load(ctx: Context, uri: Uri, edge: Int, max: Int = Int.MAX_VALUE): Bitmap {
+        val raw = ctx.contentResolver.openInputStream(uri)?.use { read(it, max) } ?: throw IOException()
         if (Build.VERSION.SDK_INT >= 28) {
             return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(raw))) { d, info, _ ->
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -42,6 +44,17 @@ internal object Photos {
         val (tw, _) = fit(bmp.width, bmp.height, edge)
         val k = tw.toFloat() / bmp.width
         return if (k == 1f && turn == 0f) bmp else Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postScale(k, k); postRotate(turn) }, true)
+    }
+
+    private fun read(from: InputStream, max: Int): ByteArray {
+        val out = ByteArrayOutputStream()
+        val part = ByteArray(64 * 1024)
+        while (true) {
+            val n = from.read(part)
+            if (n < 0) return out.toByteArray()
+            if (out.size() > max - n) throw IOException()
+            out.write(part, 0, n)
+        }
     }
 
     fun fit(w: Int, h: Int, edge: Int): Pair<Int, Int> {
