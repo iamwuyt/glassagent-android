@@ -741,19 +741,11 @@ object AgentRuntime {
         return (base * f * 1000f).toLong().coerceAtLeast(150L)
     }
 
-    private fun riskCfg() = RiskConfig(
-        orangeAsk = AppState.riskOrange.value || AppState.askBeforePost.value,
-        redLock = AppState.riskRed.value,
-    )
+    private fun riskCfg() = RiskConfig(orangeAsk = AppState.riskOrange.value || AppState.askBeforePost.value)
 
     private fun tierFor(label: String, pkg: String?, stepTier: String? = null): RiskTier {
-        val cfg = riskCfg()
-        var t = RiskGuard.classify(label, pkg, cfg)
-        if (stepTier != null) {
-            var s = RiskGuard.fromKey(stepTier)
-            if (s == RiskTier.RED && !cfg.redLock) s = RiskTier.ORANGE
-            t = RiskGuard.max(t, s)
-        }
+        var t = RiskGuard.classify(label, pkg, riskCfg())
+        if (stepTier != null) t = RiskGuard.max(t, RiskGuard.fromKey(stepTier))
         if (t == RiskTier.GREEN && !AppState.riskGreen.value) t = RiskTier.ORANGE
         return t
     }

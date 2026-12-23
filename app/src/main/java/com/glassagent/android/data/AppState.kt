@@ -133,7 +133,6 @@ object AppState {
     // ----- An toàn -----
     lateinit var riskGreen: BoolPref
     lateinit var riskOrange: BoolPref
-    lateinit var riskRed: BoolPref
     lateinit var lowBattery: BoolPref
     lateinit var wifiLost: BoolPref
     lateinit var captcha: BoolPref
@@ -281,7 +280,6 @@ object AppState {
 
         riskGreen = BoolPref(sp, "riskGreen", true)
         riskOrange = BoolPref(sp, "riskOrange", true)
-        riskRed = BoolPref(sp, "riskRed", true)
         lowBattery = BoolPref(sp, "lowBattery", true)
         wifiLost = BoolPref(sp, "wifiLost", true)
         captcha = BoolPref(sp, "captcha", true)
