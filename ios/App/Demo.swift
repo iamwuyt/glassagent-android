@@ -54,7 +54,7 @@ enum Demo {
                 Message(fromUser: true, text: "Viết trang giới thiệu cho quán cà phê Sương Sớm"),
                 Message(fromUser: false, text: "Đã viết xong trang, xem ở khung phía trên.", by: "Gemini · gemini-4-hydrogen"),
             ]
-        case "lan": c.mode = .device; app.link.demo([], online: true, latency: 6)
+        case "lan": app.link.demo([], online: true, latency: 6)
         case "video": app.settings.wallpaperAuto = .off
         case "talk": app.draft = "Mở Chrome trên máy tính tìm giá vàng"; app.talk.demo()
         case "sound": Task { try? await Task.sleep(for: .seconds(1)); sounds.sfx("done"); sounds.track("sunset") }
@@ -70,7 +70,7 @@ enum Demo {
         default: break
         }
         app.settings.look = name == "dark" || name == "minibar-red" ? .dark : name == "liquid" || name == "video" ? .liquid : .light
-        app.settings.theme = name == "dark" ? .black : name == "liquid" ? .sunset : name == "video" ? .classic : .white
+        app.settings.theme = name == "dark" || name == "minibar-red" ? .black : name == "liquid" ? .sunset : name == "video" ? .classic : .white
         app.settings.wallpaperAuto = .off
         // Báo cho screenshots.sh biết app đã chạy, vì máy CI có lúc mất cả phút để mở app.
         let ready = URL.temporaryDirectory.appending(path: "demo-ready")
@@ -111,7 +111,7 @@ enum Demo {
         return r
     }
 
-    private static var locked: LiveRun {
+    static var locked: LiveRun {
         var r = working
         r.apply(.paused, "Trang này hỏi mật khẩu. Lumi không làm việc này, bạn tự nhập rồi bấm Tiếp tục.", CommandProgress(remaining: 200, limit: 300, control: true, guarded: "red"))
         return r
@@ -143,7 +143,7 @@ struct LockScreenDemo: View {
             VStack(spacing: 14) {
                 card(Demo.working)
                 card(Demo.ask)
-                card(after(.paused, "", CommandProgress(remaining: 200, limit: 300, control: true)))
+                card(Demo.locked)
                 card(after(.done, "Đã mở trang giá vàng và ghi lại bảng giá.", CommandProgress()))
                 card(Demo.working, asleep: true).environment(\.colorScheme, .dark)
                 HStack(spacing: 20) {
@@ -174,13 +174,13 @@ struct FacesDemo: View {
 
     var body: some View {
         ScrollView {
+            LanMeetCard(names: ["iPhone này", "PC của Quýt", "Galaxy S24"], latency: 6, from: 4) {}
             LazyVGrid(columns: columns, spacing: 6) {
                 ForEach(0..<LumiFaces.count, id: \.self) { still(LumiFrame(face: $0, flow: 0.4)) }
                 ForEach([LumiMood.ask, .voice, .redLock, .freeze, .sleep, .curious, .agentTimer, .pause, .infinite], id: \.self) { still(LumiFrame(mood: $0, flow: 0.4)) }
                 still(done)
             }
             .padding(8)
-            LanMeetCard(names: ["iPhone này", "PC của Quýt", "Galaxy S24"], latency: 6, from: 4) {}
         }
         .background(Color.white.ignoresSafeArea())
     }

@@ -7,7 +7,7 @@ struct LanMeet: View {
     @Environment(LinkModel.self) private var link
     @State private var met: Set<String> = []
     @State private var open = false
-    /// Chờ xong màn chào và hướng dẫn mới hiện.
+    /// Chờ xong màn chào và hướng dẫn mới hiện, và nhường chỗ cho Mini-Bar khi PC đang làm việc.
     let ready: Bool
 
     var body: some View {

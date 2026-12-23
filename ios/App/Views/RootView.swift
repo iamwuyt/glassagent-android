@@ -23,7 +23,7 @@ struct RootView: View {
             }
         }
         .background { FingerSource().allowsHitTesting(false) }
-        .overlay(alignment: .top) { LanMeet(ready: app.settled).padding(.top, 52) }
+        .overlay(alignment: .top) { LanMeet(ready: app.settled && LiveRun.front(link.runs) == nil).padding(.top, 52) }
         .overlay(alignment: .top) { if !link.notice.isEmpty { NoticeBanner() } }
         .sheet(item: $sheet) { s in
             switch s {
@@ -56,6 +56,7 @@ struct RootView: View {
         .onAppear { if let s = Demo.sheet { sheet = s } }
         .overlay { if Demo.name == "live" { LockScreenDemo() } }
         .overlay { if Demo.name == "faces" { FacesDemo() } }
+        .overlay(alignment: .top) { if Demo.name == "lan" { LanMeetCard(names: ["iPhone này", "PC của Quýt"], latency: 6, from: 4) {}.padding(.top, 52) } }
         #endif
     }
 

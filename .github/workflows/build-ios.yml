@@ -11,6 +11,9 @@ on:
       pc_ref:
         description: Nhánh của GlassAgent-Workspace dùng để kiểm thử chéo
         default: main
+      shots:
+        description: Tên các màn hình cần chụp, cách nhau bằng dấu cách, để trống là chụp hết
+        default: ""
 
 permissions:
   contents: read
@@ -99,11 +102,13 @@ jobs:
 
       - name: Chụp các màn hình trên iPhone ảo
         working-directory: ios
+        env:
+          SHOTS: ${{ inputs.shots }}
         run: |
           set -o pipefail
           xcodebuild -project GlassAgent.xcodeproj -scheme GlassAgent -configuration Debug -sdk iphonesimulator \
             -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build-sim build | grep -E "error|BUILD" | sort -u
-          bash scripts/screenshots.sh build-sim/Build/Products/Debug-iphonesimulator/GlassAgent.app
+          bash scripts/screenshots.sh build-sim/Build/Products/Debug-iphonesimulator/GlassAgent.app "$SHOTS"
 
   release:
     name: Phát hành latest-ios
