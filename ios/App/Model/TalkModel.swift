@@ -52,7 +52,7 @@ final class TalkModel {
         guard phase == .held else { return }
         phase = .locked
         sounds.sfx("blink")
-        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        UIImpactFeedbackGenerator(style: app.settings.softTouch ? .soft : .medium).impactOccurred()
     }
 
     func release() {

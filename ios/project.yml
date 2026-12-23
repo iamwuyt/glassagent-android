@@ -75,12 +75,14 @@ targets:
         NSMicrophoneUsageDescription: Dùng micro để nghe yêu cầu bạn nói với trợ lý, ra lệnh cho máy tính và ghi âm khi bạn nhờ.
         NSFaceIDUsageDescription: Xác nhận đúng là bạn trước khi cho phép một việc trên máy tính.
         NSSpeechRecognitionUsageDescription: Chuyển lời nói của bạn thành chữ để trợ lý hiểu yêu cầu.
-        NSPhotoLibraryUsageDescription: Gửi ảnh vừa chụp sang máy tính khi bạn nhờ Lumi.
+        NSPhotoLibraryUsageDescription: Lấy ảnh hoặc ảnh chụp màn hình mới nhất khi bạn nhờ Lumi gửi, sửa hoặc đọc chữ.
         NSPhotoLibraryAddUsageDescription: Lưu ảnh, video nhận từ máy khác vào thư viện Ảnh.
         NSLocationWhenInUseUsageDescription: Tạo liên kết vị trí khi bạn nhờ Lumi chia sẻ vị trí. Bạn tự chọn người nhận.
         NSAlarmKitUsageDescription: Đặt báo thức và hẹn giờ khi bạn yêu cầu Lumi.
         NSRemindersFullAccessUsageDescription: Tạo lời nhắc khi bạn yêu cầu trợ lý.
         NSCalendarsWriteOnlyAccessUsageDescription: Thêm sự kiện vào lịch khi bạn yêu cầu trợ lý.
+        NSCalendarsFullAccessUsageDescription: Đọc lịch trong ngày và thêm, dời sự kiện khi bạn nhờ Lumi.
+        NSContactsUsageDescription: Tìm số điện thoại để gọi hoặc nhắn khi bạn nhờ Lumi. Danh bạ không gửi đi đâu.
   # Màn hình khóa, Dynamic Island và widget Lumi.
   GlassAgentWidgets:
     type: app-extension

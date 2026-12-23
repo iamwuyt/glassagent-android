@@ -16,6 +16,8 @@ enum Clips {
         mine = board.changeCount
     }
 
+    static var blank: Bool { !board.hasStrings && !board.hasURLs && !board.hasImages }
+
     /// Mật khẩu: không theo Handoff sang máy khác và tự biến mất sau 10 phút.
     static func writeSecret(_ text: String) {
         board.setItems([[UTType.utf8PlainText.identifier: text]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(600)])
@@ -187,10 +189,15 @@ extension LocalRunner {
     }
 
     private func scan(_ m: LocalMatch) async -> Reply {
-        guard active, let top = Self.top() else { return .fail(Self.wake) }
-        guard SystemPick.canScan else { return .fail("Máy này không có trình quét giấy tờ.") }
-        guard let pages = await SystemPick.scan(from: top) else { return .fail("Bạn đã hủy quét.") }
-        return book(pages, "Quét tài liệu", m, "Đã lưu bản quét vào", "")
+        do { return book(try await scanned(), "Quét tài liệu", m, "Đã lưu bản quét vào", "") } catch { return .fail((error as? Stop)?.text ?? "Không quét được.") }
+    }
+
+    /// Các trang vừa quét bằng máy ảnh.
+    func scanned() async throws -> [Data] {
+        let top = try screen()
+        guard SystemPick.canScan else { throw Stop("Máy này không có trình quét giấy tờ.") }
+        guard let pages = await SystemPick.scan(from: top) else { throw Stop("Bạn đã hủy quét.") }
+        return pages
     }
 
     private func book(_ pages: [Data], _ what: String, _ m: LocalMatch, _ done: String, _ extra: String) -> Reply {
@@ -216,10 +223,10 @@ extension LocalRunner {
 
     // MARK: Nhiều máy
 
-    private static func also(_ n: Int) -> String { n > 0 ? " Đã nhờ \(n) máy khác làm cùng." : " Chưa có máy nào khác nhận được lệnh này nên chỉ làm trên iPhone." }
+    static func also(_ n: Int) -> String { n > 0 ? " Đã nhờ \(n) máy khác làm cùng." : " Chưa có máy nào khác nhận được lệnh này nên chỉ làm trên iPhone." }
 
     /// Nhờ máy tính chạy một lệnh trong bộ lệnh tại máy của nó.
-    private func onPC(_ phrase: String, _ done: String) async -> Reply {
+    func onPC(_ phrase: String, _ done: String) async -> Reply {
         guard app.link.online else { return .fail(Self.offline) }
         let r = await app.link.askPC(phrase)
         return r.ok ? Reply(text: done) : .fail(r.text)
@@ -236,16 +243,16 @@ extension LocalRunner {
         return Reply(text: "Đã gửi đoạn vừa copy sang " + (m.op == "pc" ? "máy tính." : phones.map(\.name).joined(separator: ", ") + "."))
     }
 
-    private func sendPhoto() async -> Reply {
+    func sendPhoto(shot: Bool = false) async -> Reply {
         guard active else { return .fail(Self.wake) }
         guard app.link.online else { return .fail(Self.offline) }
         do {
-            let file = try await LastPhoto.copy()
+            let file = try await LastPhoto.copy(screen: shot)
             app.link.send(file, to: "pc")
-            return Reply(text: "Đang gửi ảnh mới nhất trong thư viện sang máy tính.")
+            return Reply(text: "Đang gửi ảnh \(shot ? "chụp màn hình gần nhất" : "mới nhất trong thư viện") sang máy tính.")
         } catch LastPhoto.Problem.denied {
             return .fail("GlassAgent chưa được xem ảnh. Mở Cài đặt iPhone, Quyền riêng tư, Ảnh để bật.")
-        } catch { return .fail("Không thấy ảnh nào trong thư viện mà GlassAgent được xem.") }
+        } catch { return .fail(shot ? "Chưa có ảnh chụp màn hình nào trong máy." : "Không thấy ảnh nào trong thư viện mà GlassAgent được xem.") }
     }
 
     /// Dùng micro hoặc máy ảnh của iPhone cho máy tính. iOS chỉ cho chạy khi GlassAgent đang mở.

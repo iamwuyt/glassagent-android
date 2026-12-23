@@ -32,7 +32,7 @@ final class AssistantModel {
     @ObservationIgnored private unowned let app: AppModel
     @ObservationIgnored private let listener = Listener()
     @ObservationIgnored private let speaker = Speaker()
-    @ObservationIgnored private let events = EKEventStore()
+    @ObservationIgnored let events = EKEventStore()
     @ObservationIgnored private var history: [ChatTurn] = []
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var waiting: String?
@@ -265,7 +265,7 @@ final class AssistantModel {
         } catch { return Outcome(ok: false, text: "Không tạo được lời nhắc: \(error.localizedDescription)") }
     }
 
-    private func addEvent(_ title: String, _ start: Date, _ end: Date, _ place: String) async -> Outcome {
+    func addEvent(_ title: String, _ start: Date, _ end: Date, _ place: String) async -> Outcome {
         guard (try? await events.requestWriteOnlyAccessToEvents()) == true else {
             return Outcome(ok: false, text: "GlassAgent chưa được dùng Lịch. Mở Cài đặt iPhone, Quyền riêng tư, Lịch để bật.")
         }
@@ -277,7 +277,7 @@ final class AssistantModel {
         e.calendar = events.defaultCalendarForNewEvents
         do {
             try events.save(e, span: .thisEvent)
-            return Outcome(text: "Đã thêm vào lịch: \(title), \(spoken(start)).")
+            return Outcome(text: "Đã thêm vào lịch: \(title), \(spoken(start)).", undo: { [events] in try? events.remove(e, span: .thisEvent) })
         } catch { return Outcome(ok: false, text: "Không thêm được vào lịch: \(error.localizedDescription)") }
     }
 }

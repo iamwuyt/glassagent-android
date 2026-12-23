@@ -22,9 +22,10 @@ enum Kept {
     static func url(_ name: String) -> URL { URL.documentsDirectory.appending(path: name) }
 
     static func size(_ url: URL) -> String {
-        let n = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        return ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file)
+        size(bytes: (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
     }
+
+    static func size(bytes: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) }
 }
 
 /// Đọc ảnh và thu nhỏ mà không phải mở cả ảnh gốc vào bộ nhớ. Ảnh ra là JPEG đã xoay đúng chiều, không còn vị trí chụp.
@@ -72,6 +73,21 @@ final class SystemPick: NSObject, PHPickerViewControllerDelegate, @preconcurrenc
         return pages.map { ($0, me.missed) }
     }
 
+    /// Bản gốc của từng ảnh kèm tên, không thu nhỏ và không đổi định dạng.
+    static func originals(from top: UIViewController, limit: Int) async -> (files: [(name: String, data: Data)], missed: Int)? {
+        var config = PHPickerConfiguration()
+        config.selectionLimit = limit
+        config.selection = .ordered
+        config.filter = .images
+        config.preferredAssetRepresentationMode = .current
+        let picker = PHPickerViewController(configuration: config)
+        let me = SystemPick()
+        me.edge = nil
+        picker.delegate = me
+        let pages = await me.show(picker, on: top)
+        return pages.map { (Array(zip(me.names, $0)).map { (name: $0.0, data: $0.1) }, me.missed) }
+    }
+
     static var canScan: Bool { VNDocumentCameraViewController.isSupported }
 
     static func scan(from top: UIViewController) async -> [Data]? {
@@ -81,7 +97,9 @@ final class SystemPick: NSObject, PHPickerViewControllerDelegate, @preconcurrenc
         return await me.show(camera, on: top)
     }
 
-    private var edge = 2000
+    /// nil: giữ nguyên bản gốc.
+    private var edge: Int? = 2000
+    private var names: [String] = []
 
     private func show(_ c: UIViewController, on top: UIViewController) async -> [Data]? {
         await withCheckedContinuation { k in
@@ -109,8 +127,11 @@ final class SystemPick: NSObject, PHPickerViewControllerDelegate, @preconcurrenc
                 let raw: Data? = await withCheckedContinuation { k in
                     r.itemProvider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { d, _ in k.resume(returning: d) }
                 }
-                let page = await Task.detached { raw.flatMap { Shots.jpeg($0, edge: edge, quality: 0.82) } }.value
-                if let page { pages.append(page) } else { missed += 1 }
+                let page = await Task.detached { raw.flatMap { d in edge.map { Shots.jpeg(d, edge: $0, quality: 0.82) } ?? d } }.value
+                if let page {
+                    pages.append(page)
+                    names.append(r.itemProvider.suggestedName ?? "Ảnh \(pages.count)")
+                } else { missed += 1 }
             }
             finish(pages)
         }
@@ -133,17 +154,17 @@ final class SystemPick: NSObject, PHPickerViewControllerDelegate, @preconcurrenc
     }
 }
 
-/// Ảnh mới nhất trong thư viện, trừ ảnh chụp màn hình.
+/// Ảnh mới nhất trong thư viện: ảnh thường, hoặc ảnh chụp màn hình khi `screen`.
 enum LastPhoto {
     enum Problem: Error { case denied, none }
 
     /// Chép nguyên bản gốc ra thư mục tạm.
-    static func copy() async throws -> PickedFile {
+    static func copy(screen: Bool = false) async throws -> PickedFile {
         let right = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
         guard right == .authorized || right == .limited else { throw Problem.denied }
         let o = PHFetchOptions()
         o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        o.predicate = NSPredicate(format: "NOT ((mediaSubtypes & %d) != 0)", PHAssetMediaSubtype.photoScreenshot.rawValue)
+        o.predicate = NSPredicate(format: screen ? "(mediaSubtypes & %d) != 0" : "NOT ((mediaSubtypes & %d) != 0)", PHAssetMediaSubtype.photoScreenshot.rawValue)
         o.fetchLimit = 1
         guard let photo = PHAsset.fetchAssets(with: .image, options: o).firstObject,
               let file = PHAssetResource.assetResources(for: photo).first(where: { $0.type == .photo }) else { throw Problem.none }
@@ -165,7 +186,7 @@ final class Memo {
     @ObservationIgnored private var recorder: AVAudioRecorder?
     @ObservationIgnored private var interruption: NSObjectProtocol?
 
-    private static let file = URL.temporaryDirectory.appending(path: "ghi-am.m4a")
+    static let file = URL.temporaryDirectory.appending(path: "ghi-am.m4a")
 
     /// nil khi đã bắt đầu, hoặc lý do không ghi được.
     func begin() async -> String? {

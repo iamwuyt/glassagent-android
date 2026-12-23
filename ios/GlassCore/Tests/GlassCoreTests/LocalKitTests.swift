@@ -11,7 +11,8 @@ final class LocalKitTests: XCTestCase {
         let rules = try Data(contentsOf: Self.home.deletingLastPathComponent().appendingPathComponent("local-actions/rules.json"))
         let actions = try XCTUnwrap(LocalActions(json: rules))
         let label = try NSRegularExpression(pattern: #"^\s*case ("[0-9a-z]+"(?:, "[0-9a-z]+")*)"#, options: .anchorsMatchLines), one = try NSRegularExpression(pattern: #""([0-9a-z]+)""#)
-        var known: Set<String> = []
+        // "100" là hoàn tác, LocalRunner xử lý riêng trước khi chọn hàm.
+        var known: Set<String> = ["100"]
         for dir in ["App/Model", "GlassCore/Sources/GlassCore"] {
             let folder = Self.home.appendingPathComponent(dir)
             for file in try FileManager.default.contentsOfDirectory(atPath: folder.path) where file.hasSuffix(".swift") {

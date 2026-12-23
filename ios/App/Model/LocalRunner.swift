@@ -16,6 +16,12 @@ final class LocalRunner {
         static func fail(_ text: String) -> Reply { Reply(text: text, ok: false) }
     }
 
+    /// Lý do không làm được, để mọi nhóm trả lời theo cùng một cách.
+    struct Stop: Error {
+        let text: String
+        init(_ text: String) { self.text = text }
+    }
+
     private static let busyText = "Mình đang bận lái xe, lát gọi lại nhé"
     private static let water = "Uống nước", stretch = "Đứng dậy giãn cơ"
     private static let step = 10
@@ -30,6 +36,8 @@ final class LocalRunner {
     let memo = Memo()
     /// Cách trả lại các việc vừa làm.
     var undo = UndoList<Back>()
+    /// Từ trên thẻ từ vựng đang mở.
+    var card = ""
     /// Việc đang chờ phím tắt chạy xong mới tới lượt, vì iPhone chỉ mở được từng ứng dụng một.
     private var later: [Back] = []
     private var laterUntil = Date.distantPast
@@ -49,24 +57,32 @@ final class LocalRunner {
     }
 
     /// Lần hẹn vừa thêm hoặc vừa bỏ được tự nhớ, việc khác tự ghi vào `undo`.
-    private func remembering(_ name: String, _ job: () async -> Reply) async -> Reply {
+    func remembering(_ name: String, _ job: () async -> Reply) async -> Reply {
         let mark = undo.mark, before = LocalTimers.all, watch = LocalTimers.stopwatch
         let r = await job()
         guard r.ok, undo.mark == mark else { return r }
-        let now = LocalTimers.all
-        let added = Set(now.map(\.id)).subtracting(before.map(\.id)), kept = Set(now.map(\.id))
-        let gone = before.filter { !kept.contains($0.id) }
-        let watchChanged = LocalTimers.stopwatch != watch
-        guard !added.isEmpty || !gone.isEmpty || watchChanged else {
+        let watchChanged = LocalTimers.stopwatch != watch, back = timersBack(before)
+        guard back != nil || watchChanged else {
             undo.push(name, nil)
             return r
         }
         undo.push(name) {
-            LocalTimers.cancel { added.contains($0.id) }
-            for t in gone where t.every > 0 || t.at > Date() { await LocalTimers.put(t) }
+            await back?()
             if watchChanged { LocalTimers.stopwatch = watch }
         }
         return r
+    }
+
+    /// Cách trả các lần hẹn về như `before`; nil khi không có gì đổi.
+    func timersBack(_ before: [LocalTimer]) -> Back? {
+        let now = LocalTimers.all
+        let added = Set(now.map(\.id)).subtracting(before.map(\.id)), kept = Set(now.map(\.id))
+        let gone = before.filter { !kept.contains($0.id) }
+        guard !added.isEmpty || !gone.isEmpty else { return nil }
+        return {
+            LocalTimers.cancel { added.contains($0.id) }
+            for t in gone where t.lives { await LocalTimers.put(t) }
+        }
     }
 
     /// Chạy lần lượt, bước hỏng không chặn bước sau. Hoàn tác một lần là trả lại cả chuỗi.
@@ -88,9 +104,18 @@ final class LocalRunner {
         return { await self.work(m) }
     }
 
-    private func work(_ m: LocalMatch) async -> Reply {
+    /// nil: việc này không thuộc nhóm đang hỏi.
+    func attempt(_ job: () async throws -> Reply?) async -> Reply? {
+        do { return try await job() } catch let e as Stop { return .fail(e.text)
+        } catch let e as DayBook.Problem { return .fail(e.text)
+        } catch { return .fail("Không làm được: \(error.localizedDescription)") }
+    }
+
+    func work(_ said: LocalMatch) async -> Reply {
+        let m = said.turned
         if let r = await extra(m) { return r }
         if let r = await twoHundred(m) { return r }
+        if let r = await fiveHundred(m) { return r }
         if let s = AppleShortcut.of(m) { return await shortcut(s, m) }
         switch m.id {
         case "03": return brightness(m)
@@ -163,13 +188,17 @@ final class LocalRunner {
 
     /// Bước cần phím tắt trong một chuỗi việc: chỉ chạy khi người dùng đã tạo sẵn, không chen hướng dẫn vào giữa chuỗi.
     func shortcutStep(_ id: String, _ op: String, say: String, done: String) -> () async -> Reply {
-        let m = LocalMatch(id: id, name: actions?.names[id] ?? "", tier: "green", op: op)
+        shortcutStep(LocalMatch(id: id, name: actions?.names[id] ?? "", tier: "green", op: op), say: say, done: done)
+    }
+
+    func shortcutStep(_ m: LocalMatch, say: String, done: String) -> () async -> Reply {
+        let loud = m.id == "01" || m.id == "02"
         return {
             guard let s = AppleShortcut.of(m), self.app.settings.shortcuts.contains(s.name) else {
                 return .fail("việc này cần phím tắt. Bạn nói \"\(say)\" một lần để tạo, từ lần sau mình tự chạy.")
             }
-            let level = id == "02" ? Self.percent(AVAudioSession.sharedInstance().outputVolume) : nil
-            let input = id == "02" ? self.volume(m) : ""
+            let level = loud ? Self.percent(AVAudioSession.sharedInstance().outputVolume) : nil
+            let input = loud ? self.volume(m) : ""
             self.wait { _ = await self.start(s, input: input) }
             if let back = self.opposite(s, m, level) { self.undo.push(m.name, back) }
             return Reply(text: done)
@@ -237,7 +266,7 @@ final class LocalRunner {
 
     var active: Bool { UIApplication.shared.applicationState != .background }
 
-    private func enc(_ s: String) -> String {
+    func enc(_ s: String) -> String {
         var ok = CharacterSet.alphanumerics
         ok.insert(charactersIn: "-._~")
         return s.addingPercentEncoding(withAllowedCharacters: ok) ?? ""
@@ -338,7 +367,7 @@ final class LocalRunner {
         }
     }
 
-    private func said(_ text: String, _ how: LocalTimers.Sound, rings: Bool = false) -> Reply {
+    func said(_ text: String, _ how: LocalTimers.Sound, rings: Bool = false) -> Reply {
         switch how {
         case .silent: return .fail("Bạn cho phép GlassAgent gửi thông báo trong Cài đặt iPhone rồi nói lại nhé, nếu không mình không báo giờ được.")
         case .notification where rings: return Reply(text: text + " Máy chỉ báo bằng một thông báo ngắn, đang gạt im lặng thì không kêu.")
@@ -419,13 +448,18 @@ final class LocalRunner {
         return await open(["tel:" + tel], "Đã điền sẵn số \(tel), bạn bấm Gọi nhé.", "Máy này không gọi điện được.")
     }
 
+    /// Vị trí hiện tại. `exact` thì chờ GPS bắt rõ hơn.
+    func here(exact: Bool = false) async throws -> CLLocation {
+        do { return try await OneLocation().get(exact ? kCLLocationAccuracyBest : kCLLocationAccuracyHundredMeters) } catch {
+            throw Stop((error as? CLError)?.code == .denied ? "GlassAgent chưa được xem vị trí. Mở Cài đặt iPhone, Quyền riêng tư, Dịch vụ định vị để bật." : "Chưa lấy được vị trí, bạn thử lại nhé.")
+        }
+    }
+
     /// Mở bảng chia sẻ có sẵn liên kết bản đồ; người dùng tự chọn người nhận và bấm gửi.
     private func shareLocation() async -> Reply {
         guard active else { return .fail(Self.wake) }
         let place: CLLocation
-        do { place = try await OneLocation().get() } catch {
-            return .fail((error as? CLError)?.code == .denied ? "GlassAgent chưa được xem vị trí. Mở Cài đặt iPhone, Quyền riêng tư, Dịch vụ định vị để bật." : "Chưa lấy được vị trí, bạn thử lại nhé.")
-        }
+        do { place = try await here() } catch { return .fail((error as? Stop)?.text ?? "") }
         let link = String(format: "https://www.google.com/maps?q=%.5f,%.5f", locale: Locale(identifier: "en_US_POSIX"), place.coordinate.latitude, place.coordinate.longitude)
         let sheet = UIActivityViewController(activityItems: ["Vị trí của mình: \(link)"], applicationActivities: nil)
         guard let top = Self.top() else { return .fail("Không mở được bảng chia sẻ.") }
@@ -459,10 +493,10 @@ private final class OneLocation: NSObject, @preconcurrency CLLocationManagerDele
     private let manager = CLLocationManager()
     private var waiting: CheckedContinuation<CLLocation, Error>?
 
-    func get() async throws -> CLLocation {
+    func get(_ accuracy: CLLocationAccuracy) async throws -> CLLocation {
         try await withCheckedThrowingContinuation { c in
             waiting = c
-            manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            manager.desiredAccuracy = accuracy
             manager.delegate = self // gọi ngay locationManagerDidChangeAuthorization với quyền hiện có
         }
     }

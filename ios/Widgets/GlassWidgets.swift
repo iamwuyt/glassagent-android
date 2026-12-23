@@ -8,6 +8,8 @@ struct GlassWidgets: WidgetBundle {
     var body: some Widget {
         RunActivityWidget()
         LumiWidget()
+        TalkWidget()
+        PcRemoteWidget()
     }
 }
 
@@ -46,37 +48,5 @@ struct RunActivityWidget: Widget {
         } minimal: {
             StillLumi(mood: card.mood).frame(width: 24, height: 24)
         }
-    }
-}
-
-struct LumiEntry: TimelineEntry { let date: Date }
-
-struct LumiTimeline: TimelineProvider {
-    func placeholder(in context: Context) -> LumiEntry { LumiEntry(date: .now) }
-    func getSnapshot(in context: Context, completion: @escaping (LumiEntry) -> Void) { completion(LumiEntry(date: .now)) }
-    func getTimeline(in context: Context, completion: @escaping (Timeline<LumiEntry>) -> Void) {
-        completion(Timeline(entries: [LumiEntry(date: .now)], policy: .never))
-    }
-}
-
-/// Lumi trên màn hình chính hoặc màn hình khóa: chạm là mở app và nghe ngay.
-struct LumiWidget: Widget {
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "lumi", provider: LumiTimeline()) { _ in LumiFace() }
-            .configurationDisplayName("Lumi")
-            .description("Chạm để nói với Lumi.")
-            .supportedFamilies([.systemSmall, .accessoryCircular])
-            .contentMarginsDisabled()
-    }
-}
-
-private struct LumiFace: View {
-    @Environment(\.colorScheme) private var scheme
-
-    var body: some View {
-        StillLumi(mood: .happy).padding(4)
-            .containerBackground(scheme == .light ? Color.white : Color(hex: 0x0B0F17), for: .widget)
-            .widgetURL(URL(string: "glassagent://assistant"))
-            .accessibilityLabel("Nói với Lumi")
     }
 }

@@ -66,25 +66,53 @@ public enum Discovery {
         }
     }
 
-    static func scan(_ targets: [String], udpPort: Int, seconds: Double) -> [Found] {
+    private static func udp() -> Int32 {
         #if canImport(Darwin)
-        let fd = socket(AF_INET, SOCK_DGRAM, 0)
+        return socket(AF_INET, SOCK_DGRAM, 0)
         #else
-        let fd = socket(AF_INET, Int32(SOCK_DGRAM.rawValue), 0)
+        return socket(AF_INET, Int32(SOCK_DGRAM.rawValue), 0)
         #endif
+    }
+
+    /// Trả về false khi địa chỉ sai hoặc máy không cho gửi.
+    @discardableResult
+    private static func send(_ bytes: [UInt8], to host: String, port: Int, by fd: Int32) -> Bool {
+        var to = sockaddr_in()
+        to.sin_family = sa_family_t(AF_INET)
+        to.sin_port = in_port_t(UInt16(port)).bigEndian
+        guard inet_pton(AF_INET, host, &to.sin_addr) == 1 else { return false }
+        return withUnsafePointer(to: &to) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sendto(fd, bytes, bytes.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        } == bytes.count
+    }
+
+    /// Địa chỉ phát rộng của từng dải mạng, để gói đánh thức tới được máy đang tắt.
+    static func broadcasts(_ known: [String], own: [String]) -> [String] {
+        ["255.255.255.255"] + targets(known, own: own).filter { $0.hasSuffix(".254") }.map { $0.dropLast(3) + "255" }
+    }
+
+    /// Gửi gói đánh thức. `wide` là số lần phát rộng gửi đi được, `direct` là số lần gửi thẳng tới địa chỉ cũ của máy tính;
+    /// iPhone thường chỉ cho gửi thẳng.
+    public static func wake(_ packet: Data, known: [String]) -> (wide: Int, direct: Int) {
+        let fd = udp()
+        guard fd >= 0 else { return (0, 0) }
+        defer { close(fd) }
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &on, socklen_t(MemoryLayout<Int32>.size))
+        let bytes = [UInt8](packet)
+        func sent(_ list: [String]) -> Int { list.filter { send(bytes, to: $0, port: 9, by: fd) }.count }
+        return (sent(broadcasts(known, own: ownAddresses())), sent(known))
+    }
+
+    static func scan(_ targets: [String], udpPort: Int, seconds: Double) -> [Found] {
+        let fd = udp()
         guard fd >= 0 else { return [] }
         defer { close(fd) }
         var tv = timeval(tv_sec: 0, tv_usec: 100_000)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         let magic = Array("GLASSAGENT_DISCOVER".utf8)
         for (n, t) in targets.enumerated() {
-            var to = sockaddr_in()
-            to.sin_family = sa_family_t(AF_INET)
-            to.sin_port = in_port_t(UInt16(udpPort)).bigEndian
-            guard inet_pton(AF_INET, t, &to.sin_addr) == 1 else { continue }
-            _ = withUnsafePointer(to: &to) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { sendto(fd, magic, magic.count, 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
-            }
+            send(magic, to: t, port: udpPort, by: fd)
             // Gửi từ từ để bảng ARP của điện thoại không bị tràn.
             if n % 32 == 31 { usleep(10_000) }
         }

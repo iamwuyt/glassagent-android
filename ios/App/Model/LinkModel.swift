@@ -136,6 +136,9 @@ final class LinkModel {
 
     func name(of id: String) -> String { peers.first { $0.id == id }?.name ?? (id == "pc" ? pairing?.pcName ?? "PC" : "máy khác") }
 
+    /// Số byte mỗi giây truyền được tới PC; nil nếu PC không trả lời.
+    func speed() async -> Double? { await link.speed() }
+
     @discardableResult
     func pair(_ text: String) -> Bool {
         guard let p = Pairing.parse(text) else { return false }

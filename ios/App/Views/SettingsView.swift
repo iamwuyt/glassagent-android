@@ -1,5 +1,6 @@
 import ActivityKit
 import AVFoundation
+import Contacts
 import EventKit
 import GlassCore
 import Photos
@@ -165,8 +166,14 @@ private struct LookSections: View {
         } footer: { Text("Hiện khi PC hoặc Android đang làm việc cho iPhone. Chạm vào Lumi trên Mini-Bar cũng đổi được dáng.") }
         Section {
             Toggle("Lumi chào khi mở app", isOn: $app.settings.introOnOpen)
+            Toggle("Mắt Lumi nhìn theo ngón tay", isOn: $app.settings.lumiGaze)
+            Toggle("Lumi chuyển động thưa khi pin yếu", isOn: $app.settings.lumiEase)
             Button("Xem lại hướng dẫn 8 bước") { app.replayTour() }
         }
+        Section {
+            Toggle("Dùng một tay", isOn: $app.settings.oneHand)
+            Toggle("Rung thật nhẹ", isOn: $app.settings.softTouch)
+        } footer: { Text("Dùng một tay kéo giao diện xuống nửa dưới màn hình. Chạm vào khoảng trống phía trên để trả lại.") }
     }
 }
 
@@ -336,13 +343,15 @@ struct Right: Identifiable {
         let photos = PHPhotoLibrary.authorizationStatus(for: .addOnly)
         let reminders = EKEventStore.authorizationStatus(for: .reminder)
         let calendar = EKEventStore.authorizationStatus(for: .event)
+        let contacts = CNContactStore.authorizationStatus(for: .contacts)
         return [
             Right(name: "Micro", icon: "mic", use: "Nghe bạn nói với Lumi hoặc ra lệnh cho PC", state: mic == .granted ? .on : mic == .denied ? .off : .unasked),
             Right(name: "Nhận giọng nói", icon: "waveform", use: "Đổi lời nói thành chữ", state: speech == .authorized ? .on : speech == .notDetermined ? .unasked : .off),
             Right(name: "Máy ảnh", icon: "camera", use: "Quét mã QR, cho PC xem hình khi bạn bật", state: camera == .authorized ? .on : camera == .notDetermined ? .unasked : .off),
             Right(name: "Thêm ảnh", icon: "photo", use: "Lưu ảnh, video nhận từ máy khác", state: photos == .authorized ? .on : photos == .notDetermined ? .unasked : .off),
             Right(name: "Lời nhắc", icon: "checklist", use: "Tạo lời nhắc khi bạn nhờ", state: reminders == .fullAccess ? .on : reminders == .notDetermined ? .unasked : .off),
-            Right(name: "Lịch", icon: "calendar", use: "Thêm sự kiện khi bạn nhờ", state: calendar == .fullAccess || calendar == .writeOnly ? .on : calendar == .notDetermined ? .unasked : .off),
+            Right(name: "Lịch", icon: "calendar", use: "Thêm và xem sự kiện khi bạn nhờ", state: calendar == .fullAccess || calendar == .writeOnly ? .on : calendar == .notDetermined ? .unasked : .off),
+            Right(name: "Danh bạ", icon: "person.crop.circle", use: "Tìm số để gọi hoặc nhắn khi bạn nhờ", state: contacts == .notDetermined ? .unasked : [.denied, .restricted].contains(contacts) ? .off : .on),
             Right(name: "Thông báo", icon: "bell", use: "Báo việc xong hoặc cần duyệt", state: notes == .authorized || notes == .provisional ? .on : notes == .notDetermined ? .unasked : .off),
             Right(name: "Hoạt động trực tiếp", icon: "lock.iphone", use: "Tiến độ trên màn hình khóa", state: ActivityAuthorizationInfo().areActivitiesEnabled ? .on : .off),
         ]
@@ -648,6 +657,13 @@ private struct SafetySection: View {
                 }
                 // Tắt lớp bảo vệ thì cũng phải đúng là chủ máy.
                 Task { if await Owner.confirm("Xác nhận để tắt việc hỏi Face ID.") { app.settings.faceID = false } }
+            }))
+            Toggle("Khóa GlassAgent khi mở app", systemImage: "lock", isOn: Binding(get: { app.settings.appLock }, set: { on in
+                if on {
+                    if Owner.ready { app.settings.appLock = true } else { app.link.notice = "iPhone này chưa đặt mật mã nên chưa khóa được." }
+                    return
+                }
+                Task { if await Owner.confirm("Bỏ khóa GlassAgent") { app.settings.appLock = false } }
             }))
             Toggle("Báo khi xong việc hoặc cần duyệt", systemImage: "bell", isOn: $app.settings.notify)
         } footer: { Text("Áp dụng cho các việc iPhone giao sang PC. Bấm Cho phép trên màn hình khóa thì iPhone luôn bắt mở khóa trước. iOS cho app ngủ sau vài chục giây, nên việc rất dài có thể chỉ báo khi bạn mở lại app.") }

@@ -42,6 +42,9 @@ public struct DayBook: Codable, Equatable, Sendable {
     var page = Page()
     public var pdf: Pdf?
 
+    /// Danh sách cần mua, để ghim ra thông báo.
+    public var shopping: [String] { buy }
+
     public init() {}
 
     static func listed(_ items: [String]) -> String { items.enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: "\n") }

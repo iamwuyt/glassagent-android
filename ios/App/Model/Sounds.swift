@@ -22,6 +22,8 @@ final class Sounds {
     private var bell: AVAudioPlayer?
     /// Tiếng mưa hoặc tiếng ồn trắng, phát tiếp cả khi tắt màn hình.
     private var backdrop: AVAudioPlayer?
+    /// Máy đếm nhịp.
+    private var pulse: AVAudioPlayer?
     private var lastAt: [String: Date] = [:]
     /// Đang nghe micro, ghi âm, đổ chuông hoặc đọc câu trả lời: không phát gì để khỏi lẫn tiếng.
     private var holders: Set<Holder> = []
@@ -33,15 +35,21 @@ final class Sounds {
     func hold(_ h: Holder) {
         stop()
         backdrop?.pause()
+        pulse?.pause()
         holders.insert(h)
     }
 
     func release(_ h: Holder) {
         holders.remove(h)
-        if holders.isEmpty, let backdrop, openBackdrop() { backdrop.play() }
+        guard holders.isEmpty, steady, openBackdrop() else { return }
+        backdrop?.play()
+        pulse?.play()
     }
 
     // MARK: Tiếng nền
+
+    /// Đang có tiếng phát lặp, nên không được đổi loa về chế độ âm nền.
+    private var steady: Bool { backdrop != nil || pulse != nil }
 
     private func openBackdrop() -> Bool {
         let session = AVAudioSession.sharedInstance()
@@ -67,10 +75,36 @@ final class Sounds {
         return true
     }
 
+    /// Đếm `pace` nhịp mỗi phút cho tới khi tắt.
+    func beat(_ pace: Int) -> Bool {
+        guard holders.isEmpty, openBackdrop(), let p = try? AVAudioPlayer(data: Tones.wav(Tones.beat(pace))) else { return false }
+        pulse?.stop()
+        p.numberOfLoops = -1
+        pulse = p
+        return p.play()
+    }
+
+    /// Trả về true nếu máy đếm nhịp đang chạy.
+    @discardableResult
+    func stopBeat() -> Bool {
+        guard let b = pulse else { return false }
+        b.stop()
+        pulse = nil
+        return true
+    }
+
+    /// Tiếng trầm ở tai trái rồi tiếng cao ở tai phải.
+    func sides() -> Bool {
+        guard holders.isEmpty, openBackdrop(), let p = try? AVAudioPlayer(data: Tones.wav(Tones.sides(), channels: 2)) else { return false }
+        music?.stop()
+        music = p
+        return p.play()
+    }
+
     /// Một tiếng chuông pha lê. Người dùng gọi thẳng nên vẫn kêu khi đã tắt tiếng của Lumi.
     func chime() -> Bool {
         guard holders.isEmpty, UIApplication.shared.applicationState != .background, let p = try? AVAudioPlayer(data: Tones.wav(Tones.chime())) else { return false }
-        if backdrop == nil { try? AVAudioSession.sharedInstance().setCategory(.ambient) }
+        if !steady { try? AVAudioSession.sharedInstance().setCategory(.ambient) }
         music?.stop()
         music = p
         return p.play()
@@ -145,7 +179,7 @@ final class Sounds {
         #endif
         guard settings.soundOn, volume > 0, holders.isEmpty, UIApplication.shared.applicationState != .background else { return false }
         let session = AVAudioSession.sharedInstance()
-        if backdrop == nil, session.category != .ambient { try? session.setCategory(.ambient) }
+        if !steady, session.category != .ambient { try? session.setCategory(.ambient) }
         return true
     }
 }

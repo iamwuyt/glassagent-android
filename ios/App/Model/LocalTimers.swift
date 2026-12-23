@@ -9,7 +9,7 @@ import UserNotifications
 /// Hẹn giờ, báo thức và lời nhắc do GlassAgent giữ. Từ iOS 26 thì báo thức và hẹn giờ kêu như báo thức thật, kể cả khi
 /// máy đang im lặng; còn lại dùng thông báo.
 struct LocalTimer: Codable, Identifiable {
-    enum Kind: String, Codable { case alarm, timer, focus, rest, reminder }
+    enum Kind: String, Codable { case alarm, timer, focus, rest, reminder, later }
 
     var id = UUID()
     let kind: Kind
@@ -19,7 +19,13 @@ struct LocalTimer: Codable, Identifiable {
     var every = 0
     /// Đã giao cho hệ thống báo thức của iOS 26.
     var system = false
+    /// Nhắc vào ngày này hằng tháng, giờ lấy theo `at`. Tháng thiếu ngày thì nhắc vào ngày cuối tháng.
+    var month: Int?
+    /// Câu lệnh làm tiếp khi người dùng chạm vào thông báo.
+    var then: String?
 
+    /// Còn báo nữa không.
+    var lives: Bool { every > 0 || month != nil || at > Date() }
     var rings: Bool { kind == .alarm || kind == .timer }
 }
 
@@ -29,13 +35,13 @@ enum LocalTimers {
 
     private static let center = UNUserNotificationCenter.current()
     private static var list: [LocalTimer] {
-        get { (Disk.load("timers", as: [LocalTimer].self) ?? []).filter { $0.every > 0 || $0.at > Date() } }
+        get { (Disk.load("timers", as: [LocalTimer].self) ?? []).filter(\.lives) }
         set { Disk.save("timers", newValue) }
     }
 
     /// Trả về cách máy sẽ báo, để câu trả lời nói đúng điều người dùng sẽ nghe thấy.
-    static func add(_ kind: LocalTimer.Kind, _ label: String, at: Date, every: Int = 0) async -> Sound {
-        await put(LocalTimer(kind: kind, label: label, at: at, every: every))
+    static func add(_ kind: LocalTimer.Kind, _ label: String, at: Date, every: Int = 0, month: Int? = nil, then: String? = nil) async -> Sound {
+        await put(LocalTimer(kind: kind, label: label, at: at, every: every, month: month, then: then))
     }
 
     static var all: [LocalTimer] { list }
@@ -48,18 +54,63 @@ enum LocalTimers {
         if t.kind == .focus { note(t.id, from: focus[t.id.uuidString]?.first ?? Date(), to: t.at) }
         if t.rings, await ring(t) {
             t.system = true
-            list.append(t)
+            hold(t)
             return .alarm
         }
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return .silent }
+        guard await schedule(t) else { return .silent }
+        hold(t)
+        return .notification
+    }
+
+    private static func hold(_ t: LocalTimer) { list = list.filter { $0.id != t.id } + [t] }
+
+    private static func schedule(_ t: LocalTimer) async -> Bool {
         let c = UNMutableNotificationContent()
         c.title = "Lumi"
-        c.body = t.kind == .reminder ? t.label : t.kind == .alarm ? "Đến giờ báo thức." : "Hết giờ: \(t.label)."
+        switch t.kind {
+        case .reminder: c.body = t.label
+        case .alarm: c.body = "Đến giờ báo thức."
+        case .later: c.body = "\(t.label): chạm để mình \(t.then ?? "làm tiếp")."
+        default: c.body = "Hết giờ: \(t.label)."
+        }
         c.sound = .default
-        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, t.every >= 60 ? Double(t.every) : t.at.timeIntervalSinceNow), repeats: t.every >= 60)
-        guard (try? await center.add(UNNotificationRequest(identifier: t.id.uuidString, content: c, trigger: trigger))) != nil else { return .silent }
-        list.append(t)
-        return .notification
+        if let then = t.then { c.userInfo = ["then": then] }
+        for (i, trigger) in triggers(t).enumerated() {
+            guard (try? await center.add(UNNotificationRequest(identifier: ids(t)[i], content: c, trigger: trigger))) != nil else { return false }
+        }
+        return true
+    }
+
+    private static let monthsAhead = 12, day = 86400
+
+    /// Mã các thông báo của một lần hẹn.
+    private static func ids(_ t: LocalTimer) -> [String] { [t.id.uuidString] + (1..<monthsAhead).map { "\(t.id.uuidString)-\($0)" } }
+
+    private static func triggers(_ t: LocalTimer) -> [UNNotificationTrigger] {
+        let cal = Calendar.local
+        var at = cal.dateComponents([.hour, .minute], from: t.at)
+        if let day = t.month {
+            guard day > 28 else {
+                at.day = day
+                return [UNCalendarNotificationTrigger(dateMatching: at, repeats: true)]
+            }
+            // iPhone bỏ qua tháng không có ngày 29, 30, 31, nên đặt sẵn từng tháng một.
+            var next = Date()
+            return (0..<monthsAhead).map { _ in
+                next = LocalClock.monthly(day, hour: at.hour ?? 9, minute: at.minute ?? 0, now: next, cal)
+                return UNCalendarNotificationTrigger(dateMatching: cal.dateComponents([.year, .month, .day, .hour, .minute], from: next), repeats: false)
+            }
+        }
+        // Lặp hằng ngày thì bám theo giờ đồng hồ, không đếm 24 tiếng từ lúc đặt.
+        if t.every == day { return [UNCalendarNotificationTrigger(dateMatching: at, repeats: true)] }
+        return [UNTimeIntervalNotificationTrigger(timeInterval: max(1, t.every >= 60 ? Double(t.every) : t.at.timeIntervalSinceNow), repeats: t.every >= 60)]
+    }
+
+    /// Đặt thêm các tháng sau cho lời nhắc vào ngày 29, 30, 31. Gọi mỗi khi mở app.
+    static func refill() {
+        let long = list.filter { ($0.month ?? 0) > 28 }
+        Task { for t in long { _ = await schedule(t) } }
     }
 
     /// Trả về số mục đã hủy.
@@ -68,7 +119,7 @@ enum LocalTimers {
         let gone = list.filter(which)
         for t in gone {
             if t.kind == .focus, let from = focus[t.id.uuidString]?.first { note(t.id, from: from, to: Date()) }
-            center.removePendingNotificationRequests(withIdentifiers: [t.id.uuidString])
+            center.removePendingNotificationRequests(withIdentifiers: ids(t))
             #if canImport(AlarmKit)
             if #available(iOS 26, *), t.system { try? AlarmManager.shared.cancel(id: t.id) }
             #endif

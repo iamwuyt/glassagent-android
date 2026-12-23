@@ -1,5 +1,6 @@
 import GlassCore
 import SwiftUI
+import WidgetKit
 
 struct RootView: View {
     enum Sheet: String, Identifiable { case history, settings, files, sound, bug; var id: String { rawValue } }
@@ -16,8 +17,10 @@ struct RootView: View {
         ZStack {
             Backdrop(theme: app.wallpaper)
             VStack(spacing: 0) {
+                if app.settings.oneHand { Reach { app.settings.oneHand = false } }
                 TopBar(openHistory: { open(.history) }, openSettings: { page = .model; open(.settings) })
                 if let run = LiveRun.front(link.runs) { MiniBar(run: run).transition(.move(edge: .top).combined(with: .opacity)) }
+                PinnedNote()
                 MemoBar()
                 if let html = app.current.html { WebPanel(html: html) }
                 if app.current.messages.isEmpty { EmptyState(openFiles: { sheet = .files }) } else { Transcript() }
@@ -70,10 +73,17 @@ struct RootView: View {
             page = .log
             sheet = .settings
         }
+        .onChange(of: app.showSound) { sheet = .sound }
+        .onChange(of: app.typing) { sheet = nil }
+        .animation(.default, value: app.settings.oneHand)
+        .animation(.default, value: app.settings.miniNote)
         .onChange(of: app.calm) { _, now in if now != nil { sheet = nil } }
         .onChange(of: app.touring) { _, on in if on { sheet = nil } }
         .onChange(of: app.busy) { _, on in if on { app.skipWelcome() } }
-        .onChange(of: link.online) { _, on in if on { sounds.sfx("lan_sync") } }
+        .onChange(of: link.online) { _, on in
+            if on { sounds.sfx("lan_sync") }
+            WidgetCenter.shared.reloadTimelines(ofKind: "pc")
+        }
         #if DEBUG
         .onAppear { if let s = Demo.sheet { sheet = s } }
         .overlay { if Demo.name == "live" { LockScreenDemo() } }
@@ -103,6 +113,38 @@ struct RootView: View {
     private func open(_ s: Sheet) {
         sounds.sfx("glass_slide")
         sheet = s
+    }
+}
+
+/// Khoảng trống phía trên khi dùng một tay; chạm vào là trả về đầy màn hình.
+private struct Reach: View {
+    let close: () -> Void
+
+    var body: some View {
+        // Chia đôi phần còn lại với nội dung bên dưới, nên bàn phím mở ra thì khoảng này tự hẹp lại.
+        Color.clear.frame(maxHeight: UIScreen.main.bounds.height / 2).contentShape(Rectangle())
+            .onTapGesture(perform: close)
+            .accessibilityAddTraits(.isButton).accessibilityLabel("Trả giao diện về đầy màn hình")
+    }
+}
+
+/// Ghi chú người dùng nhờ ghim.
+private struct PinnedNote: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if !app.settings.miniNote.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: "pin.fill").font(.caption).foregroundStyle(Color.lumiOrange)
+                Text(app.settings.miniNote).font(.footnote).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                Button { app.settings.miniNote = "" } label: { Image(systemName: "xmark").font(.caption2.weight(.semibold)).frame(width: 32, height: 32).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel("Bỏ ghim")
+            }
+            .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
+            .glass(RoundedRectangle(cornerRadius: 18))
+            .padding(.horizontal, 14).padding(.top, 8)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
     }
 }
 

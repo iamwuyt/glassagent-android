@@ -33,7 +33,7 @@ enum PhotoEdit {
         return c.makeImage()
     }
 
-    private static func canvas(_ w: Int, _ h: Int) -> CGContext? {
+    static func canvas(_ w: Int, _ h: Int) -> CGContext? {
         let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
         c?.interpolationQuality = .high
         return c

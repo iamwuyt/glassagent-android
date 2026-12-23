@@ -68,6 +68,7 @@ struct Composer: View {
             plusMenu
             TextField("", text: $app.draft, prompt: Text(hint).foregroundStyle(Color.primary.opacity(0.8)), axis: .vertical)
                 .font(.subheadline).lineLimit(1...6).focused($focused).padding(.vertical, 18)
+                .onChange(of: app.typing) { focused = true }
                 .accessibilityLabel(hint)
             sendRing.frame(height: 56).padding(.leading, 6)
         }

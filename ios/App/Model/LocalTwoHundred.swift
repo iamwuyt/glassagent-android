@@ -59,12 +59,9 @@ extension LocalRunner {
         return URLSession(configuration: c)
     }()
 
-    /// Lý do không làm được, để cả nhóm trả lời theo cùng một cách.
-    private struct Stop: Error { let text: String }
-
     /// nil: không thuộc nhóm này.
     func twoHundred(_ m: LocalMatch) async -> Reply? {
-        do {
+        await attempt {
             switch m.id {
             case "101": return try await mergePDF(m)
             case "110": return try await aboutPDF()
@@ -77,7 +74,7 @@ extension LocalRunner {
                 Clips.writeSecret(DayBook.password())
                 return Reply(text: "Đã tạo mật khẩu 16 ký tự, bạn dán vào chỗ cần dùng và lưu lại ngay nhé. Mật khẩu chỉ nằm trong clipboard của iPhone 10 phút: mình không hiện, không ghi lại và không gửi sang máy khác.")
             case "138": return try await alive(m.args["site"] ?? "")
-            case "139": return await unlink()
+            case "139", "420": return await unlink()
             case "145":
                 guard active else { return .fail(Self.wake) }
                 let id = UUID().uuidString.lowercased(), items = Clips.items
@@ -85,7 +82,7 @@ extension LocalRunner {
                 undo.push(m.name) { Clips.items = items }
                 return Reply(text: "Đã tạo và chép mã \(id)")
             case "146": return try unix(m)
-            case "153", "173", "175": return Reply(text: Self.byHand(m))
+            case "153", "173", "175": return Reply(text: LocalRunner.byHand(m))
             case "155", "156", "157", "158", "160", "163", "164": return try comfort(m)
             case "161", "162", "165", "167", "168": return try daily(m)
             case "166":
@@ -99,26 +96,24 @@ extension LocalRunner {
             case "191", "192", "193", "194", "195", "196", "197", "198", "199", "200": return try await admin(m)
             default: return nil
             }
-        } catch let e as Stop { return .fail(e.text)
-        } catch let e as DayBook.Problem { return .fail(e.text)
-        } catch { return .fail("Không làm được: \(error.localizedDescription)") }
+        }
     }
 
     // MARK: Tài liệu và mã
 
-    private func screen() throws -> UIViewController {
-        guard active, let top = Self.top() else { throw Stop(text: Self.wake) }
+    func screen() throws -> UIViewController {
+        guard active, let top = Self.top() else { throw Stop(Self.wake) }
         return top
     }
 
-    private func pdfs(many: Bool) async throws -> [URL] {
-        guard let files = await FilePick.open([.pdf], many: many, on: try screen()), !files.isEmpty else { throw Stop(text: "Bạn chưa chọn tệp nào.") }
+    func pdfs(many: Bool) async throws -> [URL] {
+        guard let files = await FilePick.open([.pdf], many: many, on: try screen()), !files.isEmpty else { throw Stop("Bạn chưa chọn tệp nào.") }
         return files
     }
 
     private func mergePDF(_ m: LocalMatch) async throws -> Reply {
         let files = try await pdfs(many: true)
-        guard files.count > 1 else { throw Stop(text: "Bạn chọn từ hai tệp PDF trở lên để gộp nhé.") }
+        guard files.count > 1 else { throw Stop("Bạn chọn từ hai tệp PDF trở lên để gộp nhé.") }
         let sorted = files.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         let to = Kept.url(Kept.name("Gộp", "pdf"))
         let pages = try await Task.detached { try Papers.merge(sorted, to: to) }.value
@@ -139,7 +134,7 @@ extension LocalRunner {
             new = LocalText.sortLines(old, down: m.op == "za")
             (done, same) = ("Đã xếp theo \(m.op == "za" ? "Z đến A" : "A đến Z"), sẵn sàng để dán:", "Các dòng đã đúng thứ tự rồi.")
         case "142":
-            guard let v = LocalText.json(old, pretty: true) else { throw Stop(text: "Đoạn vừa copy không phải JSON đúng cú pháp.") }
+            guard let v = LocalText.json(old, pretty: true) else { throw Stop("Đoạn vừa copy không phải JSON đúng cú pháp.") }
             new = v
             (done, same) = ("Đã xếp lại JSON cho dễ đọc, sẵn sàng để dán:", "JSON này đã gọn đẹp rồi.")
         default:
@@ -147,11 +142,11 @@ extension LocalRunner {
             switch m.op {
             case "enc64": (new, done) = (LocalText.toBase64(old), "Đã mã hóa Base64, sẵn sàng để dán:")
             case "dec64":
-                guard let v = LocalText.fromBase64(old) else { throw Stop(text: "Đoạn vừa copy không phải Base64 của một đoạn chữ.") }
+                guard let v = LocalText.fromBase64(old) else { throw Stop("Đoạn vừa copy không phải Base64 của một đoạn chữ.") }
                 (new, done) = (v, "Đã giải mã Base64, sẵn sàng để dán:")
             case "encurl": (new, done) = (LocalText.toUrl(old), "Đã mã hóa URL, sẵn sàng để dán:")
             default:
-                guard let v = LocalText.fromUrl(old) else { throw Stop(text: "Đoạn vừa copy có mã URL bị hỏng.") }
+                guard let v = LocalText.fromUrl(old) else { throw Stop("Đoạn vừa copy có mã URL bị hỏng.") }
                 (new, done) = (v, "Đã giải mã URL, sẵn sàng để dán:")
             }
         }
@@ -164,7 +159,7 @@ extension LocalRunner {
 
     private func unix(_ m: LocalMatch) throws -> Reply {
         guard let said = m.args["stamp"] ?? (active ? Clips.read() : nil), let seconds = LocalText.unixSeconds(said) else {
-            throw Stop(text: "Mốc Unix có 10 chữ số (giây) hoặc 13 chữ số (mili giây). Bạn copy đúng số đó rồi ra lệnh lại nhé.")
+            throw Stop("Mốc Unix có 10 chữ số (giây) hoặc 13 chữ số (mili giây). Bạn copy đúng số đó rồi ra lệnh lại nhé.")
         }
         let at = Date(timeIntervalSince1970: seconds), c = Calendar.local.dateComponents([.year, .month, .day, .hour, .minute, .second], from: at)
         let clock = String(format: "%02d:%02d:%02d", c.hour!, c.minute!, c.second!)
@@ -181,15 +176,15 @@ extension LocalRunner {
         // Ghi lại điểm ảnh thôi nên vị trí, tên máy và mọi thông tin ẩn không đi theo.
         case "121": (tail, change, done) = ("sạch", { $0 }, { "Đã xóa vị trí, tên máy và mọi thông tin ẩn trong \($0) ảnh" })
         case "124":
-            guard shape.count == 2, shape[0] > 0, shape[1] > 0 else { throw Stop(text: "Bạn nói rõ tỷ lệ, ví dụ: \"cắt ảnh vuông\" hoặc \"cắt ảnh 16:9\".") }
+            guard shape.count == 2, shape[0] > 0, shape[1] > 0 else { throw Stop("Bạn nói rõ tỷ lệ, ví dụ: \"cắt ảnh vuông\" hoặc \"cắt ảnh 16:9\".") }
             let (w, h) = (shape[0], shape[1])
             (tail, change, done) = ("\(w)x\(h)", { PhotoEdit.middle($0, w, h) }, { "Đã cắt \($0) ảnh theo tỷ lệ \(w):\(h), lấy phần giữa" })
         case "126": (tail, change, done) = ("đen trắng", { PhotoEdit.gray($0) }, { "Đã đổi \($0) ảnh sang đen trắng" })
         default:
-            guard let name = PhotoEdit.spots[spot]?.name else { throw Stop(text: "Bạn nói rõ chỗ cần che, ví dụ: \"làm mờ góc trên bên phải ảnh\" hoặc \"làm mờ phần dưới ảnh\".") }
+            guard let name = PhotoEdit.spots[spot]?.name else { throw Stop("Bạn nói rõ chỗ cần che, ví dụ: \"làm mờ góc trên bên phải ảnh\" hoặc \"làm mờ phần dưới ảnh\".") }
             (tail, change, done) = ("đã che", { PhotoEdit.hide($0, spot) }, { "Đã che \(name) của \($0) ảnh" })
         }
-        guard let picked = await SystemPick.images(from: try screen(), limit: 30, edge: 4096) else { throw Stop(text: "Bạn chưa chọn ảnh nào.") }
+        guard let picked = await SystemPick.images(from: try screen(), limit: 30, edge: 4096) else { throw Stop("Bạn chưa chọn ảnh nào.") }
         var made: [URL] = [], missed = picked.missed, first: Data?
         for (i, raw) in picked.pages.enumerated() {
             let new = await Task.detached { PhotoEdit.apply(raw, change) }.value
@@ -201,7 +196,7 @@ extension LocalRunner {
             made.append(to)
             first = first ?? new
         }
-        guard !made.isEmpty else { throw Stop(text: "Không đọc được ảnh nào.") }
+        guard !made.isEmpty else { throw Stop("Không đọc được ảnh nào.") }
         let gone = made
         undo.push(m.name) { gone.forEach { try? FileManager.default.removeItem(at: $0) } }
         let text = "\(done(made.count)), để ở \(Kept.place). Ảnh gốc giữ nguyên." + (missed > 0 ? " Có \(missed) ảnh bị hỏng nên mình bỏ qua." : "")
@@ -210,10 +205,10 @@ extension LocalRunner {
     }
 
     private func photoGrid(_ m: LocalMatch) async throws -> Reply {
-        guard let picked = await SystemPick.images(from: try screen(), limit: 4, edge: 2400) else { throw Stop(text: "Bạn chưa chọn ảnh nào.") }
-        guard picked.pages.count == 4 else { throw Stop(text: "Bạn chọn đúng 4 ảnh để ghép lưới 2x2 nhé, vừa rồi là \(picked.pages.count).") }
+        guard let picked = await SystemPick.images(from: try screen(), limit: 4, edge: 2400) else { throw Stop("Bạn chưa chọn ảnh nào.") }
+        guard picked.pages.count == 4 else { throw Stop("Bạn chọn đúng 4 ảnh để ghép lưới 2x2 nhé, vừa rồi là \(picked.pages.count).") }
         let to = Kept.url(Kept.name("Ảnh lưới", "jpg"))
-        guard let sheet = await Task.detached(operation: { PhotoEdit.grid(picked.pages) }).value, (try? sheet.write(to: to, options: .atomic)) != nil else { throw Stop(text: "Không ghép được các ảnh này.") }
+        guard let sheet = await Task.detached(operation: { PhotoEdit.grid(picked.pages) }).value, (try? sheet.write(to: to, options: .atomic)) != nil else { throw Stop("Không ghép được các ảnh này.") }
         undo.push(m.name) { try? FileManager.default.removeItem(at: to) }
         return Reply(text: "Đã ghép 4 ảnh thành lưới 2x2: \(to.lastPathComponent), nằm trong \(Kept.place).", image: Pictures.save(sheet))
     }
@@ -228,7 +223,7 @@ extension LocalRunner {
     }
 
     private func alive(_ site: String) async throws -> Reply {
-        guard let url = URL(string: "https://" + site), url.host() != nil else { throw Stop(text: "\(site) không phải tên trang web hợp lệ.") }
+        guard let url = URL(string: "https://" + site), url.host() != nil else { throw Stop("\(site) không phải tên trang web hợp lệ.") }
         func ask(_ kind: String) async throws -> Int {
             var r = URLRequest(url: url)
             r.httpMethod = kind
@@ -242,10 +237,10 @@ extension LocalRunner {
             if code >= 400 { code = try await ask("GET") } // nhiều trang không nhận kiểu hỏi HEAD
         } catch let e as URLError {
             switch e.code {
-            case .timedOut: throw Stop(text: "\(site) không trả lời sau 10 giây.")
+            case .timedOut: throw Stop("\(site) không trả lời sau 10 giây.")
             case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot, .secureConnectionFailed:
-                throw Stop(text: "Không vào được \(site): chứng chỉ bảo mật của trang bị lỗi.")
-            default: throw Stop(text: "Không vào được \(site): sai tên miền, trang đang sập hoặc máy mất mạng.")
+                throw Stop("Không vào được \(site): chứng chỉ bảo mật của trang bị lỗi.")
+            default: throw Stop("Không vào được \(site): sai tên miền, trang đang sập hoặc máy mất mạng.")
             }
         }
         if code < 400 { return Reply(text: "\(site) đang sống, trả lời sau \(Int(Date().timeIntervalSince(from) * 1000)) ms (mã \(code)).") }
@@ -253,7 +248,7 @@ extension LocalRunner {
         return Reply(text: "\(site) có trả lời nhưng đang báo lỗi \(code)" + (code >= 500 ? ", máy chủ của trang gặp sự cố." : "."))
     }
 
-    private func unlink() async -> Reply {
+    func unlink() async -> Reply {
         guard app.link.pairing != nil else { return Reply(text: "iPhone này đang không nối với máy nào.") }
         guard active else { return .fail(Self.wake) }
         guard await ask.allowed(.init(text: "Ngắt kết nối và quên máy tính đã ghép. Muốn nối lại phải quét mã QR mới. Việc này không hoàn tác được.")) else { return .fail("Bạn không cho phép nên mình chưa làm gì cả.") }
@@ -284,11 +279,11 @@ extension LocalRunner {
         case "155":
             let names = ["rain": "tiếng mưa", "white": "tiếng ồn trắng"]
             guard let name = names[m.op] else { return Reply(text: sounds.stopAmbient() ? "Đã tắt tiếng nền." : "Hiện không có tiếng nền nào đang phát.") }
-            guard sounds.ambient(m.op) else { throw Stop(text: "Bạn mở GlassAgent lên rồi ra lệnh lại nhé, máy đang bận loa hoặc app đang ở nền.") }
+            guard sounds.ambient(m.op) else { throw Stop("Bạn mở GlassAgent lên rồi ra lệnh lại nhé, máy đang bận loa hoặc app đang ở nền.") }
             undo.push(m.name) { sounds.stopAmbient() }
             return Reply(text: "Đang phát \(name), tắt màn hình vẫn kêu. Nói \"tắt \(name)\" để dừng.")
         case "156":
-            guard sounds.chime() else { throw Stop(text: "Máy đang bận loa nên chưa phát được tiếng chuông, bạn thử lại nhé.") }
+            guard sounds.chime() else { throw Stop("Máy đang bận loa nên chưa phát được tiếng chuông, bạn thử lại nhé.") }
             return Reply(text: "Đã rung một tiếng chuông pha lê.")
         case "157":
             if m.op == "off" {
@@ -296,7 +291,7 @@ extension LocalRunner {
                 Awake.letGo()
                 return Reply(text: on ? "Màn hình sẽ tự tắt như bình thường." : "Hiện mình không giữ màn hình sáng.")
             }
-            guard active else { throw Stop(text: Self.wake) }
+            guard active else { throw Stop(Self.wake) }
             let seconds = Int(m.args["sec"] ?? "") ?? 1800
             Awake.hold(seconds: seconds)
             undo.push(m.name) { Awake.letGo() }
@@ -319,14 +314,14 @@ extension LocalRunner {
             }
             func n(_ key: String) -> Int { Double(m.args[key] ?? "").map { Int($0) } ?? 0 }
             let work = n("work"), rest = n("rest"), rounds = n("n")
-            guard (5...600).contains(work), (5...600).contains(rest), (1...50).contains(rounds) else { throw Stop(text: "Mỗi lượt tập hoặc nghỉ từ 5 đến 600 giây, tối đa 50 hiệp nhé.") }
+            guard (5...600).contains(work), (5...600).contains(rest), (1...50).contains(rounds) else { throw Stop("Mỗi lượt tập hoặc nghỉ từ 5 đến 600 giây, tối đa 50 hiệp nhé.") }
             return try show(.workout(work: work, rest: rest, rounds: rounds),
                             "Bắt đầu \(rounds) hiệp, mỗi hiệp \(work) giây tập và \(rest) giây nghỉ, hết khoảng \(LocalClock.spokenLength((work + rest) * rounds - rest)).")
         }
     }
 
-    private func show(_ view: CalmView, _ text: String) throws -> Reply {
-        guard active else { throw Stop(text: Self.wake) }
+    func show(_ view: CalmView, _ text: String) throws -> Reply {
+        guard active else { throw Stop(Self.wake) }
         app.calm = view
         return Reply(text: text)
     }
@@ -334,28 +329,31 @@ extension LocalRunner {
     // MARK: Sổ tay
 
     private func daily(_ m: LocalMatch) throws -> Reply {
-        let before = Disk.load("so-tay", as: DayBook.self) ?? DayBook()
-        var book = before
-        let text = try book.apply(m, now: Date())
-        if book != before {
-            Disk.save("so-tay", book)
-            // Trả lại đúng mục vừa sửa, không đụng tới các mục khác.
-            undo.push(m.name) {
-                var now = Disk.load("so-tay", as: DayBook.self) ?? DayBook()
-                now.restore(m.id, from: before)
-                Disk.save("so-tay", now)
-            }
-        }
+        let text = try booked(m.name) { try $0.apply(m, now: Date()) }
         if m.id == "168", m.op == "done" { sounds.sfx("done") }
         return Reply(text: text)
     }
+
+    /// Sửa sổ tay và nhớ cách trả lại đúng mục vừa sửa, không đụng tới các mục khác.
+    func booked<T>(_ name: String, _ edit: (inout DayBook) throws -> T) rethrows -> T {
+        let before = Self.dayBook
+        var book = before
+        let out = try edit(&book)
+        guard book != before else { return out }
+        let after = book
+        Disk.save("so-tay", after)
+        undo.push(name) { Disk.save("so-tay", Self.dayBook.giving(back: before, changedTo: after)) }
+        return out
+    }
+
+    static var dayBook: DayBook { Disk.load("so-tay", over: DayBook()) }
 
     // MARK: Quét mã
 
     private func scanCode(_ m: LocalMatch) async throws -> Reply {
         let top = try screen()
-        guard await AVCaptureDevice.requestAccess(for: .video) else { throw Stop(text: "GlassAgent chưa được dùng máy ảnh. Mở Cài đặt iPhone để cấp quyền.") }
-        guard let found = await CodeScan.read(on: top) else { throw Stop(text: "Bạn đã đóng máy quét.") }
+        guard await AVCaptureDevice.requestAccess(for: .video) else { throw Stop("GlassAgent chưa được dùng máy ảnh. Mở Cài đặt iPhone để cấp quyền.") }
+        guard let found = await CodeScan.read(on: top) else { throw Stop("Bạn đã đóng máy quét.") }
         let items = Clips.items
         Clips.write(found)
         undo.push(m.name) { Clips.items = items }
@@ -366,7 +364,7 @@ extension LocalRunner {
 
     /// iPhone gửi đúng câu lệnh mà bộ lệnh tại máy của PC hiểu, nên PC tự kiểm tra an toàn và không câu nào chuyển cho AI.
     private func remote(_ m: LocalMatch) async throws -> Reply {
-        guard app.link.online else { throw Stop(text: Self.offline) }
+        guard app.link.online else { throw Stop(Self.offline) }
         let n = m.args["n"]
         let phrase: String
         switch m.id {
@@ -398,8 +396,8 @@ extension LocalRunner {
             return Reply(text: r.text, ok: r.ok)
         }
         let seconds = Int(m.args["sec"] ?? "") ?? 0
-        guard (60...24 * 3600).contains(seconds) else { throw Stop(text: "Bạn hẹn từ 1 phút đến 24 giờ nhé.") }
-        guard active else { throw Stop(text: Self.wake) }
+        guard (60...24 * 3600).contains(seconds) else { throw Stop("Bạn hẹn từ 1 phút đến 24 giờ nhé.") }
+        guard active else { throw Stop(Self.wake) }
         let length = LocalClock.spokenLength(seconds)
         sounds.sfx("ask")
         guard await ask.allowed(.init(text: "Tắt \(app.link.name(of: "pc")) sau \(length). Tới giờ Windows đóng hết ứng dụng, việc chưa lưu sẽ mất.")) else {
@@ -414,7 +412,7 @@ extension LocalRunner {
         let r = await app.link.askPC("chụp màn hình gửi về điện thoại")
         guard r.ok else { return .fail(r.text) }
         guard let raw = Data(base64Encoded: r.image, options: .ignoreUnknownCharacters), let shown = Pictures.save(raw) else {
-            throw Stop(text: "Máy tính không gửi được ảnh màn hình. Bạn kiểm tra máy tính đã nối bằng mã QR mới chưa nhé.")
+            throw Stop("Máy tính không gửi được ảnh màn hình. Bạn kiểm tra máy tính đã nối bằng mã QR mới chưa nhé.")
         }
         let to = Kept.url(Kept.name("Màn hình máy tính", "jpg"))
         guard (try? raw.write(to: to, options: .atomic)) != nil else { return Reply(text: r.text, image: shown) }
@@ -440,7 +438,7 @@ extension LocalRunner {
             undo.push(m.name) { [app] in app.settings.soundOn = before }
             return Reply(text: on ? "Đã bật lại tiếng của Lumi." : "Đã tắt mọi tiếng của Lumi. Chuông hẹn giờ vẫn kêu.")
         case "194":
-            guard let name = Sounds.timbres.first(where: { $0.0 == m.op })?.1 else { throw Stop(text: "Không có chất âm này.") }
+            guard let name = Sounds.timbres.first(where: { $0.0 == m.op })?.1 else { throw Stop("Không có chất âm này.") }
             let before = app.settings.soundTimbre
             app.settings.soundTimbre = m.op
             undo.push(m.name) { [app] in app.settings.soundTimbre = before }
@@ -452,13 +450,13 @@ extension LocalRunner {
         case "196": return try backup(m)
         case "197": return try await bringIn()
         case "198":
-            guard active else { throw Stop(text: Self.wake) }
-            guard !app.logLines.isEmpty else { throw Stop(text: "Chưa có nhật ký nào.") }
+            guard active else { throw Stop(Self.wake) }
+            guard !app.logLines.isEmpty else { throw Stop("Chưa có nhật ký nào.") }
             app.showLog += 1
             return Reply(text: "Đã mở nhật ký gần nhất.")
         case "199":
             let lines = app.logLines
-            guard !lines.isEmpty else { throw Stop(text: "Chưa có nhật ký nào.") }
+            guard !lines.isEmpty else { throw Stop("Chưa có nhật ký nào.") }
             let to = Kept.url(Kept.name("Nhật ký", "json"))
             try Self.json(["app": "GlassAgent", "schema": "glassagent-log-1", "entries": lines]).write(to: to, options: .atomic)
             return kept(to, m, "Đã lưu \(lines.count) lệnh gần đây vào \(to.lastPathComponent), nằm trong \(Kept.place). Tệp có câu lệnh và câu trả lời của bạn, bạn xem qua trước khi gửi cho ai nhé.")
@@ -471,7 +469,7 @@ extension LocalRunner {
         }
     }
 
-    private static func json(_ o: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) }
+    static func json(_ o: [String: Any]) throws -> Data { try JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) }
 
     /// Không kèm API key, mã ghép đôi, địa chỉ, số điện thoại hay nội dung trò chuyện.
     private func backup(_ m: LocalMatch) throws -> Reply {
@@ -486,26 +484,26 @@ extension LocalRunner {
 
     private static let safe: Set<String> = [
         "theme", "wallpaperAuto", "lumiEyes", "look", "chatModel", "agentModel", "imageModel", "imageRatio", "imageStyle", "web", "think", "speakReplies", "soundOn", "soundTimbre", "soundVolume",
-        "musicVolume", "introOnOpen", "miniBar", "acceptCommands", "takeClipboard", "receiveFiles", "notify", "faceID", "workApp",
+        "musicVolume", "lumiGaze", "lumiEase", "oneHand", "softTouch", "introOnOpen", "miniBar", "acceptCommands", "takeClipboard", "receiveFiles", "notify", "faceID", "workApp",
     ]
     /// Tệp lạ không được tự nới các mục về an toàn và quyền nhận lệnh.
     private static let guarded: Set<String> = ["acceptCommands", "takeClipboard", "receiveFiles", "faceID"]
 
     /// iPhone không tự giữ quy trình: bản sao lưu của iPhone thì lấy lại cài đặt, tệp quy trình thì chuyển sang máy tính.
     private func bringIn() async throws -> Reply {
-        guard let file = await FilePick.open([.json, .plainText], many: false, on: try screen())?.first else { throw Stop(text: "Bạn chưa chọn tệp nào.") }
+        guard let file = await FilePick.open([.json, .plainText], many: false, on: try screen())?.first else { throw Stop("Bạn chưa chọn tệp nào.") }
         let name = file.lastPathComponent
-        guard let raw = try? Data(contentsOf: file), raw.count <= 5 * 1024 * 1024, let any = try? JSONSerialization.jsonObject(with: raw) else { throw Stop(text: "\"\(name)\" không phải tệp quy trình của GlassAgent.") }
+        guard let raw = try? Data(contentsOf: file), raw.count <= 5 * 1024 * 1024, let any = try? JSONSerialization.jsonObject(with: raw) else { throw Stop("\"\(name)\" không phải tệp quy trình của GlassAgent.") }
         if let o = any as? [String: Any], o["platform"] as? String == "ios", let saved = o["settings"] as? [String: Any] {
             let before = app.settings
             var all = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(before))) as? [String: Any] ?? [:]
             for (k, v) in saved where Self.safe.contains(k) && !Self.guarded.contains(k) { all[k] = v }
-            guard let data = try? JSONSerialization.data(withJSONObject: all), let new = try? JSONDecoder().decode(Settings.self, from: data) else { throw Stop(text: "Bản sao lưu \"\(name)\" bị hỏng.") }
+            guard let data = try? JSONSerialization.data(withJSONObject: all), let new = try? JSONDecoder().decode(Settings.self, from: data) else { throw Stop("Bản sao lưu \"\(name)\" bị hỏng.") }
             app.settings = new
             undo.push("Lấy lại cài đặt") { [app] in app.settings = before }
             return Reply(text: "Đã lấy lại cài đặt từ \"\(name)\". Các mục về an toàn và nhận lệnh mình để nguyên như hiện tại.")
         }
-        guard app.link.online else { throw Stop(text: "Quy trình chạy trên máy tính nên iPhone cần nối với máy tính để chuyển tệp sang. " + Self.offline) }
+        guard app.link.online else { throw Stop("Quy trình chạy trên máy tính nên iPhone cần nối với máy tính để chuyển tệp sang. " + Self.offline) }
         let dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let copy = dir.appending(path: name)

@@ -20,10 +20,12 @@ struct LumiView: View {
     @State private var life = Life()
 
     private var small: Bool { size < 48 }
+    private var saving: Bool { ProcessInfo.processInfo.isLowPowerModeEnabled || (AppModel.shared.settings.lumiEase && PowerWatch.shared.low) }
+    private var finger: CGPoint? { follow && AppModel.shared.settings.lumiGaze ? Finger.at : nil }
 
     var body: some View {
-        // Lumi nhỏ trên đầu trang và trong ô nhập chỉ cần 30 hình mỗi giây, lúc iPhone tiết kiệm pin là 24.
-        TimelineView(.animation(minimumInterval: ProcessInfo.processInfo.isLowPowerModeEnabled ? 1.0 / 24 : small ? 1.0 / 30 : nil, paused: still)) { tick in
+        // Lumi nhỏ trên đầu trang và trong ô nhập chỉ cần 30 hình mỗi giây, lúc tiết kiệm pin là 24.
+        TimelineView(.animation(minimumInterval: saving ? 1.0 / 24 : small ? 1.0 / 30 : nil, paused: still)) { tick in
             picture(at: tick.date)
         }
         .frame(width: size, height: size)
@@ -39,7 +41,7 @@ struct LumiView: View {
 
     private func picture(at date: Date) -> some View {
         let now = date.timeIntervalSinceReferenceDate
-        if !still { life.step(now, mood: mood, finger: follow ? Finger.at : nil, radius: size / 2, talks: follow) }
+        if !still { life.step(now, mood: mood, finger: finger, radius: size / 2, talks: follow) }
         let drawing = LumiDrawing(
             time: now.truncatingRemainder(dividingBy: 3600), frame: still ? LumiFrame(mood: mood ?? .happy) : life.motion.frame,
             light: light, symbols: !small, face: face

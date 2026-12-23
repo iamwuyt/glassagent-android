@@ -160,6 +160,18 @@ struct Settings: Codable, Equatable {
     var favoritePhone = ""
     /// Ứng dụng mở khi nói "bắt đầu ngày mới".
     var workApp = ""
+    /// Ghi chú đang ghim dưới Mini-Bar.
+    var miniNote = ""
+    /// Kéo giao diện xuống nửa dưới màn hình.
+    var oneHand = false
+    /// Rung thật nhẹ.
+    var softTouch = false
+    /// Mắt Lumi nhìn theo ngón tay.
+    var lumiGaze = true
+    /// Lumi chuyển động thưa hơn khi pin yếu.
+    var lumiEase = false
+    /// Hỏi Face ID mỗi lần mở app.
+    var appLock = false
     /// Tên các phím tắt người dùng đã tạo xong.
     var shortcuts: [String] = []
 }
@@ -206,6 +218,12 @@ final class AppModel {
     var calm: CalmView?
     /// Tăng lên một là mở trang Nhật ký.
     var showLog = 0
+    /// Tăng lên một là mở trang Âm thanh.
+    var showSound = 0
+    /// Tăng lên một là đặt con trỏ vào ô nhập.
+    var typing = 0
+    /// Phiên tạm: không bao giờ ghi xuống máy.
+    @ObservationIgnored private var tempId: UUID?
     /// Khung giờ hiện tại, cho hình nền tự đổi.
     private(set) var slot = DaySlot(hour: Calendar.current.component(.hour, from: Date()))
     /// Đoạn mở đầu đang chiếu; nil khi không chiếu.
@@ -241,6 +259,7 @@ final class AppModel {
         let saved = Disk.load("conversations", as: [Conversation].self) ?? []
         conversations = saved
         current = Conversation(mode: .chat)
+        if !saved.isEmpty { Pictures.sweep(keep: Set(saved.flatMap { $0.messages.compactMap(\.image) })) }
         Disk.save("settings", settings) // giữ deviceKey cố định từ lần mở đầu tiên
         LumiDrawing.eyes = settings.lumiEyes
         pushConfig()
@@ -323,6 +342,13 @@ final class AppModel {
         settings.tourDone = true
     }
 
+    /// Chiếu lại đoạn Lumi chào lúc mở app.
+    func replayIntro() {
+        touring = false
+        intro = LumiScript.pick(Welcome.intros, last: settings.lastIntro)
+        settings.lastIntro = intro?.id ?? ""
+    }
+
     func replayTour() {
         start(current.mode == .device ? .chat : current.mode)
         touring = !Welcome.steps.isEmpty
@@ -399,7 +425,83 @@ final class AppModel {
     }
 
     /// Cuộc vừa xóa không được ghi lại, để app bị đóng ngay lúc đó thì nó cũng không quay về.
-    func saveNow() { Disk.save("conversations", conversations.filter { $0.id != trash?.id }) }
+    func saveNow() { Disk.save("conversations", conversations.filter { $0.id != trash?.id && $0.id != tempId }) }
+
+    /// Mở phiên tạm. Đang có sẵn một phiên thì phiên đó bị xóa trước.
+    func startTemp() {
+        dropTemp()
+        start(.chat)
+        tempId = current.id
+    }
+
+    /// Trả về false khi không có phiên tạm nào.
+    @discardableResult
+    func dropTemp() -> Bool {
+        guard let id = tempId else { return false }
+        tempId = nil
+        erase(id)
+        if current.id == id { start(.chat) }
+        return true
+    }
+
+    /// Xóa hẳn một cuộc cùng ảnh của nó.
+    private func erase(_ id: UUID) {
+        clearProblem(id)
+        unseen.remove(id)
+        halt(id)
+        Pictures.delete(conversations.filter { $0.id == id }.flatMap { $0.messages.compactMap(\.image) })
+        conversations.removeAll { $0.id == id }
+    }
+
+    /// Xóa nhật ký chạy nhưng giữ lời đã nói. Trả về số lệnh đã xóa.
+    func forgetLog() -> Int {
+        func clean(_ c: inout Conversation) -> Int {
+            var n = 0
+            for i in c.messages.indices {
+                let m = c.messages[i]
+                guard m.tier != nil || m.commandState?.finished == true else { continue }
+                n += 1
+                c.messages[i].tier = nil
+                c.messages[i].commandState = nil
+                c.messages[i].commandId = nil
+                c.messages[i].device = ""
+            }
+            return n
+        }
+        var all = conversations, n = 0
+        for i in all.indices { n += clean(&all[i]) }
+        conversations = all
+        if let c = all.first(where: { $0.id == current.id }) { current = c }
+        return n
+    }
+
+    /// Số lệnh đang có trong nhật ký.
+    var logCount: Int { conversations.reduce(0) { $0 + $1.messages.filter { $0.tier != nil || $0.commandState?.finished == true }.count } }
+
+    /// Việc nhanh bấm từ widget hoặc phím tắt.
+    func open(link url: URL) {
+        switch url.host() {
+        case "assistant": showAssistant = true
+        case "type":
+            skipWelcome()
+            showAssistant = false
+            typing += 1
+        case "pc":
+            skipWelcome()
+            showAssistant = false
+            settings.target = "pc"
+            start(.device)
+        case "clip":
+            skipWelcome()
+            Task {
+                // App vừa mở thì chờ nối lại rồi mới gửi.
+                _ = await link.waitOnline(seconds: 8)
+                run(chip: "gửi clipboard sang máy tính")
+            }
+        case "shortcut": local.finished(url)
+        default: break
+        }
+    }
 
     func start(_ mode: Mode) {
         current = Conversation(mode: mode)
@@ -464,11 +566,7 @@ final class AppModel {
     private func emptyTrash() {
         guard let c = trash else { return }
         undoDelete()
-        clearProblem(c.id)
-        unseen.remove(c.id)
-        halt(c.id)
-        Pictures.delete(c.messages.compactMap(\.image))
-        conversations.removeAll { $0.id == c.id }
+        erase(c.id)
     }
 
     /// Sửa một cuộc trò chuyện, dù người dùng đã chuyển sang cuộc khác.

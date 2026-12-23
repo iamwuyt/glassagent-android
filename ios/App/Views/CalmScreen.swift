@@ -1,7 +1,7 @@
 import GlassCore
 import SwiftUI
 
-/// Màn hình yên tĩnh che kín app: đồng hồ, nhịp thở hoặc bài tập. Cùng số đo với CalmScreen trong Calm.kt.
+/// Màn hình yên tĩnh che kín app: đồng hồ, nhịp thở, bài tập hoặc giãn cơ. Cùng số đo với CalmScreen trong Calm.kt.
 struct CalmScreen: View {
     let view: CalmView
     let light: Bool
@@ -18,6 +18,8 @@ struct CalmScreen: View {
                 case .breathe: Paced(unit: "Vòng", total: Calm.breathRounds, ink: ink, at: Calm.breath(at:), close: close)
                 case let .workout(work, rest, rounds):
                     Paced(unit: "Hiệp", total: rounds, ink: ink, at: { Calm.workout(at: $0, work: work, rest: rest, rounds: rounds) }, close: close)
+                case let .stretch(moves, sec):
+                    Paced(unit: "Động tác", total: moves.count, ink: ink, at: { Calm.stretch(at: $0, moves: moves, each: sec) }, close: close)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
