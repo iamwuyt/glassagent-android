@@ -165,7 +165,11 @@ final class LocalActionsTests: XCTestCase {
             case "group_of": out = LocalSums.group(of: t(0), actions.spend)
             default: return XCTFail(row.str("do"))
             }
-            func text(_ v: Any?) -> String { v.map { $0 is NSNull ? "nil" : ($0 as? [Any]).map { "\($0)" } ?? "\($0)" } ?? "nil" }
+            /// Trên máy Mac, mảng đọc từ JSON in ra không có dấu nháy, nên so từng phần tử.
+            func text(_ v: Any?) -> String {
+                guard let v, !(v is NSNull) else { return "nil" }
+                return (v as? [Any]).map { "[" + $0.map(text).joined(separator: ", ") + "]" } ?? "\(v)"
+            }
             XCTAssertEqual(text(out), text(row["out"]), "\(row)")
         }
     }
