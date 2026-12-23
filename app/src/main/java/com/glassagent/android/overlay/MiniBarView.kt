@@ -115,7 +115,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         time.text = number
         status.text = when {
             waiting && step -> "Chạy thử, chờ bấm Tiếp"
-            waiting -> "Cần bạn xác nhận"
+            waiting -> "Cần xác nhận"
             s.recording -> "Đang ghi thao tác"
             s.paused -> "Đang tạm dừng"
             s.running && s.totalRounds == 0 && s.infinite -> "Lumi đang xử lý, vòng ${s.rounds + 1}"
@@ -126,7 +126,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         }
         dot.background = round(
             when {
-                waiting || s.recording -> 0xFFF97316.toInt()
+                waiting || s.recording -> 0xFFF59E0B.toInt()
                 s.paused -> 0xFF94A3B8.toInt()
                 else -> 0xFF10B981.toInt()
             },
@@ -145,7 +145,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
             wave.pulse()
         }
         allow.text = if (step) "Tiếp" else "Cho phép"
-        always.text = if (step) "Chạy hết" else "Luôn cho phép"
+        always.text = if (step) "Chạy hết" else "Luôn phép"
         deny.text = if (step) "Dừng" else "Từ chối"
         if (waiting) askText.text = s.approvalText
         val opening = waiting && !asking
@@ -192,7 +192,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
             }
             setPadding(dp(10), dp(9), dp(12), dp(9))
         }
-        for (t in listOf(status, time, title, askText, always, deny)) t.setTextColor(main)
+        for (t in listOf(status, time, title, askText, always)) t.setTextColor(main)
         desc.setTextColor(sub)
         read.setTextColor(main)
         read.background = round(soft, 13)
@@ -200,10 +200,12 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
             b.background = round(soft, 13)
             b.imageTintList = ColorStateList.valueOf(main)
         }
-        ask.background = round(0x1FF97316, 16, 0x5CF97316)
+        ask.background = round(0x1FF59E0B, 16, 0x47D97706)
         allow.setTextColor(Color.WHITE)
-        allow.background = round(0xFFD4470C.toInt(), 12) // cam đậm để chữ trắng đọc được
-        for (b in listOf(always, deny)) b.background = round(if (light) Color.WHITE else 0x1FFFFFFF, 12, if (light) 0x290F172A else 0x3DFFFFFF)
+        allow.background = round(0xFF047857.toInt(), 12)
+        always.background = round(if (light) Color.WHITE else 0x1FFFFFFF, 12, if (light) 0x290F172A else 0x3DFFFFFF)
+        deny.setTextColor(if (light) 0xFF991B1B.toInt() else 0xFFFECACA.toInt())
+        deny.background = round(if (light) 0x24EF4444 else 0x38EF4444, 12, 0x57EF4444)
     }
 
     /** Cửa sổ nổi không làm mờ được nền phía sau nên kính lỏng ở đây phải đục hơn trong app để chữ vẫn đọc được. */

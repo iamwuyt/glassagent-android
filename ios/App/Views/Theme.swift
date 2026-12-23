@@ -219,7 +219,7 @@ private struct Surface<S: Shape>: ViewModifier {
     func body(content: Content) -> some View {
         switch look {
         case .light: content.foregroundStyle(Color.primary).background { solid(.white, line: Color(hex: 0x0F172A).opacity(0.12), shadow: 0.10) }
-        case .dark: content.foregroundStyle(Color.primary).background { solid(Color(hex: 0x0B0F17), line: .white.opacity(0.14), shadow: 0) }
+        case .dark: content.foregroundStyle(Color.primary).background { solid(Color(hex: 0x19191B), line: .white.opacity(0.16), shadow: 0) }
         case .liquid: liquid(content.foregroundStyle(Color.primary))
         }
     }
@@ -249,8 +249,8 @@ private struct ReplySurface<S: Shape>: ViewModifier {
 
     func body(content: Content) -> some View {
         switch look {
-        case .light: content.foregroundStyle(Color.primary).background(Color(hex: 0xF1F5F9), in: shape)
-        case .dark: content.foregroundStyle(Color.primary).background(Color(hex: 0x161C28), in: shape)
+        case .light: content.foregroundStyle(Color.primary).background(Color(hex: 0x0F172A).opacity(0.06), in: shape).overlay(shape.stroke(Color(hex: 0x0F172A).opacity(0.12), lineWidth: 1))
+        case .dark: content.foregroundStyle(Color.primary).background(Color.white.opacity(0.10), in: shape).overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 1))
         case .liquid: content.modifier(Surface(shape: shape, interactive: false))
         }
     }

@@ -137,7 +137,7 @@ public struct LiveRun: Codable, Identifiable, Equatable, Sendable {
         case .running: break
         case .approval:
             c.phase = .asking
-            c.title = "Cần bạn duyệt"
+            c.title = "Cần xác nhận"
             c.line = message.isEmpty ? "Một thao tác đang chờ duyệt" : message
             if control { c.ask = ask }
             if c.ask.isEmpty { c.title = "Đang chờ trên máy đó" }

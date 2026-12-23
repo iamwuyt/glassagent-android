@@ -75,7 +75,7 @@ fun LanMeetCard(names: List<String>, latencyMs: Int, startAt: Double = 0.0, onCl
     val ctx = LocalContext.current
     val light = LocalGlass.current.light
     val shape = RoundedCornerShape(22.dp)
-    val painter = remember { LanPainter(ResourcesCompat.getFont(ctx, R.font.bevietnampro_semibold)) }
+    val painter = remember { LanPainter(ResourcesCompat.getFont(ctx, R.font.inter_semibold)) }
     var e by remember { mutableDoubleStateOf(startAt) }
     LaunchedEffect(Unit) {
         val began = withFrameNanos { it }

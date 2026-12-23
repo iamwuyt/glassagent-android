@@ -104,6 +104,6 @@ struct RunButtons: View {
     private func label(_ title: String, main: Bool) -> some View {
         Text(title).font(.footnote.weight(.semibold)).padding(.horizontal, 14).frame(height: 32)
             .foregroundStyle(main ? Color.white : Color.primary)
-            .background(main ? AnyShapeStyle(Color.lumiDeep) : AnyShapeStyle(Color.primary.opacity(0.1)), in: Capsule())
+            .background(main ? AnyShapeStyle(Color.lumiAllow) : AnyShapeStyle(Color.primary.opacity(0.1)), in: Capsule())
     }
 }

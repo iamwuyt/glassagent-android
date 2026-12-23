@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.glassagent.android.ui.theme.BeVietnam
+import com.glassagent.android.ui.theme.Inter
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
 
@@ -103,7 +103,7 @@ fun GText(
             fontSize = size.sp,
             fontWeight = weight,
             textAlign = align ?: TextAlign.Unspecified,
-            fontFamily = if (mono) FontFamily.Monospace else BeVietnam,
+            fontFamily = if (mono) FontFamily.Monospace else Inter,
             shadow = shadow,
             letterSpacing = if (spacing != 0f) spacing.em else androidx.compose.ui.unit.TextUnit.Unspecified,
             lineHeight = if (lineHeight > 0f) lineHeight.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
@@ -267,7 +267,7 @@ fun GlassField(
             keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
             textStyle = TextStyle(
                 color = p.text, fontSize = 11.sp,
-                fontFamily = if (mono) FontFamily.Monospace else BeVietnam,
+                fontFamily = if (mono) FontFamily.Monospace else Inter,
             ),
             cursorBrush = SolidColor(Orange),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,

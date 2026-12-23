@@ -19,11 +19,11 @@ struct Composer: View {
             if device && (link.senses.micOn || link.senses.cameraOn) { SensesCard() }
             if device && link.targets.count > 1 { targetPicker }
             if app.current.mode == .image { imageOptions }
-            if app.talk.active { talkHint }
+            if app.talk.active { talkHint } else if nothing && link.online { lanRow }
             if !app.pendingImages.isEmpty { attachments }
             if !app.pendingFiles.isEmpty { files }
             HStack(alignment: .bottom, spacing: 8) {
-                field(hint).tourSpot("input")
+                field.tourSpot("input")
                 if app.busy {
                     circle("stop.fill", "Dừng") {
                         app.stop()
@@ -34,7 +34,7 @@ struct Composer: View {
                 }
             }
         }
-        .padding(.horizontal, 14).padding(.bottom, 8)
+        .padding(.horizontal, 18).padding(.bottom, 8)
         .photosPicker(isPresented: $picking, selection: $picks, maxSelectionCount: app.current.mode == .image ? 1 : 4, matching: .images)
         .onChange(of: picks) { _, items in
             guard !items.isEmpty else { return }
@@ -55,49 +55,47 @@ struct Composer: View {
         }
     }
 
-    private var hint: String {
-        switch app.current.mode {
-        case .chat: return "Hỏi Lumi…"
-        case .image: return "Mô tả ảnh muốn vẽ…"
-        case .agent: return "Giao việc cho Lumi…"
-        case .code: return app.current.html == nil ? "Mô tả trang web…" : "Muốn sửa gì trên trang?"
-        case .device: return "Ra lệnh cho \(link.name(of: app.settings.target))…"
+    /// Cùng một lời mời ở mọi chế độ như maket; riêng Máy tính ghi rõ tên máy sẽ nhận lệnh.
+    private var hint: String { app.current.mode == .device ? "Ra lệnh cho \(link.name(of: app.settings.target))..." : "Hỏi Lumi..." }
+
+    /// Cách nói và độ trễ tới máy tính, nằm trên ô nhập để viên thuốc chỉ còn chữ.
+    private var lanRow: some View {
+        HStack(spacing: 5) {
+            Text("Nhấn giữ ↑ để nói, vuốt lên để khóa").foregroundStyle(app.wallpaper.ink.opacity(0.7)).lineLimit(1)
+            Spacer(minLength: 6)
+            Circle().fill(Color(hex: 0x10B981)).frame(width: 7, height: 7)
+            Text(verbatim: link.latency > 0 ? "LAN \(link.latency) ms" : "LAN").fontWeight(.semibold).monospacedDigit()
+                .foregroundStyle(app.wallpaper.light ? Color(hex: 0x047857) : Color(hex: 0x6EE7B7)).fixedSize()
         }
+        .font(.caption).padding(.horizontal, 12)
+        .accessibilityElement(children: .combine)
     }
 
     private var nothing: Bool { app.draft.trimmed.isEmpty && app.pendingImages.isEmpty && app.pendingFiles.isEmpty }
 
-    private func field(_ hint: String) -> some View {
+    private var field: some View {
         @Bindable var app = app
         return HStack(alignment: .bottom, spacing: 2) {
             if !app.current.messages.isEmpty {
-                LumiView(size: 28, light: app.settings.look.scheme(over: app.wallpaper) == .light, mood: app.lumiMood, activity: app.draft)
+                LumiView(size: 36, light: app.settings.look.scheme(over: app.wallpaper) == .light, mood: app.lumiMood, activity: app.draft)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { LumiFlight.shared.seat = $0 }
                     .opacity(LumiFlight.shared.from == nil ? 1 : 0)
                     .onAppear { if !still { LumiFlight.shared.depart() } }
-                    .padding(.leading, 8).frame(height: 50)
+                    .padding(.leading, 4).frame(height: 54)
             }
             plusMenu
-            TextField(hint, text: $app.draft, axis: .vertical).lineLimit(1...6).focused($focused).padding(.vertical, 14)
-            if nothing && link.online {
-                Text(verbatim: link.latency > 0 ? "LAN \(link.latency) ms" : "LAN").font(.caption2.weight(.medium)).monospacedDigit()
-                    .foregroundStyle(.secondary).fixedSize().frame(height: 50)
-                    .accessibilityLabel("Đang nối máy tính")
-            }
-            if nothing && !app.busy && !app.talk.active {
-                Button { focused = false; app.showAssistant = true } label: {
-                    Image(systemName: "mic").font(.system(size: 18, weight: .medium)).frame(width: 42, height: 50).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).accessibilityLabel("Nói với Lumi")
-            }
+            TextField("", text: $app.draft, prompt: Text(hint).foregroundStyle(Color(hex: 0x94A3B8)), axis: .vertical)
+                .font(.subheadline).lineLimit(1...6).focused($focused).padding(.vertical, 17).padding(.leading, 4)
+                .accessibilityLabel(hint)
         }
-        .padding(.horizontal, 6)
-        .glass(RoundedRectangle(cornerRadius: 25))
+        .padding(.leading, 6).padding(.trailing, 16)
+        .glass(RoundedRectangle(cornerRadius: 27))
     }
 
     private func circle(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: icon).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).frame(width: 50, height: 50).background(Color.lumiOrange, in: Circle())
+            Image(systemName: icon).font(.system(size: 15, weight: .bold)).foregroundStyle(.white).frame(width: 42, height: 42).background(Color.lumiOrange, in: Circle())
+                .frame(width: 42, height: 54).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel(label)
     }
@@ -105,6 +103,10 @@ struct Composer: View {
     private var plusMenu: some View {
         Menu {
             @Bindable var app = app
+            Button("Trò chuyện bằng giọng nói", systemImage: "mic") {
+                focused = false
+                app.showAssistant = true
+            }
             switch app.current.mode {
             case .device:
                 Button("Gửi ảnh, video", systemImage: "photo.on.rectangle") { openFiles() }
@@ -123,7 +125,8 @@ struct Composer: View {
                 }))
             }
         } label: {
-            Image(systemName: "plus").font(.system(size: 18, weight: .semibold)).frame(width: 42, height: 50).contentShape(Rectangle())
+            Image(systemName: "plus").font(.system(size: 14, weight: .medium)).frame(width: 30, height: 30)
+                .background(Color.primary.opacity(0.06), in: Circle()).frame(width: 40, height: 54).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel("Thêm")
     }
@@ -229,14 +232,14 @@ private struct SendButton: View {
     var body: some View {
         let talk = app.talk
         Image(systemName: talk.active ? "waveform" : "arrow.up")
-            .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-            .frame(width: 50, height: 50).background(Color.lumiOrange, in: Circle())
+            .font(.system(size: 16, weight: .bold)).foregroundStyle(.white)
+            .frame(width: 42, height: 42).background(Color.lumiOrange, in: Circle())
             .scaleEffect(talk.active ? 1.14 : lift == nil ? 1 : 0.94)
             .animation(.spring(duration: 0.25), value: talk.active)
             .overlay(alignment: .top) {
                 if talk.phase == .held { Image(systemName: "lock").font(.footnote.weight(.semibold)).foregroundStyle(Color.lumiAccent).offset(y: -30 - min(18, (lift ?? 0) / 3)) }
             }
-            .contentShape(Circle())
+            .frame(width: 42, height: 54).contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .updating($lift) { v, lift, _ in lift = max(0, -v.translation.height) }

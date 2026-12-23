@@ -129,14 +129,14 @@ struct MiniBar: View {
     }
 
     private func button(_ title: String, _ action: RunAction, main: Bool = false) -> some View {
-        small(title, main: main) { link.control(run.id, action) }
+        small(title, main: main, deny: action == .deny) { link.control(run.id, action) }
     }
 
-    private func small(_ title: String, main: Bool, _ action: @escaping () -> Void) -> some View {
+    private func small(_ title: String, main: Bool, deny: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.footnote.weight(.semibold)).lineLimit(1).padding(.horizontal, 14).frame(height: 36)
-                .foregroundStyle(main ? Color.white : Color.primary)
-                .background(main ? AnyShapeStyle(Color.lumiDeep) : AnyShapeStyle(Color.primary.opacity(0.08)), in: Capsule())
+                .foregroundStyle(main ? Color.white : deny ? (light ? Color(hex: 0x991B1B) : Color(hex: 0xFECACA)) : Color.primary)
+                .background(main ? AnyShapeStyle(Color.lumiAllow) : deny ? AnyShapeStyle(Color(hex: 0xEF4444).opacity(0.16)) : AnyShapeStyle(Color.primary.opacity(0.08)), in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

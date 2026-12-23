@@ -79,12 +79,12 @@ val Orange = Color(0xFFF97316)
 val OrangeLight = Color(0xFFFB923C)
 val OrangeDark = Color(0xFFEA580C)
 
-/** Phông chữ của maket: Be Vietnam Pro (có đủ dấu tiếng Việt). */
-val BeVietnam = FontFamily(
-    Font(R.font.bevietnampro_regular, FontWeight.Normal),
-    Font(R.font.bevietnampro_medium, FontWeight.Medium),
-    Font(R.font.bevietnampro_semibold, FontWeight.SemiBold),
-    Font(R.font.bevietnampro_bold, FontWeight.Bold),
+/** Phông chữ của maket: Inter (đã cắt gọn, giữ đủ dấu tiếng Việt). */
+val Inter = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
 )
 
 /** Chiều rộng màn hình maket: 1dp và 1sp trong ứng dụng tương ứng đúng 1px CSS của maket. */
@@ -140,8 +140,9 @@ data class GlassPalette(
 
 private fun v(vararg c: Long): Brush = Brush.linearGradient(c.map { Color(it) })
 
-/** Bong bóng của người dùng: cam đậm hơn một nấc so với màu nhấn để chữ trắng đọc rõ. */
-private val UserOrange = SolidColor(Color(0xFFD4470C))
+/** Bong bóng của người dùng: cam nhấn ở độ đậm 85% như maket; nền sáng dùng chữ tối, nền tối dùng chữ trắng. */
+private val UserOrange = SolidColor(Color(0xD9F97316))
+private val UserInk = Color(0xFF0F172A)
 
 /** [wpLight]: hình nền sáng hay tối. */
 fun paletteFor(mode: GlassMode, wpLight: Boolean): GlassPalette {
@@ -160,7 +161,7 @@ private fun basePalette(mode: GlassMode, wpLight: Boolean): GlassPalette {
             fill = v(0x6BFFFFFF, 0x2EFFFFFF, 0x57FFFFFF), border = Color(0xD9FFFFFF),
             text = Color(0xFF0B1220), sub = Color(0xB30B1220), light = true, liquid = true,
             chip = Color(0x14000000), menuFill = Color(0xE6FFFFFF),
-            userFill = UserOrange, userBorder = Color.Transparent, userText = white,
+            userFill = UserOrange, userBorder = Color.Transparent, userText = UserInk,
             btnFill = v(0xADFFFFFF, 0x5CFFFFFF), btnBorder = Color(0xF0FFFFFF), btnText = Color(0xFF0B1220),
             warmFill = v(0xD6FFEDD5, 0xA6FDBA74), warmBorder = Color(0xFFFFFFFF), warmText = Color(0xFF0B1220),
             whisperFill = v(0x7AFFFFFF, 0x33FFFFFF), whisperBorder = Color(0xE0FFFFFF),
@@ -188,7 +189,7 @@ private fun basePalette(mode: GlassMode, wpLight: Boolean): GlassPalette {
             fill = SolidColor(white), border = Color(0x1F0F172A),
             text = Color(0xFF0F172A), sub = Color(0xFF475569), light = true, liquid = false,
             chip = Color(0x0F0F172A), menuFill = white,
-            userFill = UserOrange, userBorder = Color.Transparent, userText = white,
+            userFill = UserOrange, userBorder = Color.Transparent, userText = UserInk,
             btnFill = SolidColor(white), btnBorder = Color(0x240F172A), btnText = Color(0xFF0F172A),
             warmFill = SolidColor(Color(0xFFFFF1E6)), warmBorder = Color(0x73EA580C), warmText = Color(0xFF9A3412),
             whisperFill = SolidColor(Color.Transparent), whisperBorder = Color.Transparent,
@@ -197,7 +198,7 @@ private fun basePalette(mode: GlassMode, wpLight: Boolean): GlassPalette {
             label = Color(0xFFC2410C), unselFill = white, unselBorder = Color(0x240F172A), unselText = Color(0xFF1E293B),
             drawerFill = SolidColor(white), sheetFill = SolidColor(white),
             panelBorder = Color(0x1F0F172A), shadowText = false, highlight = Color.Transparent,
-            bubbleFill = SolidColor(Color(0xFFF1F5F9)),
+            bubbleFill = SolidColor(Color(0x0F0F172A)),
         )
         else -> GlassPalette(
             fill = SolidColor(Color(0xFF0B0F17)), border = Color(0x24FFFFFF),
@@ -212,7 +213,7 @@ private fun basePalette(mode: GlassMode, wpLight: Boolean): GlassPalette {
             label = Color(0xFFFDBA74), unselFill = Color(0x14FFFFFF), unselBorder = Color(0x29FFFFFF), unselText = white,
             drawerFill = SolidColor(Color(0xFF0B0F17)), sheetFill = SolidColor(Color(0xFF0B0F17)),
             panelBorder = Color(0x24FFFFFF), shadowText = false, highlight = Color.Transparent,
-            bubbleFill = SolidColor(Color(0xFF161C28)),
+            bubbleFill = SolidColor(Color(0x1AFFFFFF)),
         )
     }
 }

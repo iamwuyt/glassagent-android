@@ -17,6 +17,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -69,6 +70,17 @@ private fun DrawScope.gear(c: Color) {
     drawCircle(c, r * 0.22f, Offset(cx, cy), style = Stroke(sw))
 }
 
+/** Mũi tên nhỏ cạnh tên chế độ, vẽ tay vì phông chữ không có ký tự này. */
+private fun DrawScope.caret(c: Color) = drawPath(
+    Path().apply {
+        moveTo(0f, 0f)
+        lineTo(size.width, 0f)
+        lineTo(size.width / 2, size.height)
+        close()
+    },
+    c,
+)
+
 private fun DrawScope.plus(c: Color) {
     val sw = 1.6.dp.toPx()
     drawLine(c, Offset(size.width / 2, size.height * 0.08f), Offset(size.width / 2, size.height * 0.92f), sw, StrokeCap.Round)
@@ -85,11 +97,11 @@ fun TopBar() {
     }
     Row(
         Modifier.fillMaxWidth().height(48.dp)
-            .drawBehind { drawLine(p.onWp.copy(alpha = 0.10f), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
+            .drawBehind { drawLine(p.onWp.copy(alpha = 0.10f), Offset(16.dp.toPx(), size.height), Offset(size.width - 16.dp.toPx(), size.height), 1.dp.toPx()) }
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        WhisperButton("Lịch sử", { closeMenus(); AppState.drawerOpen = true; Sounds.sfx("glass_slide") }) { Canvas(Modifier.size(15.dp)) { hamburger(p.onWp) } }
+        WhisperButton("Lịch sử", { closeMenus(); AppState.drawerOpen = true; Sounds.sfx("glass_slide") }) { Canvas(Modifier.size(14.dp)) { hamburger(p.onWp.copy(alpha = 0.75f)) } }
         if (AppState.currentMessages().isNotEmpty()) {
             Lumi(24.dp, p.wpLight, Modifier.padding(start = 2.dp), mood = rememberLumiMood())
         }
@@ -101,10 +113,10 @@ fun TopBar() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GText(AppState.mode.label, modifier = Modifier.padding(end = 5.dp), size = 14f, weight = FontWeight.SemiBold, color = p.onWp, maxLines = 1)
-            GText("▾", size = 11f, color = p.onWpSub, maxLines = 1)
+            Canvas(Modifier.size(8.dp, 6.dp)) { caret(p.onWp.copy(alpha = 0.6f)) }
         }
         Spacer(Modifier.weight(1f))
-        WhisperButton("Cuộc trò chuyện mới", { closeMenus(); AppState.newSession() }) { Canvas(Modifier.size(14.dp)) { plus(p.onWp) } }
-        Box(Modifier.tourSpot("settings")) { WhisperButton("Cài đặt", { closeMenus(); AppState.settingsOpen = true; Sounds.sfx("glass_slide") }) { Canvas(Modifier.size(15.dp)) { gear(p.onWp) } } }
+        WhisperButton("Cuộc trò chuyện mới", { closeMenus(); AppState.newSession() }) { Canvas(Modifier.size(11.dp)) { plus(p.onWp.copy(alpha = 0.75f)) } }
+        Box(Modifier.tourSpot("settings")) { WhisperButton("Cài đặt", { closeMenus(); AppState.settingsOpen = true; Sounds.sfx("glass_slide") }) { Canvas(Modifier.size(14.dp)) { gear(p.onWp.copy(alpha = 0.75f)) } } }
     }
 }

@@ -128,21 +128,21 @@ private fun LumiHome(suggestions: List<Pair<String, String>>) {
             wink = false
         }
         Lumi(
-            108.dp, p.wpLight,
+            122.dp, p.wpLight,
             Modifier.tourSpot("lumi").lumiHome().graphicsLayer { translationY = dy.dp.toPx() }.semantics { contentDescription = "Chạm vào Lumi" }
                 .tap { Sounds.sfx(Cues.poke(pokes)); pokes++ },
             mood = rememberLumiMood() ?: if (wink) LumiMood.WINK else null, follow = true, pokes = pokes,
         )
         GText(
-            greeting, modifier = Modifier.padding(top = 14.dp), size = 17f, weight = FontWeight.SemiBold,
-            color = p.onWp, align = TextAlign.Center, lineHeight = 24f,
+            greeting, modifier = Modifier.padding(top = 12.dp), size = 14.5f, weight = FontWeight.Medium,
+            color = p.onWp, align = TextAlign.Center, lineHeight = 21f,
         )
-        Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             suggestions.forEach { (label, prompt) ->
                 val shape = RoundedCornerShape(50)
                 Box(
                     Modifier.background(p.bubbleFill, shape).border(1.dp, p.border, shape).clip(shape)
-                        .tap { AppState.composerDraft = prompt }.padding(horizontal = 13.dp, vertical = 8.dp),
+                        .tap { AppState.composerDraft = prompt }.padding(horizontal = 11.dp, vertical = 6.dp),
                 ) { GText(label, size = 11.5f, weight = FontWeight.Medium, maxLines = 1) }
             }
         }
@@ -160,7 +160,7 @@ private fun Bubble(m: Msg) {
                 .backdropBlur(shape).background(if (isUser) p.userFill else p.bubbleFill, shape)
                 .border(1.dp, if (isUser) p.userBorder else p.border, shape)
                 .clip(shape)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (!m.thinking.isNullOrBlank()) {
@@ -410,11 +410,11 @@ fun ImageWorkspace() {
             }
             PendingImages()
             CapsuleComposer(
-                hint = "Mô tả ảnh muốn tạo...",
+                hint = "Hỏi Lumi...",
                 onSend = { ChatController.send(ctx) },
                 voice = voice,
                 onPlus = { AppState.modeMenuOpen = false; AppState.plusMenuOpen = !AppState.plusMenuOpen },
-                trailingText = AppState.imgRatio.value,
+                trailingText = AppState.imgRatio.value.takeIf { it != "9:16" },
             )
         }
         PlusPanel("Tùy chọn tạo ảnh") {
@@ -489,12 +489,11 @@ fun AgentWorkspace() {
                 } else MessageList()
             }
             CapsuleComposer(
-                hint = "Giao việc cho Lumi...",
+                hint = "Hỏi Lumi...",
                 onSend = { ChatController.send(ctx) },
                 voice = voice,
                 onPlus = { AppState.modeMenuOpen = false; AppState.plusMenuOpen = !AppState.plusMenuOpen },
                 statusDots = buildList {
-                    if (mode == "hybrid") add(if (AppState.humanize.value) Color(0xFFFB923C) else Color(0xFF38BDF8))
                     if (mode != "ai" && AppState.loopInfinite.value) add(Color(0xFFC084FC))
                 },
             )
