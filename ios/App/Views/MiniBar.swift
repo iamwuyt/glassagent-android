@@ -28,6 +28,7 @@ struct MiniBar: View {
     @Environment(AppModel.self) private var app
     @Environment(LinkModel.self) private var link
     @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var glass
     let run: LiveRun
 
     private var card: LiveRun.Card { run.card(online: link.online) }
@@ -36,7 +37,7 @@ struct MiniBar: View {
     private var mode: MiniBarMode { card.phase == .asking ? .full : app.settings.miniBar }
 
     var body: some View {
-        Group {
+        GlassGroup {
             switch mode {
             case .full: full
             case .pill: pill
@@ -80,7 +81,7 @@ struct MiniBar: View {
             clock
         }
         .padding(.leading, 6).padding(.trailing, 16).frame(height: 46)
-        .glass(Capsule())
+        .glass(Capsule()).glassMorph("bar", in: glass)
         .frame(maxWidth: .infinity)
     }
 
@@ -107,7 +108,7 @@ struct MiniBar: View {
             }
         }
         .padding(12)
-        .glass(RoundedRectangle(cornerRadius: 24))
+        .glass(RoundedRectangle(cornerRadius: 24)).glassMorph("bar", in: glass)
     }
 
     private var buttons: some View {

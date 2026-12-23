@@ -144,7 +144,7 @@ struct Composer: View {
     private var imageOptions: some View {
         @Bindable var app = app
         let ratio = ImageMaker.ratios.first { $0.0 == app.settings.imageRatio } ?? ImageMaker.ratios[0]
-        return HStack(spacing: 8) {
+        return GlassGroup { HStack(spacing: 8) {
             option("\(ratio.1) \(ratio.0)", "aspectratio", "Khung hình") {
                 Picker("Khung hình", selection: $app.settings.imageRatio) { ForEach(ImageMaker.ratios, id: \.0) { Text("\($0.1) \($0.0)").tag($0.0) } }
             }
@@ -152,7 +152,7 @@ struct Composer: View {
                 Picker("Phong cách", selection: $app.settings.imageStyle) { ForEach(ImageMaker.styles, id: \.self) { Text($0).tag($0) } }
             }
             Spacer(minLength: 0)
-        }
+        } }
     }
 
     private func option<Choices: View>(_ text: String, _ icon: String, _ name: String, @ViewBuilder _ choices: () -> Choices) -> some View {
@@ -165,7 +165,7 @@ struct Composer: View {
 
     private var targetPicker: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            GlassGroup { HStack(spacing: 8) {
                 ForEach(link.targets) { p in
                     let on = p.id == app.settings.target
                     Button { app.settings.target = p.id } label: {
@@ -176,7 +176,7 @@ struct Composer: View {
                     .buttonStyle(.plain).glass(Capsule(), interactive: true)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
-            }
+            } }
         }
         .scrollClipDisabled()
     }

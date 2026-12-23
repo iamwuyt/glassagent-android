@@ -242,6 +242,35 @@ private struct Surface<S: Shape>: ViewModifier {
     }
 }
 
+/// Gom các mặt kính nằm cạnh nhau: iOS 26 trở lên vẽ chung một lượt và cho chúng hòa vào nhau, bản cũ giữ nguyên nội dung.
+struct GlassGroup<Content: View>: View {
+    @Environment(\.look) private var look
+    var spacing: CGFloat = 8
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if #available(iOS 26, *), look == .liquid { GlassEffectContainer(spacing: spacing) { content } } else { content }
+    }
+}
+
+/// Mặt kính của mục đang chọn trong một hàng nút; đổi mục thì mặt kính trượt sang chỗ mới.
+private struct ChosenGlass<S: Shape>: ViewModifier {
+    @Environment(\.look) private var look
+    let on: Bool
+    let shape: S
+    let space: Namespace.ID
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *), look == .liquid, on {
+            content.glassEffect(.regular.tint(Color.lumiOrange.opacity(0.22)).interactive(), in: shape).glassMorph("chosen", in: space)
+        } else {
+            content
+                .background(on ? Color.lumiOrange.opacity(0.12) : Color(uiColor: .secondarySystemGroupedBackground).opacity(look == .liquid ? 0.55 : 1), in: shape)
+                .overlay(shape.stroke(on ? Color.lumiOrange.opacity(0.6) : Color.clear, lineWidth: 1))
+        }
+    }
+}
+
 /// Bong bóng trả lời của Lumi: xám nhạt trên màu Sáng, xám đậm trên màu Tối.
 private struct ReplySurface<S: Shape>: ViewModifier {
     @Environment(\.look) private var look
@@ -258,6 +287,14 @@ private struct ReplySurface<S: Shape>: ViewModifier {
 
 extension View {
     func glass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View { modifier(Surface(shape: shape, interactive: interactive)) }
+    func chosenGlass<S: Shape>(_ on: Bool, _ shape: S, in space: Namespace.ID) -> some View { modifier(ChosenGlass(on: on, shape: shape, space: space)) }
+
+    /// Hai mặt kính cùng `id` trong một `GlassGroup` biến hình sang nhau thay vì mờ đi rồi hiện lại.
+    @ViewBuilder
+    func glassMorph(_ id: String, in space: Namespace.ID) -> some View {
+        if #available(iOS 26, *) { glassEffectID(id, in: space).glassEffectTransition(.matchedGeometry) } else { self }
+    }
+
     func replySurface<S: Shape>(_ shape: S) -> some View { modifier(ReplySurface(shape: shape)) }
 }
 

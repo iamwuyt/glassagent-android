@@ -39,6 +39,8 @@ enum SettingsGroup: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var glass
     @State private var group: SettingsGroup
 
     init(group: SettingsGroup = .model) { _group = State(initialValue: group) }
@@ -66,8 +68,10 @@ struct SettingsView: View {
     }
 
     private var tabs: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-            ForEach(SettingsGroup.allCases) { tab($0) }
+        GlassGroup {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                ForEach(SettingsGroup.allCases) { tab($0) }
+            }
         }
     }
 
@@ -77,7 +81,7 @@ struct SettingsView: View {
         return Button {
             guard !on else { return }
             sounds.sfx("blink")
-            group = g
+            withAnimation(still ? nil : .spring(duration: 0.35)) { group = g }
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: g.icon).font(.system(size: 18, weight: .medium)).frame(height: 22)
@@ -85,8 +89,7 @@ struct SettingsView: View {
             }
             .foregroundStyle(on ? Color.lumiAccent : Color.primary)
             .padding(.horizontal, 4).frame(maxWidth: .infinity).frame(height: 66)
-            .background(on ? Color.lumiOrange.opacity(0.12) : Color(uiColor: .secondarySystemGroupedBackground), in: shape)
-            .overlay(shape.strokeBorder(on ? Color.lumiOrange.opacity(0.6) : Color.clear, lineWidth: 1))
+            .chosenGlass(on, shape, in: glass)
             .contentShape(shape)
         }
         .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
