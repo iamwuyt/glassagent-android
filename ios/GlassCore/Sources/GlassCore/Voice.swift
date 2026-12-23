@@ -9,6 +9,8 @@ public enum VoiceIntent: Equatable, Sendable {
     case reminder(title: String, due: Date?)
     case event(title: String, start: Date, end: Date, place: String)
     case answer(String)
+    /// Làm ngay trên iPhone, không gọi AI.
+    case local(LocalMatch)
 }
 
 public enum RemoteTarget: Equatable, Sendable { case pc, android }
@@ -32,10 +34,19 @@ public enum VoiceRouter {
         replace(replace(s.precomposedStringWithCanonicalMapping.lowercased(), #"[.,!?;:"“”]+"#, " "), #"\s+"#, " ").trimmed
     }
 
-    /// Phân loại không cần mạng; nil = cần hỏi AI.
-    public static func local(_ heard: String) -> VoiceIntent? {
+    /// Việc iPhone làm được ngay, không gọi AI. Ứng dụng lạ thì để AI hiểu lại câu nói.
+    public static func instant(_ heard: String, _ actions: LocalActions?) -> LocalMatch? {
+        guard let m = actions?.match(heard), m.id != "171" || AppLink.named(m.args["app"] ?? "") != nil else { return nil }
+        return m
+    }
+
+    /// Phân loại không cần mạng; nil = cần hỏi AI. `actions` là bảng tác vụ tại máy, xét sau lệnh dừng và lệnh cho máy khác.
+    public static func local(_ heard: String, actions: LocalActions? = nil) -> VoiceIntent? {
         let low = clean(heard)
         if stopWords.contains(low) { return .stop }
+        // Việc liên máy có lệnh sẵn: làm từ đây, không nhờ AI của máy kia.
+        let mine = instant(heard, actions)
+        if let mine, mine.lan { return .local(mine) }
         // Giữ nguyên chữ hoa và dấu câu của lệnh gửi sang máy khác.
         let original = replace(heard.precomposedStringWithCanonicalMapping, #"\s+"#, " ").trimmed.trimmingCharacters(in: CharacterSet(charactersIn: ".!?"))
         for (pattern, target) in [(android, RemoteTarget.android), (pc, .pc)] {
@@ -46,6 +57,7 @@ public enum VoiceRouter {
         }
         let t = replace(replace(low, polite), tail).trimmed
         if stopWords.contains(t) { return .stop }
+        if let mine { return .local(mine) }
         if t.range(of: openHead, options: .regularExpression) != nil, let app = AppLink.named(replace(t, openHead)) {
             return .openApp(app, query: "")
         }
@@ -141,6 +153,12 @@ public struct AppLink: Equatable, Sendable, Identifiable {
         AppLink("grab", ["Grab"], "grab://", web: "https://www.grab.com/vn"),
         AppLink("gmail", ["Gmail"], "googlegmail://", web: "https://mail.google.com"),
         AppLink("googlemaps", ["Google Maps"], "comgooglemaps://", search: "https://www.google.com/maps/search/?api=1&query={q}", web: "https://www.google.com/maps"),
+        AppLink("sheets", ["Google Sheets", "Google Trang tính"], "googlesheets://", web: "https://docs.google.com/spreadsheets"),
+        AppLink("docs", ["Google Docs", "Google Tài liệu"], "googledocs://", web: "https://docs.google.com/document"),
+        AppLink("drive", ["Google Drive"], "googledrive://", web: "https://drive.google.com"),
+        AppLink("zoom", ["Zoom"], "zoomus://", web: "https://zoom.us/join"),
+        AppLink("meet", ["Google Meet"], "gmeet://", web: "https://meet.google.com"),
+        AppLink("teams", ["Microsoft Teams", "Teams"], "msteams://", web: "https://teams.microsoft.com"),
         AppLink("maps", ["Bản đồ", "Chỉ đường"], "maps://", search: "https://maps.apple.com/?daddr={q}"),
         AppLink("web", ["Google", "Tìm trên mạng", "Safari"], "https://www.google.com", search: "https://www.google.com/search?q={q}"),
         AppLink("phone", ["Gọi điện", "Điện thoại"], "tel://", search: "tel:{q}"),

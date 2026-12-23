@@ -38,6 +38,16 @@ object PinPairing {
         return if (mine.isEmpty() || mine.any { it.substringBeforeLast(".") == net }) null else mine.first()
     }
 
+    /** [phone] rỗng nghĩa là điện thoại chưa vào Wi-Fi nào, chỉ có mạng di động. */
+    data class Apart(val pc: String, val phone: String)
+
+    /** So với mọi địa chỉ PC đã biết; null khi có ít nhất một địa chỉ cùng dải mạng. */
+    fun apart(hosts: List<String>, mine: List<String> = localIps()): Apart? {
+        val lan = hosts.filter { parseAddress(it) != null }
+        if (lan.isEmpty() || (mine.isNotEmpty() && lan.any { otherNetwork(it, mine) == null })) return null
+        return Apart(lan.first(), mine.firstOrNull().orEmpty())
+    }
+
     fun localIps(): List<String> = try {
         NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback && !it.isPointToPoint }
             .flatMap { it.inetAddresses.toList() }.mapNotNull { a -> a.hostAddress?.takeIf { a.isSiteLocalAddress && ':' !in it } }

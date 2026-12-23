@@ -17,7 +17,7 @@ struct OpenAssistantIntent: AppIntent {
 /// Hỏi hoặc nhờ việc ngay trong Siri, không mở app.
 struct AskIntent: AppIntent {
     static let title: LocalizedStringResource = "Hỏi GlassAgent"
-    static let description = IntentDescription("Trả lời câu hỏi, tạo lời nhắc, thêm lịch hoặc giao việc cho máy tính.")
+    static let description = IntentDescription("Trả lời câu hỏi, hẹn giờ, tính nhanh, tạo lời nhắc, thêm lịch hoặc giao việc cho máy tính.")
 
     @Parameter(title: "Yêu cầu", requestValueDialog: "Bạn cần gì?")
     var request: String

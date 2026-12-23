@@ -93,4 +93,12 @@ class EncryptedKeyStore(ctx: Context) {
     fun setActive(provider: String, index: Int) {
         prefs.edit().putInt("active_$provider", index).apply()
     }
+
+    /** Mã truy cập GitHub và tên kho riêng tư để gửi báo lỗi. */
+    var bugAccount: Pair<String, String>?
+        get() {
+            val token = prefs.getString("bug_token", null) ?: return null
+            return token to (prefs.getString("bug_repo", null) ?: return null)
+        }
+        set(v) = prefs.edit().putString("bug_token", v?.first).putString("bug_repo", v?.second).apply()
 }

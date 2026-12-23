@@ -513,7 +513,7 @@ private class Ripple(val x: Float, val y: Float, val t0: Long)
 
 /** Vòng gợn sóng nước lan tỏa khi chạm, không chặn sự kiện của thành phần bên dưới. */
 @Composable
-fun RippleLayer(enabled: Boolean, content: @Composable () -> Unit) {
+fun RippleLayer(enabled: Boolean, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     val ripples = remember { mutableStateListOf<Ripple>() }
     var now by remember { mutableLongStateOf(0L) }
     LaunchedEffect(ripples.size) {
@@ -523,7 +523,7 @@ fun RippleLayer(enabled: Boolean, content: @Composable () -> Unit) {
         }
     }
     Box(
-        Modifier.fillMaxSize().pointerObserver(enabled) { pos ->
+        modifier.fillMaxSize().pointerObserver(enabled) { pos ->
             ripples.add(Ripple(pos.x, pos.y, System.nanoTime() / 1_000_000L))
         }
     ) {

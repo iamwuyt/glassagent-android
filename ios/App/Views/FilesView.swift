@@ -113,7 +113,7 @@ struct ScannerView: View {
     }
 }
 
-private struct CameraScanner: UIViewControllerRepresentable {
+struct CameraScanner: UIViewControllerRepresentable {
     let found: (String) -> Void
 
     func makeUIViewController(context: Context) -> Controller { Controller(found: found) }

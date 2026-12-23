@@ -13,7 +13,7 @@ struct LanMeet: View {
     var body: some View {
         VStack {
             if open {
-                LanMeetCard(names: ["iPhone này"] + others, latency: link.latency) { withAnimation { open = false } }
+                LanMeetCard(names: link.lanNames, latency: link.latency) { withAnimation { open = false } }
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -30,14 +30,14 @@ struct LanMeet: View {
             withAnimation { open = false }
         }
     }
+}
 
-    private var others: [String] { link.peers.isEmpty ? [link.name(of: "pc")] : link.peers.map(\.name) }
+extension LinkModel {
+    /// iPhone này đứng đầu, rồi tới PC và các máy khác.
+    var lanNames: [String] { ["iPhone này"] + (peers.isEmpty ? [name(of: "pc")] : peers.map(\.name)) }
 }
 
 struct LanMeetCard: View {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var still
-    @State private var began = Date()
     let names: [String]
     let latency: Int
     /// Bắt đầu từ giây thứ mấy của cảnh.
@@ -46,6 +46,25 @@ struct LanMeetCard: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 22)
+        LanSceneView(names: names, latency: latency, from: from)
+            .glass(shape).clipShape(shape).contentShape(shape)
+            .onTapGesture(perform: close)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+            .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// Cảnh ghép máy, đặt được trong màn khác. Rời màn hình thì SwiftUI tự ngừng vẽ.
+struct LanSceneView: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var still
+    @State private var began = Date()
+    let names: [String]
+    let latency: Int
+    /// Bắt đầu từ giây thứ mấy của cảnh.
+    var from = 0.0
+
+    var body: some View {
         let painter = LanPainter(names: names, latency: latency, light: scheme == .light)
         TimelineView(.animation(paused: still)) { tick in
             // Tắt chuyển động thì vẽ luôn cảnh cuối, các Lumi đã nối và cùng cười.
@@ -53,10 +72,7 @@ struct LanMeetCard: View {
             Canvas { ctx, size in painter.draw(ctx, size.width, e) }
         }
         .aspectRatio(CGFloat(LanPainter.width / painter.height), contentMode: .fit)
-        .glass(shape).clipShape(shape).contentShape(shape)
-        .onTapGesture(perform: close)
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .accessibilityElement().accessibilityAddTraits(.isButton)
+        .accessibilityElement()
         .accessibilityLabel("Đã kết nối: " + names.joined(separator: ", "))
     }
 }
@@ -84,7 +100,7 @@ private struct LanPainter {
             let lan = latency > 0 ? "LAN · \(latency) ms" : "LAN đã nối"
             label(ctx, mid, scene.beamY - 76, scene.linked ? lan : "Đang nối LAN", strong: true)
         } else if many {
-            label(ctx, mid, scene.beamY, "\(names.count) thiết bị · " + (latency > 0 ? "\(latency) ms" : "LAN"), strong: true)
+            label(ctx, mid, scene.beamY, "\(names.count) Thiết bị · LAN Đồng bộ", strong: true, 21)
         }
         // Lumi ở phía sau vẽ trước để Lumi phía trước che lên.
         for i in scene.lumis.indices.sorted(by: { scene.lumis[$0].y < scene.lumis[$1].y }) {
@@ -99,9 +115,10 @@ private struct LanPainter {
         }
     }
 
-    private func label(_ ctx: GraphicsContext, _ x: Double, _ y: Double, _ text: String, strong: Bool) {
+    private func label(_ ctx: GraphicsContext, _ x: Double, _ y: Double, _ text: String, strong: Bool, _ size: Double? = nil) {
+        let points = size ?? (strong ? 29 : 27)
         func words(_ s: String) -> GraphicsContext.ResolvedText {
-            ctx.resolve(Text(verbatim: s).font(.system(size: strong ? 29 : 27, weight: .semibold)).foregroundColor(Color(hex: light ? 0x0F172A : 0xF8FAFC)))
+            ctx.resolve(Text(verbatim: s).font(.system(size: points, weight: .semibold)).foregroundColor(Color(hex: light ? 0x0F172A : 0xF8FAFC)))
         }
         let room = CGSize(width: 4000, height: 100)
         var shown = text, drawn = words(text)

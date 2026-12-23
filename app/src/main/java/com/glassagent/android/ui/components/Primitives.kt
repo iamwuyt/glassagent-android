@@ -257,9 +257,9 @@ fun GlassField(
     val shape = RoundedCornerShape(11.dp)
     Box(
         modifier.clip(shape).background(p.fieldFill, shape).border(1.dp, p.fieldBorder, shape).padding(horizontal = 9.dp, vertical = 7.dp),
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
     ) {
-        if (value.isEmpty()) GText(hint, size = 11f, color = p.text.copy(alpha = 0.5f), maxLines = 1)
+        if (value.isEmpty()) GText(hint, size = 11f, color = p.text.copy(alpha = 0.5f), maxLines = if (singleLine) 1 else Int.MAX_VALUE)
         BasicTextField(
             value = value,
             onValueChange = onChange,

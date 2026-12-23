@@ -90,6 +90,18 @@ public final class LumiMotion {
 
     public func wake(_ now: Double) { lastActive = now }
 
+    /// Đổi sang một nét mặt khác, hoặc về nét thở bình thường khi `rest`.
+    public func jump(_ now: Double, rest: Bool) {
+        lastActive = now
+        let spots = LumiFaces.chains.indices.flatMap { c in LumiFaces.chains[c].indices.map { (c, $0) } }.filter { c, i in
+            let face = LumiFaces.chains[c][i]
+            return rest ? face == 18 : c > 0 && face != frame.face
+        }
+        guard !spots.isEmpty else { return }
+        (chain, at) = spots[min(spots.count - 1, Int(random() * Double(spots.count)))]
+        nextFace = now + 3 + random() * 3
+    }
+
     /// Nảy lên một cái, ví dụ khi được chạm vào.
     public func kick() { squashSpeed = Self.livelyKick }
 
@@ -112,7 +124,7 @@ public final class LumiMotion {
         if pending == nil && (mood != frame.mood || face != frame.face) {
             pending = (mood, face)
             changedAt = now
-            squashSpeed = face.map(LumiFaces.lively.contains) == true ? Self.livelyKick : 0.032
+            squashSpeed = face.map(LumiFaces.lively.contains) == true || LumiFaces.loud.contains(mood) ? Self.livelyKick : 0.032
         }
         let ms = (now - changedAt) * 1000
         if let next = pending, ms >= LumiFaces.closeMs {

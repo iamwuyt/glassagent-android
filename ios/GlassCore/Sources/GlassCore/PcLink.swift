@@ -63,6 +63,9 @@ public actor PcLink {
     public private(set) var baseURL: String?
     /// PC hiểu giao thức v2 (chuyển tiếp, trả kết quả lệnh).
     public private(set) var modern = false
+    /// Gói đo tốc độ đang chờ PC trả lời; gói này nặng nên không tính vào độ trễ.
+    private var echo: (ts: Int, done: CheckedContinuation<Bool, Never>)?
+    private static let speedRounds = 16, speedBytes = 256 * 1024
 
     public init(device: DeviceInfo, emit: @escaping @Sendable (LinkEvent) -> Void) {
         self.device = device
@@ -97,6 +100,7 @@ public actor PcLink {
         baseURL = nil
         deviceId = ""
         modern = false
+        answer(false)
     }
 
     /// API key chỉ được đi qua kết nối TLS.
@@ -106,6 +110,36 @@ public actor PcLink {
     public func send(_ type: String, to: String? = nil, _ payload: JSONObject = [:]) async -> Bool {
         guard let socket, baseURL != nil else { return false }
         return (try? await socket.send(.string(BridgeMessage.frame(type, to: to, payload)))) != nil
+    }
+
+    /// Số byte mỗi giây truyền được tới PC, đo bằng nhiều gói lớn nối tiếp nhau; nil nếu PC không trả lời.
+    public func speed() async -> Double? {
+        guard echo == nil else { return nil }
+        let pad = String(repeating: "0", count: Self.speedBytes), from = Date(), stamp = Self.now()
+        for i in 0..<Self.speedRounds {
+            guard await bounce(stamp + i, pad) else { return nil }
+        }
+        return Double(Self.speedBytes * Self.speedRounds) / max(0.001, Date().timeIntervalSince(from))
+    }
+
+    private func bounce(_ ts: Int, _ pad: String) async -> Bool {
+        guard baseURL != nil else { return false }
+        return await withCheckedContinuation { c in
+            echo = (ts, c)
+            Task {
+                if await send("ping", ["ts": ts, "pad": pad]) { try? await Task.sleep(nanoseconds: 8_000_000_000) }
+                answer(false, ts)
+            }
+        }
+    }
+
+    /// `ts` khác gói đang chờ thì bỏ qua.
+    @discardableResult
+    private func answer(_ ok: Bool, _ ts: Int? = nil) -> Bool {
+        guard let e = echo, ts == nil || ts == e.ts else { return false }
+        echo = nil
+        e.done.resume(returning: ok)
+        return true
     }
 
     private func run() async {
@@ -194,6 +228,7 @@ public actor PcLink {
         saved.prefer(host)
         saved.pcName = ok.str("pcName", p.pcName)
         saved.adoptTLS(from: ok)
+        if WakeLan.packet(ok.str("mac")) != nil { saved.mac = ok.str("mac") }
         pairing = saved
         if saved != p { emit(.pairing(saved)) }
         if saved.secure && !p.secure {
@@ -234,7 +269,7 @@ public actor PcLink {
             seen.touch()
             switch BridgeMessage.parse(text) {
             case .ping(let ts): try? await ws.send(.string(BridgeMessage.frame("pong", ["ts": ts])))
-            case .pong(let ts): emit(.latency(ms: max(1, Self.now() - ts)))
+            case .pong(let ts): if !answer(true, ts) { emit(.latency(ms: max(1, Self.now() - ts))) }
             case .ignored: break
             case let m: emit(.message(m))
             }

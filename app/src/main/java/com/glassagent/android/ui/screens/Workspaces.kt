@@ -81,6 +81,7 @@ import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.components.CapsuleComposer
 import com.glassagent.android.ui.components.Divider
 import com.glassagent.android.ui.components.HaltedCard
+import com.glassagent.android.ui.components.LocalChips
 import com.glassagent.android.ui.components.markdown
 import com.glassagent.android.ui.components.ProblemCard
 import com.glassagent.android.ui.components.RunLogPill
@@ -105,7 +106,7 @@ import kotlinx.coroutines.delay
 
 /** Màn hình trống: Lumi, lời chào và vài gợi ý. Chạm gợi ý chỉ điền ô nhập, chưa gửi, để còn sửa trước. */
 @Composable
-private fun LumiHome(suggestions: List<Pair<String, String>>) {
+private fun LumiHome(suggestions: List<Pair<String, String>>, local: Boolean = false) {
     val p = LocalGlass.current
     val slot = AppState.currentSlot()
     val greeting = remember(slot, AppState.userName.value, AppState.greetSeed.value, AppState.currentSessionId) {
@@ -146,6 +147,7 @@ private fun LumiHome(suggestions: List<Pair<String, String>>) {
                 ) { GText(label, size = 11.5f, weight = FontWeight.Medium, maxLines = 1) }
             }
         }
+        if (local) LocalChips(Modifier.padding(top = 8.dp))
     }
 }
 
@@ -309,7 +311,7 @@ fun ChatWorkspace() {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) {
                 if (AppState.currentMessages().isEmpty()) {
-                    LumiHome(listOf("Lên kế hoạch hôm nay" to "Giúp mình lên kế hoạch cho hôm nay. Các việc cần làm: ", "Soạn email" to "Soạn giúp mình một email về việc "))
+                    LumiHome(listOf("Lên kế hoạch hôm nay" to "Giúp mình lên kế hoạch cho hôm nay. Các việc cần làm: ", "Soạn email" to "Soạn giúp mình một email về việc "), local = true)
                 } else MessageList()
             }
             PendingImages()
@@ -485,7 +487,7 @@ fun AgentWorkspace() {
             RunLogPill()
             Box(Modifier.weight(1f)) {
                 if (AppState.currentMessages().isEmpty() && halted == null) {
-                    LumiHome(listOf("Mở ứng dụng" to "Mở ứng dụng ", "Nhắn tin" to "Mở Zalo và nhắn cho "))
+                    LumiHome(listOf("Mở ứng dụng" to "Mở ứng dụng ", "Nhắn tin" to "Mở Zalo và nhắn cho "), local = true)
                 } else MessageList()
             }
             CapsuleComposer(

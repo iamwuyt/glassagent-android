@@ -32,6 +32,7 @@ import com.glassagent.android.bridge.FileState
 import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bridge.PcFiles
 import com.glassagent.android.bridge.Peer
+import com.glassagent.android.bridge.PinPairing
 import com.glassagent.android.bridge.RemoteCommand
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.Halted
@@ -73,6 +74,10 @@ import com.glassagent.android.ui.screens.CodeWorkspace
 import com.glassagent.android.ui.screens.ImageWorkspace
 import com.glassagent.android.ui.theme.GlassTheme
 import com.glassagent.android.ui.theme.StaticBackground
+import com.glassagent.android.bug.BugReports
+import com.glassagent.android.ui.components.BUG_PAGE
+import com.glassagent.android.ui.components.ApartCard
+import com.glassagent.android.ui.components.LocalAskCard
 
 /**
  * XEM TRƯỚC giao diện (chỉ để xem, không chạy trong app thật).
@@ -485,6 +490,24 @@ fun PreviewAttach() {
 @Composable
 fun PreviewSettingsUpdate() = GlassPreviewScreen(Mode.CHAT, settingsTab = 6)
 
+/** Báo lỗi: chưa nối kho, và khi đã có báo lỗi gửi rồi lẫn đang chờ. */
+@Composable
+fun PreviewBugReport(connected: Boolean) = GlassPreviewScreen(Mode.CHAT, settingsTab = BUG_PAGE, look = if (connected) "dark" to "black" else "light" to "white") {
+    BugReports.draft = if (connected) BugReports.Draft(text = "Nút gửi bị lệch khi xoay ngang màn hình") else BugReports.Draft()
+    BugReports.state.value = if (!connected) BugReports.State() else BugReports.State(
+        "quyt/glassagent-gop-y",
+        listOf(BugReports.Waiting("a", "Ảnh nền không đổi theo giờ", "Chưa ra được GitHub. Mình giữ lại và tự gửi khi có mạng.")),
+        listOf(BugReports.Sent("b", "Bấm Agent hai lần thì mở hai việc", "https://github.com")),
+    )
+}
+
+/** Việc Tầng Cam tại máy đang chờ cho phép. */
+@Composable
+fun PreviewLocalAsk() = Box {
+    GlassPreviewScreen(Mode.CHAT, home = true)
+    GlassTheme { LocalAskCard(Modifier.align(Alignment.BottomCenter).padding(12.dp), "Chuyển 14 tệp ở thư mục Tải xuống vào các thư mục Ảnh, Tài liệu, Video") }
+}
+
 /** Đang nối PC trên nền có chi tiết: thấy độ trễ ở ô nhập và mép kính bẻ cong hình phía sau. */
 @Composable
 fun PreviewRefraction() = GlassPreviewScreen(Mode.CHAT, home = true, look = "liquid" to "sunset") {
@@ -499,6 +522,25 @@ fun PreviewLanMeet(others: List<String>, at: Double, light: Boolean) {
     GlassTheme {
         Column(Modifier.fillMaxSize().background(if (light) Color.White else Color(0xFF05070C)).padding(top = 24.dp)) {
             LanMeetCard(listOf("Máy này") + others, 6, at) {}
+        }
+    }
+}
+
+/** Màn Kết nối PC khi ba máy đang nối chéo. */
+@Composable
+fun PreviewPcTab() = GlassPreviewScreen(Mode.CHAT, settingsTab = 2) {
+    PcBridge.preview(listOf(Peer("pc", "MAY-TINH-NHA", "pc", emptySet(), 2, true), Peer("ip", "iPhone 17", "ios", emptySet(), 2, true)), emptyList(), latency = 6)
+}
+
+/** Điện thoại đang dùng 5G, và điện thoại đang ở Wi-Fi khác. */
+@Composable
+fun PreviewApart() {
+    PreviewData.ensureInit(LocalContext.current)
+    AppState.glassMode.set("light")
+    GlassTheme {
+        Column(Modifier.fillMaxSize().background(Color.White).padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            ApartCard(PinPairing.Apart("192.168.1.100", ""), "MAY-TINH-NHA") {}
+            ApartCard(PinPairing.Apart("192.168.1.100", "172.20.10.4"), "MAY-TINH-NHA") {}
         }
     }
 }

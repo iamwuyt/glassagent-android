@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -13,11 +14,13 @@ import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.Rounds
 import com.glassagent.android.ai.Http
 import com.glassagent.android.ai.ProviderRouter
+import com.glassagent.android.bug.BugReports
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.PcPlaybook
 import com.glassagent.android.data.SkillRepository
 import com.glassagent.android.overlay.AppForeground
 import com.glassagent.android.sound.Sounds
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +28,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -93,6 +97,9 @@ object PcBridge {
     private const val PING_MS = 4000L
     private const val KEY_SYNC_TIMEOUT_MS = 15000L
     private const val MAX_COMMANDS = 8
+    private const val SPEED_BYTES = 256 * 1024
+    private const val SPEED_ROUNDS = 16
+    private const val SPEED_WAIT_MS = 8000L
 
     @Volatile
     private var online = false
@@ -104,6 +111,9 @@ object PcBridge {
     private val keyAsked = AtomicReference<String?>(null)
     private val outbox = StatusOutbox()
     private val onResult = ConcurrentHashMap<String, (RemoteCommand) -> Unit>()
+
+    /** Các lệnh Tầng Cam người dùng vừa cho phép ngay trên máy này, xem [updateCommand]. */
+    private val preApproved: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val listener = object : LanLink.Listener {
@@ -215,7 +225,7 @@ object PcBridge {
             .put("deviceName", Build.MODEL)
             .put("osVersion", Build.VERSION.RELEASE)
             .put("androidVersion", Build.VERSION.RELEASE)
-            .put("caps", JSONArray(listOf("agent", "skills", "files", "keys", "clipboard")))
+            .put("caps", JSONArray(listOf("agent", "skills", "files", "keys", "clipboard", "local")))
         appCtx?.let { ctx ->
             o.put("deviceKey", deviceKey(ctx))
             val m = ctx.resources.displayMetrics
@@ -251,6 +261,33 @@ object PcBridge {
         }
     }
 
+    /** Gói đo tốc độ đang chờ PC trả lời; gói này nặng nên không tính vào độ trễ. */
+    @Volatile
+    private var measuring: Echo? = null
+
+    private class Echo(private val ts: Long) {
+        val end = CompletableDeferred<Unit>()
+        fun complete(got: Long) = got == ts && end.complete(Unit)
+    }
+
+    /** Số byte mỗi giây truyền được tới PC, đo bằng [SPEED_ROUNDS] gói lớn nối tiếp nhau; null nếu PC không trả lời. */
+    suspend fun speed(): Double? {
+        val pad = "0".repeat(SPEED_BYTES)
+        val from = SystemClock.elapsedRealtimeNanos()
+        val stamp = System.currentTimeMillis()
+        try {
+            for (i in 0 until SPEED_ROUNDS) {
+                val echo = Echo(stamp + i)
+                measuring = echo
+                if (!send("ping", JSONObject().put("ts", stamp + i).put("pad", pad))) return null
+                withTimeoutOrNull(SPEED_WAIT_MS) { echo.end.await() } ?: return null
+            }
+        } finally {
+            measuring = null
+        }
+        return SPEED_BYTES.toDouble() * SPEED_ROUNDS / ((SystemClock.elapsedRealtimeNanos() - from) / 1e9)
+    }
+
     // ---------------- Gửi ----------------
     /** Gửi cho PC, hoặc cho máy [to] (id trong [peers], "all") nhờ PC chuyển. */
     fun send(type: String, payload: JSONObject, to: String = Peer.PC): Boolean {
@@ -272,9 +309,10 @@ object PcBridge {
 
     /**
      * Ra lệnh cho máy khác: bằng lời ([prompt]) hoặc chạy Kĩ Năng [skillId] của máy đó.
+     * [local]: câu có trong bộ lệnh tại máy của bên nhận, không bao giờ chuyển cho AI.
      * [done] nhận kết quả cuối cùng trên luồng chính.
      */
-    fun command(to: String, prompt: String, skillId: String = "", label: String = prompt, done: ((RemoteCommand) -> Unit)? = null): Boolean {
+    fun command(to: String, prompt: String, skillId: String = "", label: String = prompt, local: Boolean = false, allowed: Boolean = false, done: ((RemoteCommand) -> Unit)? = null): Boolean {
         val cmdId = UUID.randomUUID().toString()
         val targets = when (to) {
             Peer.ALL -> peers.filter { it.can("agent") }.map { it.id to it.name }
@@ -285,12 +323,15 @@ object PcBridge {
         val before = commands
         AppState.onMain { commands = (targets.map { (id, name) -> RemoteCommand(cmdId, id, name, label) } + commands).take(MAX_COMMANDS) }
         if (done != null) onResult[cmdId] = done
+        if (allowed) preApproved.add(cmdId)
         val payload = JSONObject().put("cmdId", cmdId)
         // PC bản cũ chỉ hiểu remote_voice_cmd; bản mới hiểu cả hai và đều trả cmd_status.
-        val ok = if (to == Peer.PC) send("remote_voice_cmd", payload.put("transcript", prompt).put("target", "agent"))
+        val ok = if (local) send("agent_dispatch", payload.put("prompt", prompt).put("local", true), to)
+        else if (to == Peer.PC) send("remote_voice_cmd", payload.put("transcript", prompt).put("target", "agent"))
         else send("agent_dispatch", payload.put("prompt", prompt).apply { if (skillId.isNotEmpty()) put("skillId", skillId) }, to)
         if (!ok) {
             onResult.remove(cmdId)
+            preApproved.remove(cmdId)
             AppState.onMain { commands = before }
         }
         val names = targets.joinToString { it.second }
@@ -298,15 +339,31 @@ object PcBridge {
         return ok
     }
 
+    /** Nhờ các máy [who] chạy một lệnh tại chỗ của chúng, không chờ kết quả. Trả về số máy đã nhận lệnh. */
+    fun tell(phrase: String, who: List<Peer> = peers): Int {
+        if (!connected) return 0
+        val n = who.count { it.can("local") && send("agent_dispatch", JSONObject().put("cmdId", UUID.randomUUID().toString()).put("prompt", phrase).put("local", true), it.id) }
+        if (n > 0) AppState.log("PC", "Đã nhờ $n máy: $phrase")
+        return n
+    }
+
     fun clearCommands() = AppState.onMain { commands = commands.filter { !it.final && it.state != RemoteCommand.SENT } }
 
-    private fun updateCommand(cmdId: String, peerId: String, state: String, message: String) = AppState.onMain {
+    private fun updateCommand(cmdId: String, peerId: String, state: String, message: String, ask: String = "", image: String = "") = AppState.onMain {
+        // Mỗi lệnh chỉ được trả lời thay một lần, và chỉ khi người dùng vừa cho phép trên máy này.
+        if (state == "approval" && ask.isNotEmpty() && preApproved.remove(cmdId)) {
+            send("cmd_control", JSONObject().put("cmdId", cmdId).put("action", "allow").put("ask", ask), peerId)
+            return@onMain
+        }
         val next = RemoteCommand.update(commands, cmdId, peerId, state, message)
         if (next == commands) return@onMain
         commands = next
         val c = next.firstOrNull { it.cmdId == cmdId && it.peerId == peerId } ?: return@onMain
         AppState.log("PC", "${c.peerName}: ${c.label.take(160)}")
-        if (c.final) onResult.remove(cmdId)?.invoke(c)
+        if (c.final) {
+            preApproved.remove(cmdId)
+            onResult.remove(cmdId)?.invoke(c.copy(image = image))
+        }
     }
 
     fun askSkills(peerId: String) {
@@ -367,7 +424,8 @@ object PcBridge {
             val plan = KeySync.plan(p.optJSONArray("keys"), ProviderRouter.providers) { AppState.keys.keys(it) }
             var added = 0
             for ((prov, key) in plan.toAdd) if (AppState.keys.addIfMissing(prov, key)) added++
-            KeySync.summary(added, plan.skipped + (plan.toAdd.size - added), plan.unsupported)
+            val bug = appCtx?.let { BugReports.adopt(it, p.optJSONObject("bugReport")) } == true
+            KeySync.summary(added, plan.skipped + (plan.toAdd.size - added), plan.unsupported) + if (bug) " Đã nối luôn kho góp ý." else ""
         }
         if (finishKeySync(text)) AppState.log("PC", "Lấy key từ $name: $text")
     }
@@ -386,7 +444,7 @@ object PcBridge {
             return
         }
         val keys = KeySync.exportKeys(ProviderRouter.providers) { AppState.keys.keys(it) }
-        send("key_sync", out.put("keys", keys), from)
+        send("key_sync", out.put("keys", keys).put("bugReport", BugReports.share()), from)
         AppState.log("PC", "$name đã lấy ${keys.length()} API key từ điện thoại")
     }
 
@@ -407,6 +465,12 @@ object PcBridge {
         if (!AppState.lanControl.value || !AppState.acceptAgent.value) {
             AppState.log("PC", "Bỏ qua lệnh Agent từ $name vì đang tắt Nhận lệnh Agent")
             report?.invoke("rejected", "Điện thoại đang tắt Nhận lệnh Agent (tab Kết nối PC).")
+            return
+        }
+        if (p.optBoolean("local", false)) {
+            val ctx = appCtx ?: return
+            AppState.log("PC", "$name nhờ làm tại máy: ${p.optString("prompt", "").take(80)}")
+            AgentRuntime.startLocal(ctx, p.optString("prompt", ""), report)
             return
         }
         val loop = p.optJSONObject("loopConfig")
@@ -442,6 +506,7 @@ object PcBridge {
                 "pong" -> {
                     val ts = p.optLong("ts", 0L)
                     outbox.onPong(ts)
+                    if (measuring?.complete(ts) == true) return
                     if (ts > 0) AppState.onMain { latencyMs = (System.currentTimeMillis() - ts).toInt().coerceAtLeast(1) }
                 }
                 "ping" -> send("pong", JSONObject().put("ts", p.optLong("ts", System.currentTimeMillis())))
@@ -449,7 +514,7 @@ object PcBridge {
                     val list = Peer.parse(p)
                     AppState.onMain { if (online) peers = list }
                 }
-                "cmd_status" -> updateCommand(p.optString("cmdId", ""), from, p.optString("state", ""), p.optString("message", ""))
+                "cmd_status" -> updateCommand(p.optString("cmdId", ""), from, p.optString("state", ""), p.optString("message", ""), p.optString("ask", ""), p.optString("image", ""))
                 "route_error" -> onRouteError(p)
                 "clipboard_sync" -> {
                     if (AppState.syncClipboard.value && p.optString("source", "pc") == "pc") {

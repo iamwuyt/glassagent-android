@@ -55,8 +55,8 @@ android {
         compose = true
         buildConfig = true
     }
-    // Âm thanh và lời thoại của Lumi, dùng chung với app iPhone.
-    sourceSets["main"].assets.srcDirs("../sounds", "../lumi")
+    // Âm thanh, lời thoại của Lumi và luật lệnh tại máy, dùng chung với app iPhone.
+    sourceSets["main"].assets.srcDirs("../sounds", "../lumi", "../local-actions")
     androidResources { ignoreAssetsPatterns += "!*.md" }
     packaging {
         resources {
@@ -97,8 +97,19 @@ dependencies {
 
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
+    // Cắt, nén và đổi video bằng bộ mã hóa có sẵn của máy.
+    implementation("androidx.media3:media3-transformer:1.4.1")
+    implementation("androidx.media3:media3-effect:1.4.1")
+
+    // Gộp, tách và xoay PDF mà vẫn giữ nguyên chữ trong tệp.
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
 
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+
+    // Quét giấy tờ bằng máy quét có sẵn của Google; máy không có Dịch vụ Google Play thì dùng máy ảnh.
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
+    // Đọc chữ trong ảnh ngay trên máy, bộ đọc do Dịch vụ Google Play tải về.
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
 
     implementation("androidx.camera:camera-core:1.3.4")
     implementation("androidx.camera:camera-camera2:1.3.4")

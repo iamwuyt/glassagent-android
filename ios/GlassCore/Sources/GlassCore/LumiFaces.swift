@@ -26,6 +26,8 @@ public enum LumiFaces {
         [28, 24, 17, 25, 16, 29, 18],
     ]
     static let lively: Set = [6, 19, 21, 27]
+    /// Xong việc và cảnh báo thì nảy mạnh như lúc được chạm.
+    static let loud: Set<LumiMood> = [.done, .ask, .redLock]
     static let slow: Set = [9, 18, 20, 22]
     static let fast: Set = [19, 21, 27]
 

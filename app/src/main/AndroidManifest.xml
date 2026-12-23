@@ -8,9 +8,19 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <!-- Hẹn giờ và lời nhắc đặt bằng lời phải kêu đúng giờ (Android 13 trở lên, không cần hỏi). -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <!-- Độ sáng, Không làm phiền, vị trí: người dùng bật từng quyền khi dùng tới lần đầu. -->
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" tools:ignore="ProtectedPermissions" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Mở danh sách báo thức, hẹn giờ của ứng dụng Đồng hồ (quyền thường, không cần hỏi). -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -22,6 +32,13 @@
         tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <!-- Gửi ảnh vừa chụp sang máy tính. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- Xem lịch họp hôm nay, tìm số để gọi: chỉ hỏi khi dùng tới, chỉ đọc trên máy. -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Khóa GlassAgent bằng vân tay hoặc khuôn mặt (quyền thường, không cần hỏi). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
@@ -49,6 +66,7 @@
         android:label="GlassAgent"
         android:supportsRtl="false"
         android:usesCleartextTraffic="true"
+        android:requestLegacyExternalStorage="true"
         android:theme="@style/Theme.GlassAgent">
 
         <activity
@@ -120,6 +138,28 @@
                 android:value="Thanh Mini-Bar noi va cau noi LAN cho tac vu Agent" />
         </service>
 
+        <!-- Đưa thông báo lên màn hình máy tính. Người dùng phải tự bật Truy cập thông báo trong Cài đặt của máy. -->
+        <service
+            android:name=".agent.NoticeService"
+            android:exported="true"
+            android:label="GlassAgent"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
+        <!-- Mở một tệp bằng ứng dụng khác. -->
+        <provider
+            android:name=".bridge.SharedFiles"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
+
         <service
             android:name=".bridge.FileTransferService"
             android:exported="false"
@@ -127,6 +167,35 @@
 
         <receiver
             android:name=".data.ScheduleReceiver"
+            android:exported="false" />
+
+        <!-- Ghi âm bằng lời, có thông báo suốt lúc ghi. -->
+        <service
+            android:name=".agent.local.MemoService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <!-- Tiếng mưa, tiếng ồn trắng, có thông báo để tắt. -->
+        <service
+            android:name=".sound.AmbientService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
+        <!-- Cửa sổ trong suốt mở trình chọn ảnh, chọn tệp và quét giấy tờ. -->
+        <activity
+            android:name=".agent.local.PickActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:theme="@style/Theme.GlassAgent.Assist" />
+
+        <receiver
+            android:name=".agent.local.LocalAskReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".agent.local.LocalTimerReceiver"
             android:exported="false" />
 
         <receiver

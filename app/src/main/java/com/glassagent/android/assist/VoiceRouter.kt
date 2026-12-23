@@ -2,6 +2,9 @@ package com.glassagent.android.assist
 
 import com.glassagent.android.agent.RiskGuard
 import com.glassagent.android.agent.SkillGuide
+import com.glassagent.android.agent.local.LocalActionRegistry
+import com.glassagent.android.agent.local.LocalActionRouter
+import com.glassagent.android.agent.local.LocalMatch
 import com.glassagent.android.data.Skill
 import org.json.JSONObject
 import java.text.Normalizer
@@ -66,6 +69,21 @@ object VoiceRouter {
             if (words.size <= 4 && words.none { it in moreWork }) return VoiceIntent.OpenApp(app)
         }
         return null
+    }
+
+    /**
+     * Việc làm được ngay tại máy (0 token), xét trước khi gọi AI. Lệnh dừng, lệnh cho PC và Kĩ Năng người dùng tự đặt được ưu tiên hơn;
+     * quy trình có sẵn thì không, vì chúng phải nhờ AI thao tác từng bước.
+     */
+    fun instant(heard: String, skills: List<Skill>, router: LocalActionRouter = LocalActionRegistry.router): LocalMatch? {
+        val m = router.match(heard) ?: return null
+        return when (val other = local(heard, skills)) {
+            is VoiceIntent.Stop -> null
+            // "Mở trang này trên máy tính" là việc nối hai máy, chính điện thoại lo được.
+            is VoiceIntent.Pc -> m.takeIf { it.lan }
+            is VoiceIntent.RunSkill -> m.takeIf { it.id != "171" && skills.any { s -> s.id == other.skillId && s.guide.isNotEmpty() } }
+            else -> m
+        }
     }
 
     /** Khớp nguyên tên hoặc từ khóa của Kĩ Năng (bỏ qua dấu), có hay không có chữ "chạy Kĩ Năng" đứng trước đều được. */

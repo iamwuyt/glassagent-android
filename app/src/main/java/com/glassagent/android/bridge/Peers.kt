@@ -70,6 +70,8 @@ data class RemoteCommand(
     val text: String,
     val state: String = SENT,
     val message: String = "",
+    /** Ảnh JPEG dạng Base64 máy đó gửi kèm kết quả. */
+    val image: String = "",
 ) {
     val final: Boolean get() = state in FINAL
 

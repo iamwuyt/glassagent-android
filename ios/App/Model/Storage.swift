@@ -49,10 +49,39 @@ enum Pictures {
     }
 
     static func delete(_ names: [String]) { names.forEach { try? FileManager.default.removeItem(at: url($0)) } }
+
+    /// Xóa ảnh không còn nằm trong cuộc trò chuyện nào, ví dụ ảnh của phiên tạm đã đóng.
+    static func sweep(keep: Set<String>) {
+        Task.detached(priority: .background) {
+            let all = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+            delete(all.filter { !keep.contains($0) })
+        }
+    }
 }
 
 /// Lưu JSON trong thư mục riêng của app.
 enum Disk {
+    private static let fresh = 600.0
+
+    /// Tổng số byte của mọi tệp trong một thư mục.
+    static func weigh(_ folder: URL) -> Int {
+        guard let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        return all.reduce(0) { $0 + ((($1 as? URL).flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }) ?? 0) }
+    }
+
+    /// Xóa tệp tạm cũ hơn 10 phút, tệp mới hơn có thể đang được gửi. Trả về số byte lấy lại được.
+    static func dropTemporary(except busy: Set<String>) -> Int {
+        let all = (try? FileManager.default.contentsOfDirectory(at: .temporaryDirectory, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isDirectoryKey])) ?? []
+        var freed = 0
+        for f in all where !busy.contains(f.lastPathComponent) {
+            let about = try? f.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey, .isDirectoryKey])
+            guard let at = about?.contentModificationDate, Date().timeIntervalSince(at) > fresh else { continue }
+            let size = about?.isDirectory == true ? weigh(f) : about?.fileSize ?? 0
+            if (try? FileManager.default.removeItem(at: f)) != nil { freed += size }
+        }
+        return freed
+    }
+
     private static func url(_ name: String) -> URL {
         let dir = URL.applicationSupportDirectory
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

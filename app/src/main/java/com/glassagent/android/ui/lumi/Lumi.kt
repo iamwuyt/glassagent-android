@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,19 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.sound.RunEnd
 import com.glassagent.android.sound.Sounds
 import java.util.Calendar
+
+/** Yêu cầu đổi nét mặt bằng lời ("đổi biểu cảm Lumi"); mọi Lumi đang hiện cùng đổi. */
+object LumiAsk {
+    var count by mutableIntStateOf(0)
+        private set
+    var rest = false
+        private set
+
+    fun change(rest: Boolean) {
+        this.rest = rest
+        count++
+    }
+}
 
 /** Vị trí ngón tay trên màn hình chính, để Lumi nhìn theo. */
 object LumiGaze {
@@ -76,6 +90,7 @@ fun Lumi(size: Dp, light: Boolean, modifier: Modifier = Modifier, mood: LumiMood
     val at = remember { arrayOf(Offset.Unspecified) }
     // Người dùng đang gõ thì Lumi thức.
     LaunchedEffect(AppState.composerDraft) { motion?.wake(now) }
+    LaunchedEffect(LumiAsk.count) { if (LumiAsk.count > 0) motion?.jump(now, LumiAsk.rest) }
     LaunchedEffect(pokes) { if (pokes > 0) motion?.kick() }
     if (!still) {
         LaunchedEffect(Unit) {
@@ -83,9 +98,9 @@ fun Lumi(size: Dp, light: Boolean, modifier: Modifier = Modifier, mood: LumiMood
             while (true) withFrameNanos { ns ->
                 val ms = ns / 1_000_000
                 val m = motion ?: LumiMotion(ms).also { motion = it }
-                // Lumi nhỏ trên đầu trang và trong ô nhập chỉ cần 30 hình mỗi giây.
-                if (!small || ms - now >= 32) {
-                    val to = if (follow && LumiGaze.finger.isSpecified && at[0].isSpecified) (LumiGaze.finger - at[0]) / dp else Offset.Zero
+                // Lumi nhỏ trên đầu trang và trong ô nhập chỉ cần 30 hình mỗi giây, lúc tiết kiệm pin là 24.
+                if (ms - now >= if (AppState.lumiSaver.value || (AppState.lumiEase.value && AppState.weakBattery)) 41 else if (small) 32 else 0) {
+                    val to = if (follow && AppState.lumiGaze.value && LumiGaze.finger.isSpecified && at[0].isSpecified) (LumiGaze.finger - at[0]) / dp else Offset.Zero
                     val near = to != Offset.Zero && to.getDistance() <= NEAR_DP
                     val f = m.frame
                     f.gazeX += ((to.x / 90).coerceIn(-1f, 1f) - f.gazeX) * 0.14f

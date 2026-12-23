@@ -78,6 +78,17 @@ class LumiMotion(startMs: Long, private val random: () -> Double = { Math.random
         lastActive = nowMs
     }
 
+    /** Đổi sang một nét mặt khác, hoặc về nét thở bình thường khi [rest]. */
+    fun jump(nowMs: Long, rest: Boolean) {
+        lastActive = nowMs
+        val at = LumiFaces.CHAINS.indices.flatMap { c -> LumiFaces.CHAINS[c].indices.map { c to it } }
+            .filter { (c, i) -> LumiFaces.CHAINS[c][i].let { if (rest) it == 18 else c > 0 && it != frame.face } }
+        val (c, i) = at.getOrNull((random() * at.size).toInt().coerceAtMost(at.size - 1)) ?: return
+        chain = c
+        stepIdx = i
+        nextFace = nowMs + hold()
+    }
+
     /** Nảy lên một cái, ví dụ khi được chạm vào. */
     fun kick(power: Double = LIVELY_KICK) {
         squashSpeed = power
@@ -101,7 +112,7 @@ class LumiMotion(startMs: Long, private val random: () -> Double = { Math.random
         if (pending == null && (mood != frame.mood || face != frame.face)) {
             pending = mood to face
             changedAt = nowMs
-            kick(if (face in LumiFaces.LIVELY) LIVELY_KICK else 0.032)
+            kick(if (face in LumiFaces.LIVELY || mood in LumiFaces.LOUD) LIVELY_KICK else 0.032)
         }
         val age = (nowMs - changedAt).toDouble()
         val next = pending

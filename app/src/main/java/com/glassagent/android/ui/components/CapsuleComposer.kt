@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -247,6 +248,7 @@ private val LOCK_SLIDE = 56.dp
 private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
     val tapCb by rememberUpdatedState(onTapSend)
     val p = LocalGlass.current
+    val view = LocalView.current
     Box(Modifier.tourSpot("send").size(44.dp), contentAlignment = Alignment.Center) {
         Lumi(44.dp, p.light, Modifier.lumiSeat(AppState.currentMessages().isNotEmpty()), mood = rememberLumiMood(voice.holding), eyes = false)
         Box(
@@ -261,6 +263,7 @@ private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
                             return@awaitEachGesture
                         }
                         val up = withTimeoutOrNull(350L) { waitForUpOrCancellation() }
+                        Touch.buzz(view)
                         if (up != null) {
                             tapCb()
                         } else {

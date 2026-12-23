@@ -20,6 +20,7 @@ import com.glassagent.android.assist.AssistActivity
 import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.GlassMode
+import com.glassagent.android.data.Greetings
 import com.glassagent.android.data.ScheduleItem
 import com.glassagent.android.data.ScheduleRepository
 import com.glassagent.android.ui.lumi.LumiMood
@@ -35,6 +36,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.time.LocalDateTime
 
 class LumiWidget : LumiWidgetProvider()
 class LumiTallWidget : LumiWidgetProvider()
@@ -76,7 +78,7 @@ object LumiWidgets {
         Snapshot.registerGlobalWriteObserver { writes.trySend(Unit) }
         scope.launch { for (w in writes) Snapshot.sendApplyNotifications() }
         val shown = snapshotFlow {
-            listOf(AppState.glassMode.value, AppState.schedules.toList(), AppState.pcClipboard.take(160), AppState.micToPc, PcBridge.connected, PcBridge.pcName, smartStops())
+            listOf(AppState.glassMode.value, AppState.widgetGlass.value, AppState.widgetGreet.value, AppState.schedules.toList(), AppState.pcClipboard.take(160), AppState.micToPc, PcBridge.connected, PcBridge.pcName, smartStops())
         }
         scope.launch {
             combine(shown, AgentRuntime.ui.map { statusOf(it) }.distinctUntilChanged()) { a, b -> a to b }
@@ -130,9 +132,13 @@ object LumiWidgets {
         return if (on.isEmpty()) "Smart Stop đang tắt" else "Smart Stop: " + on.joinToString(" · ")
     }
 
+    /** Lời chào theo buổi. Hệ thống gọi vẽ lại 30 phút một lần nên câu tự đổi khi sang buổi khác. */
+    fun greeting(now: LocalDateTime = LocalDateTime.now()): String =
+        Greetings.pick(AppState.userName.value, Greetings.slotOf(now.hour), AppState.greetSeed.value + now.dayOfYear)
+
     fun build(ctx: Context, kind: Kind, blink: Float = 0f): RemoteViews {
         val v = RemoteViews(ctx.packageName, kind.layout)
-        val glass = AppState.glass()
+        val glass = AppState.widgetGlass.value.ifEmpty { null }?.let(GlassMode::fromKey) ?: AppState.glass()
         val light = glass == GlassMode.LIGHT
         val status = statusOf(AgentRuntime.ui.value)
         v.setInt(
@@ -153,7 +159,10 @@ object LumiWidgets {
                 v.setOnClickPendingIntent(R.id.w_root, broadcast(ctx, kind.provider, TAP))
                 if (kind == Kind.TALL) {
                     v.setImageViewResource(R.id.w_dot, status.dot)
-                    v.setTextViewText(R.id.w_title, status.label)
+                    // Lời chào chỉ hiện lúc rảnh; Lumi đang làm việc thì phải thấy đang làm gì.
+                    val greet = AppState.widgetGreet.value && status == Status.READY
+                    v.setTextViewText(R.id.w_title, if (greet) greeting() else status.label)
+                    v.setInt(R.id.w_title, "setMaxLines", if (greet) 3 else 1)
                     v.setTextColor(R.id.w_kind, sub)
                     v.setTextColor(R.id.w_title, main)
                     v.setTextColor(R.id.w_sub, sub)

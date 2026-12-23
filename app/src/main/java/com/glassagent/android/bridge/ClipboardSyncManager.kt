@@ -3,6 +3,7 @@ package com.glassagent.android.bridge
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import com.glassagent.android.agent.local.Clips
 import com.glassagent.android.data.AppState
 import org.json.JSONObject
 
@@ -19,6 +20,7 @@ object ClipboardSyncManager {
         cm = m
         val l = ClipboardManager.OnPrimaryClipChangedListener {
             if (!AppState.syncClipboard.value) return@OnPrimaryClipChangedListener
+            if (m.primaryClipDescription?.let(Clips::secret) == true) return@OnPrimaryClipChangedListener // mật khẩu chỉ ở lại máy này
             val t = readLocal(ctx)
             if (t.isNotEmpty() && t != lastFromPc && t != lastSent) pushToPc(t)
         }

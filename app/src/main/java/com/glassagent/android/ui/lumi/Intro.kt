@@ -90,6 +90,14 @@ object Welcome {
         }
     }
 
+    /** Phát lại một đoạn mở đầu khác đoạn vừa xem. */
+    fun replayIntro(ctx: Context) {
+        AppState.settingsOpen = false
+        splash = false
+        touring = false
+        intro = LumiScript.pick(intros(ctx), AppState.lastIntro.value).also { AppState.lastIntro.set(it.id) }
+    }
+
     fun closeIntro() {
         intro = null
         touring = !AppState.tourDone.value

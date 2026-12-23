@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Chỉ mở được qua quyền tạm của từng lệnh mở; ứng dụng khác không tự đọc được. -->
+<paths>
+    <external-path name="may" path="." />
+    <files-path name="giao-trinh" path="giao-trinh/" />
+</paths>

@@ -77,6 +77,8 @@ struct Message: Codable, Identifiable, Equatable {
     var at: Date?
     /// Tên tệp ảnh Lumi đã vẽ, nằm trong `Pictures`.
     var image: String?
+    /// Tầng an toàn của việc làm ngay trên iPhone ("green", "orange"), để hiện trong Nhật ký.
+    var tier: String?
 }
 
 struct Conversation: Codable, Identifiable, Equatable {
@@ -152,6 +154,26 @@ struct Settings: Codable, Equatable {
     var faceID = true
     var target = "pc"
     var deviceKey = UUID().uuidString
+    /// Địa chỉ và số ưu tiên dùng cho lệnh tại máy, chỉ nằm trên iPhone này.
+    var homeAddress = ""
+    var workAddress = ""
+    var favoritePhone = ""
+    /// Ứng dụng mở khi nói "bắt đầu ngày mới".
+    var workApp = ""
+    /// Ghi chú đang ghim dưới Mini-Bar.
+    var miniNote = ""
+    /// Kéo giao diện xuống nửa dưới màn hình.
+    var oneHand = false
+    /// Rung thật nhẹ.
+    var softTouch = false
+    /// Mắt Lumi nhìn theo ngón tay.
+    var lumiGaze = true
+    /// Lumi chuyển động thưa hơn khi pin yếu.
+    var lumiEase = false
+    /// Hỏi Face ID mỗi lần mở app.
+    var appLock = false
+    /// Tên các phím tắt người dùng đã tạo xong.
+    var shortcuts: [String] = []
 }
 
 @MainActor
@@ -190,6 +212,18 @@ final class AppModel {
     /// Lumi cười và tỏa sóng cam một lúc sau khi làm xong việc.
     private(set) var justDone = false
     var showAssistant = false
+    /// Hướng dẫn tạo phím tắt đang mở.
+    var guide: ShortcutGuide?
+    /// Đồng hồ, nhịp thở hoặc bài tập đang che màn hình.
+    var calm: CalmView?
+    /// Tăng lên một là mở trang Nhật ký.
+    var showLog = 0
+    /// Tăng lên một là mở trang Âm thanh.
+    var showSound = 0
+    /// Tăng lên một là đặt con trỏ vào ô nhập.
+    var typing = 0
+    /// Phiên tạm: không bao giờ ghi xuống máy.
+    @ObservationIgnored private var tempId: UUID?
     /// Khung giờ hiện tại, cho hình nền tự đổi.
     private(set) var slot = DaySlot(hour: Calendar.current.component(.hour, from: Date()))
     /// Đoạn mở đầu đang chiếu; nil khi không chiếu.
@@ -202,6 +236,8 @@ final class AppModel {
     @ObservationIgnored let gateway = LlmGateway()
     @ObservationIgnored private(set) lazy var link = LinkModel(app: self)
     @ObservationIgnored private(set) lazy var assistant = AssistantModel(app: self)
+    @ObservationIgnored private(set) lazy var local = LocalRunner(app: self)
+    @ObservationIgnored private(set) lazy var bugs = BugModel(app: self)
     @ObservationIgnored private(set) lazy var talk = TalkModel(app: self)
     @ObservationIgnored private var jobs: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var retries: [UUID: Task<Void, Never>] = [:]
@@ -223,6 +259,7 @@ final class AppModel {
         let saved = Disk.load("conversations", as: [Conversation].self) ?? []
         conversations = saved
         current = Conversation(mode: .chat)
+        if !saved.isEmpty { Pictures.sweep(keep: Set(saved.flatMap { $0.messages.compactMap(\.image) })) }
         Disk.save("settings", settings) // giữ deviceKey cố định từ lần mở đầu tiên
         LumiDrawing.eyes = settings.lumiEyes
         pushConfig()
@@ -305,6 +342,13 @@ final class AppModel {
         settings.tourDone = true
     }
 
+    /// Chiếu lại đoạn Lumi chào lúc mở app.
+    func replayIntro() {
+        touring = false
+        intro = LumiScript.pick(Welcome.intros, last: settings.lastIntro)
+        settings.lastIntro = intro?.id ?? ""
+    }
+
     func replayTour() {
         start(current.mode == .device ? .chat : current.mode)
         touring = !Welcome.steps.isEmpty
@@ -381,7 +425,83 @@ final class AppModel {
     }
 
     /// Cuộc vừa xóa không được ghi lại, để app bị đóng ngay lúc đó thì nó cũng không quay về.
-    func saveNow() { Disk.save("conversations", conversations.filter { $0.id != trash?.id }) }
+    func saveNow() { Disk.save("conversations", conversations.filter { $0.id != trash?.id && $0.id != tempId }) }
+
+    /// Mở phiên tạm. Đang có sẵn một phiên thì phiên đó bị xóa trước.
+    func startTemp() {
+        dropTemp()
+        start(.chat)
+        tempId = current.id
+    }
+
+    /// Trả về false khi không có phiên tạm nào.
+    @discardableResult
+    func dropTemp() -> Bool {
+        guard let id = tempId else { return false }
+        tempId = nil
+        erase(id)
+        if current.id == id { start(.chat) }
+        return true
+    }
+
+    /// Xóa hẳn một cuộc cùng ảnh của nó.
+    private func erase(_ id: UUID) {
+        clearProblem(id)
+        unseen.remove(id)
+        halt(id)
+        Pictures.delete(conversations.filter { $0.id == id }.flatMap { $0.messages.compactMap(\.image) })
+        conversations.removeAll { $0.id == id }
+    }
+
+    /// Xóa nhật ký chạy nhưng giữ lời đã nói. Trả về số lệnh đã xóa.
+    func forgetLog() -> Int {
+        func clean(_ c: inout Conversation) -> Int {
+            var n = 0
+            for i in c.messages.indices {
+                let m = c.messages[i]
+                guard m.tier != nil || m.commandState?.finished == true else { continue }
+                n += 1
+                c.messages[i].tier = nil
+                c.messages[i].commandState = nil
+                c.messages[i].commandId = nil
+                c.messages[i].device = ""
+            }
+            return n
+        }
+        var all = conversations, n = 0
+        for i in all.indices { n += clean(&all[i]) }
+        conversations = all
+        if let c = all.first(where: { $0.id == current.id }) { current = c }
+        return n
+    }
+
+    /// Số lệnh đang có trong nhật ký.
+    var logCount: Int { conversations.reduce(0) { $0 + $1.messages.filter { $0.tier != nil || $0.commandState?.finished == true }.count } }
+
+    /// Việc nhanh bấm từ widget hoặc phím tắt.
+    func open(link url: URL) {
+        switch url.host() {
+        case "assistant": showAssistant = true
+        case "type":
+            skipWelcome()
+            showAssistant = false
+            typing += 1
+        case "pc":
+            skipWelcome()
+            showAssistant = false
+            settings.target = "pc"
+            start(.device)
+        case "clip":
+            skipWelcome()
+            Task {
+                // App vừa mở thì chờ nối lại rồi mới gửi.
+                _ = await link.waitOnline(seconds: 8)
+                run(chip: "gửi clipboard sang máy tính")
+            }
+        case "shortcut": local.finished(url)
+        default: break
+        }
+    }
 
     func start(_ mode: Mode) {
         current = Conversation(mode: mode)
@@ -446,11 +566,7 @@ final class AppModel {
     private func emptyTrash() {
         guard let c = trash else { return }
         undoDelete()
-        clearProblem(c.id)
-        unseen.remove(c.id)
-        halt(c.id)
-        Pictures.delete(c.messages.compactMap(\.image))
-        conversations.removeAll { $0.id == c.id }
+        erase(c.id)
     }
 
     /// Sửa một cuộc trò chuyện, dù người dùng đã chuyển sang cuộc khác.
@@ -525,7 +641,7 @@ final class AppModel {
     static var chatSystem: String { ContextPacker.chatSystem() }
 
     static func turns(_ messages: [Message]) -> [ChatTurn] {
-        messages.filter { !$0.failed && !$0.text.isEmpty }.suffix(12).map { ChatTurn($0.fromUser ? .user : .assistant, $0.text + ($0.fileText ?? "")) }
+        messages.filter { !$0.failed && !$0.text.isEmpty }.suffix(40).map { ChatTurn($0.fromUser ? .user : .assistant, $0.text + ($0.fileText ?? "")) }
     }
 
     /// Đọc các tệp vừa chọn. Tệp là ảnh thì vào chung với ảnh đính kèm.
@@ -591,8 +707,57 @@ final class AppModel {
         }
         edit(id) { $0.messages.append(asked) }
         clearProblem(id)
+        if mode == .chat || mode == .agent, images.isEmpty, files.isEmpty, let m = VoiceRouter.instant(question, local.actions) {
+            runLocal(m, in: id)
+            return
+        }
         if mode == .agent { Notifier.ask() }
         ask(id, q, answerId: UUID(), attempt: 0)
+    }
+
+    /// Các lệnh gần đây, mới nhất trước, để xuất ra tệp. Không gồm nội dung trò chuyện với AI.
+    var logLines: [[String: String]] {
+        let day = ISO8601DateFormatter()
+        let all = conversations.flatMap { c in
+            c.messages.indices.compactMap { i -> (Date, [String: String])? in
+                let m = c.messages[i], at = m.at ?? c.updated
+                guard m.tier != nil || m.commandState != nil else { return nil }
+                let state = m.commandState?.rawValue ?? (m.failed ? "error" : "done")
+                return (at, ["at": day.string(from: at), "device": m.device, "say": i > 0 ? c.messages[i - 1].text : "", "reply": m.text, "state": state, "tier": m.tier ?? ""])
+            }
+        }
+        return all.sorted { $0.0 > $1.0 }.prefix(200).map(\.1)
+    }
+
+    /// Làm ngay trên iPhone, không gọi AI.
+    private func runLocal(_ m: LocalMatch, in id: UUID) {
+        Task {
+            let r = await local.run(m)
+            edit(id) { $0.messages.append(Message(fromUser: false, text: r.text, by: LocalActions.label, failed: !r.ok, device: "iPhone này", at: Date(), image: r.image, tier: m.tier)) }
+            sounds.sfx(r.ok ? "done" : "confused_tilt")
+            if r.ok, id == current.id { celebrate() }
+        }
+    }
+
+    /// Bấm một gợi ý: làm ngay, không gọi AI.
+    func run(chip say: String) {
+        guard !busy, let m = VoiceRouter.instant(say, local.actions) else { return }
+        edit(current.id) { $0.messages.append(Message(fromUser: true, text: say)) }
+        clearProblem(current.id)
+        runLocal(m, in: current.id)
+    }
+
+    /// Khung trợ lý đang che thì đóng lại trước, iPhone không mở hai lớp cùng lúc được.
+    func show(guide g: ShortcutGuide) {
+        guard showAssistant else {
+            guide = g
+            return
+        }
+        showAssistant = false
+        Task {
+            try? await Task.sleep(for: .seconds(0.7))
+            guide = g
+        }
     }
 
     /// Hỏi AI cho một cuộc trò chuyện. Lỗi nguồn AI thì giữ nguyên câu hỏi để hỏi lại, mất mạng thì tự thử lại vài lần.

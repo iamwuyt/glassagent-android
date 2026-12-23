@@ -10,6 +10,8 @@ public struct Pairing: Codable, Equatable, Sendable {
     public var tlsPort: Int?
     /// SHA-256 của chứng chỉ PC, base64url không có "=". Có thì chỉ nối bằng TLS.
     public var fp: String?
+    /// Địa chỉ card mạng của PC, để đánh thức máy khi đang tắt.
+    public var mac: String?
 
     public var secure: Bool { fp != nil && tlsPort != nil }
 
@@ -93,12 +95,13 @@ public enum BridgeMessage: Equatable, Sendable {
     case playbooks([Playbook])
     case skills(from: String, [RemoteSkill])
     case skillRequest(from: String?)
-    case command(id: String, prompt: String, from: String?, fromName: String)
+    /// `local`: chỉ dùng bộ lệnh tại máy của bên nhận, không bao giờ chuyển cho AI.
+    case command(id: String, prompt: String, from: String?, fromName: String, local: Bool = false)
     case status(id: String, CommandState, message: String, CommandProgress)
     case routeError(type: String, commandId: String, message: String)
     case clipboard(text: String, fromName: String)
     case keyRequest(from: String?)
-    case keys(from: String, [KeyPair], refused: String?)
+    case keys(from: String, [KeyPair], refused: String?, bug: BugAccount? = nil)
     case filePush(FilePush)
     case fileCancel(id: String)
     case fileStatus(id: String, toName: String, state: String, message: String)
@@ -126,7 +129,7 @@ public enum BridgeMessage: Equatable, Sendable {
             return .playbooks(p.list("playbooks").map { Playbook(id: $0.str("id"), title: $0.str("title"), steps: $0.strings("steps")) }.filter { !$0.title.isEmpty })
         case "skill_list": return .skills(from: from ?? "pc", p.list("skills").map { RemoteSkill(id: $0.str("id"), name: $0.str("name")) }.filter { !$0.id.isEmpty })
         case "skill_list_request": return .skillRequest(from: from)
-        case "agent_dispatch": return .command(id: p.str("cmdId"), prompt: p.str("prompt").trimmed, from: from, fromName: name)
+        case "agent_dispatch": return .command(id: p.str("cmdId"), prompt: p.str("prompt").trimmed, from: from, fromName: name, local: p.bool("local"))
         case "cmd_status":
             guard let s = CommandState(rawValue: p.str("state")) else { return .ignored("cmd_status") }
             return .status(id: p.str("cmdId"), s, message: p.str("message"), CommandProgress(json: p))
@@ -135,7 +138,7 @@ public enum BridgeMessage: Equatable, Sendable {
         case "key_sync_request": return .keyRequest(from: from)
         case "key_sync":
             let refused = p.bool("refused") ? p.str("message", "Máy kia từ chối đồng bộ key.") : nil
-            return .keys(from: from ?? "pc", p.list("keys").prefix(KeySync.maxKeys).map { KeyPair(provider: $0.str("provider"), key: $0.str("key")) }, refused: refused)
+            return .keys(from: from ?? "pc", p.list("keys").prefix(KeySync.maxKeys).map { KeyPair(provider: $0.str("provider"), key: $0.str("key")) }, refused: refused, bug: refused == nil ? BugAccount(shared: p.obj("bugReport")) : nil)
         case "file_push" where !p.str("id").isEmpty:
             return .filePush(FilePush(id: p.str("id"), name: p.str("name"), size: (p["size"] as? NSNumber)?.int64Value ?? 0, mime: p.str("mime"), from: name))
         case "file_cancel": return .fileCancel(id: p.str("id"))
@@ -184,8 +187,11 @@ public enum KeySync {
         return plan
     }
 
-    public static func payload(_ keys: [String: [String]]) -> JSONObject {
+    /// `bug`: kho góp ý của người dùng, gửi kèm để máy kia khỏi phải nhập lại.
+    public static func payload(_ keys: [String: [String]], bug: BugAccount? = nil) -> JSONObject {
         let all = Providers.all.flatMap { p in (keys[p] ?? []).map { ["provider": p, "key": $0, "label": ""] } }
-        return ["source": "ios", "keys": Array(all.prefix(maxKeys))]
+        var out: JSONObject = ["source": "ios", "keys": Array(all.prefix(maxKeys))]
+        if let bug { out["bugReport"] = bug.shared }
+        return out
     }
 }

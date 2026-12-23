@@ -3,6 +3,7 @@ package com.glassagent.android.agent
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Base64
+import com.glassagent.android.data.AppState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
@@ -20,6 +21,7 @@ import java.util.Locale
  */
 object RunLog {
     private const val KEEP = 20
+    internal const val LOCAL = "_local"
 
     /** Lặp vô hạn có thể chạy cả đêm: vượt mức này thì bỏ các bước cũ nhất. */
     private const val MAX_ENTRIES = 1000
@@ -115,12 +117,27 @@ object RunLog {
         current = null
         r.endedAt = System.currentTimeMillis()
         r.summary = summary
+        store(ctx, r)
+    }
+
+    /** Lưu lần chạy; tác vụ tại máy đếm riêng để vài câu lệnh ngắn không đẩy mất nhật ký của Agent. */
+    private fun store(ctx: Context, r: Run) {
+        // Phiên tạm không để lại dấu vết trên máy.
+        if (r.sessionId.isNotEmpty() && r.sessionId == AppState.tempSession) return
         try {
             File(dir(ctx), r.id + ".json").writeText(toJson(r).toString())
-            dir(ctx).listFiles()?.sortedByDescending { it.name }?.drop(KEEP)?.forEach { it.delete() }
+            dir(ctx).listFiles().orEmpty().groupBy { it.name.endsWith("$LOCAL.json") }.values
+                .forEach { files -> files.sortedByDescending { it.name }.drop(KEEP).forEach { it.delete() } }
         } catch (_: Exception) {
         }
         changed.update { it + 1 }
+    }
+
+    /** Một tác vụ tại máy (0 token) là một lần chạy một bước, không đụng tới lần chạy của Agent đang diễn ra. */
+    fun saveLocal(ctx: Context, said: String, sessionId: String, startedAt: Long, action: String, ok: Boolean, result: String, tier: Tier) {
+        val now = System.currentTimeMillis()
+        val entry = Entry(now, "1", action, ok, now - startedAt, result.take(200), null, tier, 1)
+        store(ctx, Run("run_$startedAt$LOCAL", said.take(60), startedAt, now, if (ok) "Đã xong tại máy" else "Chưa làm được", mutableListOf(entry), sessionId))
     }
 
     fun toJson(r: Run): JSONObject {
@@ -205,8 +222,11 @@ object RunLog {
             .put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).put("runs", a).toString(2)
     }
 
+    fun count(ctx: Context) = dir(ctx).listFiles().orEmpty().size
+
     fun clear(ctx: Context) {
         dir(ctx).listFiles()?.forEach { it.delete() }
+        changed.update { it + 1 }
     }
 
     fun fmt(t: Long): String = SimpleDateFormat("dd/MM HH:mm:ss", Locale.US).format(Date(t))

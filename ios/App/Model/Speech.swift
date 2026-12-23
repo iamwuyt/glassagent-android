@@ -189,7 +189,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
     func speak(_ text: String, done: @escaping () -> Void = {}) {
         stop()
-        guard let voice = AVSpeechSynthesisVoice(language: "vi-VN") else { return done() }
+        // Đọc thành tiếng sẽ cắt ngang bản ghi âm, hoặc lọt vào micro đang nghe lệnh cho máy tính.
+        guard AppModel.shared.local.memo.since == nil, !AppModel.shared.link.senses.micOn, let voice = AVSpeechSynthesisVoice(language: "vi-VN") else { return done() }
         sounds.hold(.voice)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
         try? AVAudioSession.sharedInstance().setActive(true)

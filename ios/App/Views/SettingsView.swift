@@ -1,5 +1,6 @@
 import ActivityKit
 import AVFoundation
+import Contacts
 import EventKit
 import GlassCore
 import Photos
@@ -38,6 +39,8 @@ enum SettingsGroup: String, CaseIterable, Identifiable {
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var still
+    @Namespace private var glass
     @State private var group: SettingsGroup
 
     init(group: SettingsGroup = .model) { _group = State(initialValue: group) }
@@ -65,8 +68,10 @@ struct SettingsView: View {
     }
 
     private var tabs: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-            ForEach(SettingsGroup.allCases) { tab($0) }
+        GlassGroup {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                ForEach(SettingsGroup.allCases) { tab($0) }
+            }
         }
     }
 
@@ -76,7 +81,7 @@ struct SettingsView: View {
         return Button {
             guard !on else { return }
             sounds.sfx("blink")
-            group = g
+            withAnimation(still ? nil : .spring(duration: 0.35)) { group = g }
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: g.icon).font(.system(size: 18, weight: .medium)).frame(height: 22)
@@ -84,8 +89,7 @@ struct SettingsView: View {
             }
             .foregroundStyle(on ? Color.lumiAccent : Color.primary)
             .padding(.horizontal, 4).frame(maxWidth: .infinity).frame(height: 66)
-            .background(on ? Color.lumiOrange.opacity(0.12) : Color(uiColor: .secondarySystemGroupedBackground), in: shape)
-            .overlay(shape.strokeBorder(on ? Color.lumiOrange.opacity(0.6) : Color.clear, lineWidth: 1))
+            .chosenGlass(on, shape, in: glass)
             .contentShape(shape)
         }
         .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
@@ -165,8 +169,14 @@ private struct LookSections: View {
         } footer: { Text("Hiện khi PC hoặc Android đang làm việc cho iPhone. Chạm vào Lumi trên Mini-Bar cũng đổi được dáng.") }
         Section {
             Toggle("Lumi chào khi mở app", isOn: $app.settings.introOnOpen)
+            Toggle("Mắt Lumi nhìn theo ngón tay", isOn: $app.settings.lumiGaze)
+            Toggle("Lumi chuyển động thưa khi pin yếu", isOn: $app.settings.lumiEase)
             Button("Xem lại hướng dẫn 8 bước") { app.replayTour() }
         }
+        Section {
+            Toggle("Dùng một tay", isOn: $app.settings.oneHand)
+            Toggle("Rung thật nhẹ", isOn: $app.settings.softTouch)
+        } footer: { Text("Dùng một tay kéo giao diện xuống nửa dưới màn hình. Chạm vào khoảng trống phía trên để trả lại.") }
     }
 }
 
@@ -219,6 +229,7 @@ private struct LogSections: View {
         let all = app.conversations.filter { $0.id != app.trash?.id }.flatMap { c in
             c.messages.indices.compactMap { i -> Entry? in
                 let m = c.messages[i]
+                if m.tier != nil { return Entry(id: m.id.uuidString, prompt: i > 0 ? c.messages[i - 1].text : "", answer: m, state: m.failed ? .error : .done, at: m.at ?? c.updated) }
                 guard let id = m.commandId, let s = m.commandState else { return nil }
                 return Entry(id: id, prompt: i > 0 ? c.messages[i - 1].text : "", answer: m, state: s, at: m.at ?? c.updated)
             }
@@ -245,12 +256,14 @@ private struct LogSections: View {
                 Spacer(minLength: 8)
                 Text(e.at.formatted(.dateTime.day().month(.twoDigits).hour().minute().locale(.vi))).font(.caption).foregroundStyle(.secondary)
             }
-            Text(e.answer.device + " · " + e.state.label).font(.caption.weight(.medium)).foregroundStyle(tint(e.state))
+            Text([e.answer.device, e.state.label, tier(e.answer)].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption.weight(.medium)).foregroundStyle(tint(e.state))
             if e.state.finished && !e.answer.text.isEmpty { Text(e.answer.text).font(.footnote).foregroundStyle(.secondary).lineLimit(3) }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
     }
+
+    private func tier(_ m: Message) -> String { m.tier.map { ($0 == "orange" ? "Tầng Cam" : "Tầng Xanh") + " · " + LocalActions.label } ?? "" }
 
     private func tint(_ s: CommandState) -> Color {
         switch s {
@@ -278,18 +291,10 @@ extension CommandState {
 
 /// Quyền app đang có, trợ lý Siri và phiên bản.
 private struct AccessSections: View {
+    @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     @State private var rights: [Right] = []
-
-    fileprivate struct Right: Identifiable {
-        enum State { case on, off, unasked }
-        let name: String
-        let icon: String
-        let use: String
-        let state: State
-        var id: String { name }
-    }
 
     var body: some View {
         Section {
@@ -298,10 +303,11 @@ private struct AccessSections: View {
                 if let u = URL(string: UIApplication.openSettingsURLString) { openURL(u) }
             }
         } header: { Text("Quyền") } footer: { Text("Quyền chưa hỏi thì iPhone sẽ hỏi khi cần dùng lần đầu.") }
-        .task { rights = await Self.read() }
-        .onChange(of: phase) { _, now in if now == .active { Task { rights = await Self.read() } } }
+        .task { rights = await Right.read() }
+        .onChange(of: phase) { _, now in if now == .active { Task { rights = await Right.read() } } }
         SafetySection()
         Section { NavigationLink { AssistantPage() } label: { row("Trợ lý và Siri", "waveform", "") } }
+        Section { NavigationLink { BugPage() } label: { row("Báo lỗi hoặc góp ý", "ladybug", app.bugs.state.waiting.isEmpty ? "" : "\(app.bugs.state.waiting.count) đang chờ") } }
         Section {
             LabeledContent("Phiên bản", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion").map { "1.0 (\($0))" } ?? "")
             Link("Tải bản mới nhất", destination: URL(string: "https://github.com/iamwuyt/glassagent-android/releases/tag/latest-ios")!)
@@ -320,8 +326,19 @@ private struct AccessSections: View {
             } icon: { Image(systemName: r.icon) }
         }
     }
+}
 
-    private static func read() async -> [Right] {
+/// Một quyền iPhone mà GlassAgent dùng tới.
+struct Right: Identifiable {
+    enum State { case on, off, unasked }
+    let name: String
+    let icon: String
+    let use: String
+    let state: State
+    var id: String { name }
+
+    @MainActor
+    static func read() async -> [Right] {
         let notes = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         let mic = AVAudioApplication.shared.recordPermission
         let speech = SFSpeechRecognizer.authorizationStatus()
@@ -329,13 +346,15 @@ private struct AccessSections: View {
         let photos = PHPhotoLibrary.authorizationStatus(for: .addOnly)
         let reminders = EKEventStore.authorizationStatus(for: .reminder)
         let calendar = EKEventStore.authorizationStatus(for: .event)
+        let contacts = CNContactStore.authorizationStatus(for: .contacts)
         return [
             Right(name: "Micro", icon: "mic", use: "Nghe bạn nói với Lumi hoặc ra lệnh cho PC", state: mic == .granted ? .on : mic == .denied ? .off : .unasked),
             Right(name: "Nhận giọng nói", icon: "waveform", use: "Đổi lời nói thành chữ", state: speech == .authorized ? .on : speech == .notDetermined ? .unasked : .off),
             Right(name: "Máy ảnh", icon: "camera", use: "Quét mã QR, cho PC xem hình khi bạn bật", state: camera == .authorized ? .on : camera == .notDetermined ? .unasked : .off),
             Right(name: "Thêm ảnh", icon: "photo", use: "Lưu ảnh, video nhận từ máy khác", state: photos == .authorized ? .on : photos == .notDetermined ? .unasked : .off),
             Right(name: "Lời nhắc", icon: "checklist", use: "Tạo lời nhắc khi bạn nhờ", state: reminders == .fullAccess ? .on : reminders == .notDetermined ? .unasked : .off),
-            Right(name: "Lịch", icon: "calendar", use: "Thêm sự kiện khi bạn nhờ", state: calendar == .fullAccess || calendar == .writeOnly ? .on : calendar == .notDetermined ? .unasked : .off),
+            Right(name: "Lịch", icon: "calendar", use: "Thêm và xem sự kiện khi bạn nhờ", state: calendar == .fullAccess || calendar == .writeOnly ? .on : calendar == .notDetermined ? .unasked : .off),
+            Right(name: "Danh bạ", icon: "person.crop.circle", use: "Tìm số để gọi hoặc nhắn khi bạn nhờ", state: contacts == .notDetermined ? .unasked : [.denied, .restricted].contains(contacts) ? .off : .on),
             Right(name: "Thông báo", icon: "bell", use: "Báo việc xong hoặc cần duyệt", state: notes == .authorized || notes == .provisional ? .on : notes == .notDetermined ? .unasked : .off),
             Right(name: "Hoạt động trực tiếp", icon: "lock.iphone", use: "Tiến độ trên màn hình khóa", state: ActivityAuthorizationInfo().areActivitiesEnabled ? .on : .off),
         ]
@@ -545,19 +564,33 @@ private struct LinkSections: View {
     @Environment(AppModel.self) private var app
     @Environment(LinkModel.self) private var link
     @State private var scanning = false
+    @State private var apart: PinPairing.Apart?
+
+    /// Xem lại mạng mỗi 3 giây, để iPhone vừa vào đúng Wi-Fi là thẻ báo tự ẩn.
+    private func watchNetwork() async {
+        while !Task.isCancelled, !link.online {
+            apart = link.pairing.flatMap { PinPairing.apart($0.hosts) }
+            try? await Task.sleep(for: .seconds(3))
+        }
+    }
 
     var body: some View {
         @Bindable var app = app
         Section {
             Label(link.stateText, systemImage: link.online ? "checkmark.circle.fill" : "circle.dashed").foregroundStyle(link.online ? .green : .secondary)
+                .task(id: link.online) { await watchNetwork() }
             if link.online { Label(link.secure ? "Đã mã hóa" : "Chưa mã hóa, hãy cập nhật GlassAgent trên PC", systemImage: link.secure ? "lock.fill" : "lock.open") }
             Button("Quét mã QR trên PC", systemImage: "qrcode.viewfinder") { scanning = true }.sheet(isPresented: $scanning) { ScannerView() }
             if link.pairing != nil {
                 if link.state == .off { Button("Kết nối lại", systemImage: "arrow.clockwise") { link.reconnect() } } else { Button("Ngắt kết nối", systemImage: "xmark") { link.disconnect() } }
                 Button("Quên máy tính này", systemImage: "trash", role: .destructive) { link.forget() }
             }
+            if link.online { LanSceneView(names: link.lanNames, latency: link.latency).listRowInsets(EdgeInsets()) }
         } footer: { Text("iPhone và máy tính cần cùng mạng Wi-Fi. Android cũng nối vào cùng máy tính thì cả ba máy ra lệnh được cho nhau.") }
-        if !link.online { PinSection() }
+        if !link.online {
+            if let apart { ApartSection(apart: apart) }
+            PinSection()
+        }
         if !link.peers.isEmpty {
             Section("Các máy đang nối") {
                 ForEach(link.peers) { p in
@@ -585,6 +618,28 @@ private struct LinkSections: View {
                 Button("Sao chép vào iPhone", systemImage: "doc.on.doc") { UIPasteboard.general.string = link.clipboard }
             }
         } header: { Text("Bộ nhớ tạm") } footer: { Text("Nội dung sao chép trên PC hiện ở đây. Bật tự nhận thì dán được ngay ở app khác.") }
+    }
+}
+
+/// PC và iPhone ở hai dải mạng khác nhau: chỉ cách nối lại cùng một Wi-Fi.
+private struct ApartSection: View {
+    @Environment(LinkModel.self) private var link
+    @Environment(\.colorScheme) private var scheme
+    let apart: PinPairing.Apart
+
+    var body: some View {
+        Section {
+            HStack(spacing: 12) {
+                LumiView(size: 56, light: scheme == .light, mood: .ask)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("PC và Điện thoại đang ở hai dải mạng khác nhau").font(.subheadline.bold())
+                    Text("Hai máy không truyền trực tiếp qua LAN được.").font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            LabeledContent(link.name(of: "pc"), value: apart.pc)
+            LabeledContent("iPhone này", value: apart.phone.isEmpty ? "Đang dùng 5G di động" : apart.phone)
+            Button("Đã chuyển cùng Wi-Fi · Quét lại", systemImage: "arrow.clockwise") { link.reconnect() }
+        } footer: { Text("Cách sửa: nối iPhone vào cùng Wi-Fi với PC, không dùng 5G hay Wi-Fi khách.") }
     }
 }
 
@@ -641,6 +696,13 @@ private struct SafetySection: View {
                 }
                 // Tắt lớp bảo vệ thì cũng phải đúng là chủ máy.
                 Task { if await Owner.confirm("Xác nhận để tắt việc hỏi Face ID.") { app.settings.faceID = false } }
+            }))
+            Toggle("Khóa GlassAgent khi mở app", systemImage: "lock", isOn: Binding(get: { app.settings.appLock }, set: { on in
+                if on {
+                    if Owner.ready { app.settings.appLock = true } else { app.link.notice = "iPhone này chưa đặt mật mã nên chưa khóa được." }
+                    return
+                }
+                Task { if await Owner.confirm("Bỏ khóa GlassAgent") { app.settings.appLock = false } }
             }))
             Toggle("Báo khi xong việc hoặc cần duyệt", systemImage: "bell", isOn: $app.settings.notify)
         } footer: { Text("Áp dụng cho các việc iPhone giao sang PC. Bấm Cho phép trên màn hình khóa thì iPhone luôn bắt mở khóa trước. iOS cho app ngủ sau vài chục giây, nên việc rất dài có thể chỉ báo khi bạn mở lại app.") }

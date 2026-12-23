@@ -14,11 +14,17 @@ final class AssistantModel {
         var text: String
         /// Mã lệnh đang chạy ở máy khác.
         var command: String?
+        /// Tên ảnh kèm theo, nằm trong `Pictures`.
+        var image: String?
+        /// Cách trả lại việc vừa làm.
+        var undo: LocalRunner.Back?
     }
 
     private(set) var phase = Phase.idle
     private(set) var heard = ""
     private(set) var reply = ""
+    /// Ảnh kèm câu trả lời, như mã QR vừa tạo.
+    private(set) var picture: String?
     private(set) var level: Float = 0
     /// Đang thiếu quyền, cần nút mở Cài đặt iPhone.
     private(set) var needsPermission = false
@@ -26,7 +32,7 @@ final class AssistantModel {
     @ObservationIgnored private unowned let app: AppModel
     @ObservationIgnored private let listener = Listener()
     @ObservationIgnored private let speaker = Speaker()
-    @ObservationIgnored private let events = EKEventStore()
+    @ObservationIgnored let events = EKEventStore()
     @ObservationIgnored private var history: [ChatTurn] = []
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var waiting: String?
@@ -40,6 +46,7 @@ final class AssistantModel {
         job?.cancel()
         speaker.stop()
         heard = ""
+        picture = nil
         needsPermission = false
         phase = .listening
         // Micro chỉ phục vụ được một nơi.
@@ -88,6 +95,7 @@ final class AssistantModel {
         phase = .idle
         heard = ""
         reply = ""
+        picture = nil
         waiting = nil
     }
 
@@ -100,6 +108,7 @@ final class AssistantModel {
     func handle(_ text: String) {
         heard = text
         reply = ""
+        picture = nil
         phase = .thinking
         job = Task {
             let o = await perform(text, allowRemote: true)
@@ -117,6 +126,7 @@ final class AssistantModel {
                 app.showAssistant = false
             } else {
                 if !o.ok { sounds.sfx("confused_tilt") } else if !app.settings.speakReplies { sounds.sfx(o.text.trimmed.hasSuffix("?") ? "curious" : "done") }
+                picture = o.image
                 show(o.text, ok: o.ok)
             }
         }
@@ -165,9 +175,10 @@ final class AssistantModel {
     func perform(_ text: String, allowRemote: Bool) async -> Outcome {
         let turns = history.suffix(6) + [ChatTurn(.user, text)]
         let outcome: Outcome
+        var tier: String?
         do {
             let intent: VoiceIntent
-            if let quick = VoiceRouter.local(text) {
+            if let quick = VoiceRouter.local(text, actions: app.local.actions) {
                 intent = quick
             } else {
                 let link = app.link
@@ -176,19 +187,27 @@ final class AssistantModel {
                 intent = VoiceRouter.parse(r.text)
             }
             try Task.checkCancellation()
+            if case .local(let m) = intent { tier = m.tier }
             outcome = await act(intent, allowRemote: allowRemote)
         } catch {
             outcome = Outcome(ok: false, text: friendly(error))
         }
         history = Array(turns)
         record(Message(fromUser: true, text: text))
-        if outcome.command == nil && !outcome.text.isEmpty { remember(assistant: outcome.text, failed: !outcome.ok) }
+        if outcome.command == nil && !outcome.text.isEmpty { remember(assistant: outcome.text, failed: !outcome.ok, tier: tier, image: outcome.image) }
         return outcome
     }
 
-    private func remember(assistant text: String, failed: Bool = false) {
+    private func remember(assistant text: String, failed: Bool = false, tier: String? = nil, image: String? = nil) {
         if !failed { history = (history + [ChatTurn(.assistant, text)]).suffix(8) }
-        record(Message(fromUser: false, text: text, by: "Trợ lý", failed: failed))
+        var m = Message(fromUser: false, text: text, by: tier == nil ? "Trợ lý" : LocalActions.label, failed: failed)
+        if tier != nil {
+            m.device = "iPhone này"
+            m.at = Date()
+            m.tier = tier
+            m.image = image
+        }
+        record(m)
     }
 
     /// Ghi lại để xem trong Lịch sử, mỗi lần mở app một cuộc trò chuyện.
@@ -207,6 +226,10 @@ final class AssistantModel {
         switch intent {
         case .stop: return Outcome(text: "")
         case .answer(let t): return Outcome(text: t)
+        case .local(let m):
+            guard allowRemote || !m.lan || m.op == "here" else { return Outcome(ok: false, text: "iPhone không chuyển tiếp lệnh nhận từ máy khác.") }
+            let r = await app.local.run(m)
+            return Outcome(ok: r.ok, text: r.text, image: r.image)
         case .remote(let target, let command):
             guard allowRemote else { return Outcome(ok: false, text: "iPhone không chuyển tiếp lệnh nhận từ máy khác.") }
             guard app.link.online else { return Outcome(ok: false, text: "Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối PC LAN.") }
@@ -225,7 +248,7 @@ final class AssistantModel {
             + " " + d.formatted(Date.FormatStyle(locale: .vi).weekday(.wide).day().month(.defaultDigits))
     }
 
-    private func addReminder(_ title: String, _ due: Date?) async -> Outcome {
+    func addReminder(_ title: String, _ due: Date?) async -> Outcome {
         guard (try? await events.requestFullAccessToReminders()) == true else {
             return Outcome(ok: false, text: "GlassAgent chưa được dùng Lời nhắc. Mở Cài đặt iPhone, Quyền riêng tư, Lời nhắc để bật.")
         }
@@ -238,11 +261,11 @@ final class AssistantModel {
         }
         do {
             try events.save(r, commit: true)
-            return Outcome(text: "Đã tạo lời nhắc \(title)" + (due.map { ", lúc " + spoken($0) } ?? "") + ".")
+            return Outcome(text: "Đã tạo lời nhắc \(title)" + (due.map { ", lúc " + spoken($0) } ?? "") + ".", undo: { [events] in try? events.remove(r, commit: true) })
         } catch { return Outcome(ok: false, text: "Không tạo được lời nhắc: \(error.localizedDescription)") }
     }
 
-    private func addEvent(_ title: String, _ start: Date, _ end: Date, _ place: String) async -> Outcome {
+    func addEvent(_ title: String, _ start: Date, _ end: Date, _ place: String) async -> Outcome {
         guard (try? await events.requestWriteOnlyAccessToEvents()) == true else {
             return Outcome(ok: false, text: "GlassAgent chưa được dùng Lịch. Mở Cài đặt iPhone, Quyền riêng tư, Lịch để bật.")
         }
@@ -254,7 +277,7 @@ final class AssistantModel {
         e.calendar = events.defaultCalendarForNewEvents
         do {
             try events.save(e, span: .thisEvent)
-            return Outcome(text: "Đã thêm vào lịch: \(title), \(spoken(start)).")
+            return Outcome(text: "Đã thêm vào lịch: \(title), \(spoken(start)).", undo: { [events] in try? events.remove(e, span: .thisEvent) })
         } catch { return Outcome(ok: false, text: "Không thêm được vào lịch: \(error.localizedDescription)") }
     }
 }

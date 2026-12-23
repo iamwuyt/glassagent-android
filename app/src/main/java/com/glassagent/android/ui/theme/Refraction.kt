@@ -13,7 +13,8 @@ import androidx.compose.ui.platform.LocalContext
 import com.glassagent.android.data.AppState
 
 /**
- * Mép kính bẻ cong hình phía sau như thấu kính thật: càng sát mép càng cong, hai kênh đỏ và xanh lệch nhau một chút.
+ * Mép kính bẻ cong hình phía sau như thấu kính thật: càng sát mép càng cong, kênh đỏ và xanh tách ra hai phía
+ * một khoảng bằng [DISPERSION] cạnh ngắn của thẻ.
  * Khoảng cách tới mép tính theo hình chữ nhật bo góc, nên đúng cho cả viên thuốc lẫn tấm lớn.
  */
 private const val LENS = """
@@ -22,6 +23,7 @@ uniform float2 size;
 uniform float radius;
 uniform float rim;
 uniform float bend;
+uniform float spread;
 
 float edge(float2 p) {
     float2 q = abs(p - size * 0.5) - (size * 0.5 - radius);
@@ -35,13 +37,20 @@ half4 main(float2 p) {
     n /= max(length(n), 0.001);
     float k = 1.0 - d / rim;
     float2 shift = n * bend * k * k;
+    float2 split = n * spread * k * k;
     half4 mid = content.eval(p + shift);
-    half r = content.eval(p + shift * 1.14).r;
-    half b = content.eval(p + shift * 0.86).b;
+    half r = content.eval(p + shift + split).r;
+    half b = content.eval(p + shift - split).b;
     half glint = half(0.10 * k * k * max(0.0, dot(n, float2(0.5, 0.86))));
     return half4(half3(r, mid.g, b) + glint, mid.a);
 }
 """
+
+/** Độ tán sắc của kính trong tài liệu thiết kế. */
+internal const val DISPERSION = 0.018f
+
+/** Tấm lớn như Cài đặt thì chặn lại, để chữ phía sau không bị viền màu quá rộng. */
+internal fun spread(shortSide: Float, dp: Float): Float = (shortSide * DISPERSION).coerceAtMost(5 * dp)
 
 /** Kính khúc xạ cần Android 13. Khi máy bật Tiết kiệm pin thì dùng kính mờ thường. */
 @Composable
@@ -67,6 +76,7 @@ class Lens private constructor() {
         shader.setFloatUniform("radius", radius.coerceAtMost(minOf(size.width, size.height) / 2))
         shader.setFloatUniform("rim", 15 * dp)
         shader.setFloatUniform("bend", 20 * dp)
+        shader.setFloatUniform("spread", spread(minOf(size.width, size.height), dp))
         return RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect().also { effect = it }
     }
 

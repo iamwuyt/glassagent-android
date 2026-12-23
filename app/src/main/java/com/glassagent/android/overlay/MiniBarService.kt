@@ -16,6 +16,7 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import com.glassagent.android.MainActivity
 import com.glassagent.android.agent.AgentRuntime
@@ -47,6 +48,21 @@ class MiniBarService : Service() {
     companion object {
         const val CHANNEL = "glass_minibar"
 
+        /** Người dùng muốn Mini-Bar ở lại màn hình cả khi Agent không chạy. */
+        var pinned = false
+            private set
+
+        /** Ghim Mini-Bar ([bubble] false) hoặc bong bóng nổi. */
+        fun pin(ctx: Context, bubble: Boolean) {
+            pinned = true
+            ContextCompat.startForegroundService(ctx, Intent(ctx, MiniBarService::class.java).putExtra("bubble", bubble))
+        }
+
+        fun unpin(ctx: Context) {
+            pinned = false
+            if (!AgentRuntime.ui.value.visible) ctx.stopService(Intent(ctx, MiniBarService::class.java))
+        }
+
         fun show(ctx: Context) {
             ContextCompat.startForegroundService(ctx, Intent(ctx, MiniBarService::class.java))
         }
@@ -55,6 +71,7 @@ class MiniBarService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var wm: WindowManager
     private var root: MiniBarView? = null
+    private var window: FloatWindow? = null
     private lateinit var lp: WindowManager.LayoutParams
     private var sampledLight: Boolean? = null
 
@@ -101,7 +118,12 @@ class MiniBarService : Service() {
             buildViews()
             scope.launch { AgentRuntime.ui.collect { render(it) } }
             scope.launch { sampleBackground() }
+            scope.launch { snapshotFlow { AppState.miniNote.value }.collect { root?.pin(it) } }
             scope.launch { AppForeground.inApp.collect { onAppForeground(it) } }
+        }
+        if (intent?.hasExtra("bubble") == true) {
+            userBubble = intent.getBooleanExtra("bubble", false)
+            if (!docked) setBubble(userBubble)
         }
         return START_NOT_STICKY
     }
@@ -114,9 +136,10 @@ class MiniBarService : Service() {
         }
         recorder = null
         try {
-            root?.let { wm.removeView(it) }
+            window?.remove()
         } catch (_: Exception) {
         }
+        window = null
         root = null
         OverlayZones.miniBar = null
         OverlayZones.hider = null
@@ -209,8 +232,8 @@ class MiniBarService : Service() {
 
         box.orb.setOnClickListener { onRingClick() } // cho trình đọc màn hình, chạm tay đã xử lý ở trên
         root = box
+        window = FloatWindow(this, box) { applyTheme() }.also { it.show(lp) }
         applyTheme()
-        wm.addView(box, lp)
         box.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> publishZone() }
         OverlayZones.hider = { hide -> main.post { setHidden(hide) } }
     }
@@ -222,7 +245,7 @@ class MiniBarService : Service() {
 
     private fun updateLayout() {
         try {
-            root?.let { wm.updateViewLayout(it, lp) }
+            window?.update(lp)
         } catch (_: Exception) {
         }
         publishZone()
@@ -242,7 +265,8 @@ class MiniBarService : Service() {
         lp.flags = if (hide) lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         try {
-            root?.let { wm.updateViewLayout(it, lp) }
+            window?.update(lp)
+            frost(hide)
         } catch (_: Exception) {
         }
     }
@@ -283,7 +307,16 @@ class MiniBarService : Service() {
     }
 
     private fun applyTheme() {
-        root?.theme(AppState.glass(), onLightBg())
+        val liquid = AppState.glass() == com.glassagent.android.data.GlassMode.LIQUID
+        root?.theme(AppState.glass(), onLightBg(), blurred = liquid && window?.canBlur == true)
+        frost()
+    }
+
+    /** Làm mờ app nằm sau thanh kính lỏng; bong bóng và lúc tạm ẩn thì không. */
+    private fun frost(hidden: Boolean = lp.alpha == 0f) {
+        val box = root ?: return
+        val on = !hidden && !box.bubble && AppState.glass() == com.glassagent.android.data.GlassMode.LIQUID && window?.canBlur == true
+        window?.blur(if (on) MiniBarView.BLUR_PX else 0, dp(MiniBarView.CORNER_DP).toFloat())
     }
 
     private fun setBubble(b: Boolean) {
@@ -293,6 +326,7 @@ class MiniBarService : Service() {
         lp.width = if (b) WindowManager.LayoutParams.WRAP_CONTENT else barWidth()
         if (!b) lp.x = (resources.displayMetrics.widthPixels - barWidth()) / 2
         updateLayout()
+        frost()
     }
 
     private fun toggleBubble() {
@@ -357,7 +391,9 @@ class MiniBarService : Service() {
     }
 
     private fun onStopClick() {
-        if (AgentRuntime.ui.value.recording) finishRecording(save = true) else AgentRuntime.stop()
+        if (AgentRuntime.ui.value.recording) finishRecording(save = true)
+        else if (AgentRuntime.ui.value.running) AgentRuntime.stop()
+        else unpin(this)
     }
 
     private fun finishRecording(save: Boolean) {
@@ -373,11 +409,12 @@ class MiniBarService : Service() {
     }
 
     // ---------------- Hiển thị theo trạng thái ----------------
-    private fun render(s: RunUi) {
-        if (!s.visible) {
+    private fun render(now: RunUi) {
+        if (!now.visible && !pinned) {
             stopSelf()
             return
         }
+        val s = if (now.visible) now else RunUi(visible = true, title = "Lumi đang ở đây", desc = "Bấm nút dừng để cất Mini-Bar")
         if (s.recording && !wasRecording) {
             wasRecording = true
             startRecorder()
@@ -411,10 +448,7 @@ class MiniBarService : Service() {
             r.start()
             recorder = r
             // Đưa Mini-Bar lên trên lớp ghi để vẫn bấm được.
-            root?.let {
-                wm.removeView(it)
-                wm.addView(it, lp)
-            }
+            window?.raise(lp)
             setBubble(true)
         } catch (e: Exception) {
             AppState.log("Ghi", "Không bật được lớp ghi: ${e.message}")

@@ -59,6 +59,25 @@ final class LumiTests: XCTestCase {
         XCTAssertLessThan(abs(m.frame.squash), 0.05)
     }
 
+    /// Xong việc, cảnh báo và chạm vào thì nảy rõ hơn đổi nét thường, rồi về yên.
+    func testLumiBouncesForNewsAndTaps() {
+        func peak(_ mood: LumiMood, tap: Bool = false) -> Double {
+            let m = LumiMotion(start: 0) { 0.5 }
+            for t in stride(from: 0, through: 2, by: 0.016) { m.step(t, forced: .voice) }
+            if tap { m.kick() }
+            var top = 0.0
+            for t in stride(from: 2.016, through: 5, by: 0.016) {
+                m.step(t, forced: mood)
+                top = max(top, abs(m.frame.squash))
+            }
+            XCTAssertLessThan(abs(m.frame.squash), 0.005, "\(mood)")
+            return top
+        }
+        let calm = peak(.think)
+        for mood in LumiFaces.loud { XCTAssertGreaterThan(peak(mood), calm * 2, "\(mood)") }
+        XCTAssertGreaterThan(peak(.voice, tap: true), calm * 2)
+    }
+
     func testTones() {
         XCTAssertEqual(LumiMood.redLock.tone, .crimson)
         XCTAssertEqual(LumiMood.ask.tone, .amber)
@@ -117,5 +136,18 @@ final class LumiTests: XCTestCase {
         XCTAssertEqual(Greetings.pick(name: " ", hour: 20, seed: 0), "Chào buổi tối Quýt, cần Lumi phụ việc gì không?")
         XCTAssertEqual((0..<24).filter { Greetings.list(DaySlot(hour: $0)) == Greetings.night }, [0, 1, 2, 3, 4, 22, 23])
         for h in 0..<24 { XCTAssertFalse(Greetings.pick(name: "An", hour: h, seed: -7).contains("{name}")) }
+    }
+
+    func testJumpChangesTheFaceOnRequest() {
+        let m = LumiMotion(start: 0)
+        for i in 1...40 {
+            let before = m.frame.face, now = Double(i)
+            m.jump(now, rest: false)
+            for k in 0..<30 { m.step(now + Double(k) / 60) }
+            XCTAssertNotEqual(m.frame.face, before)
+        }
+        m.jump(50, rest: true)
+        for k in 0..<30 { m.step(50 + Double(k) / 60) }
+        XCTAssertEqual(m.frame.face, 18)
     }
 }

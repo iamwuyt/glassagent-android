@@ -29,6 +29,7 @@ struct AssistantView: View {
                 }
                 Spacer(minLength: 0)
                 if !assistant.heard.isEmpty { Text(assistant.heard).font(.title3).foregroundStyle(.secondary).multilineTextAlignment(.center) }
+                if let picture = assistant.picture { PictureView(file: picture).frame(maxHeight: 260) }
                 if !assistant.reply.isEmpty {
                     ScrollView { MarkdownText(assistant.reply).font(.title3.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading) }
                         .frame(maxHeight: 280).fixedSize(horizontal: false, vertical: true)
@@ -48,6 +49,9 @@ struct AssistantView: View {
             .padding(20)
             .foregroundStyle(app.wallpaper.ink)
         }
+        .overlay(alignment: .top) { MemoBar().padding(.top, 48) }
+        .overlay(alignment: .bottom) { LocalAskCard(ask: app.local.ask) }
+        .animation(.default, value: app.local.ask.question)
         .onAppear { if !Self.demo { assistant.listen() } }
         .onDisappear { assistant.close() }
     }

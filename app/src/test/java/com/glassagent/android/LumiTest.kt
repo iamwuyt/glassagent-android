@@ -15,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import kotlin.math.abs
 
 class LumiTest {
     private fun run(m: LumiMotion, from: Long, to: Long, mood: LumiMood? = null): Long {
@@ -68,6 +69,25 @@ class LumiTest {
             assertTrue(m.frame.squash in -0.3..0.3 && m.frame.flow - flow in 0.0..0.08)
             flow = m.frame.flow
         }
+    }
+
+    /** Xong việc, cảnh báo và chạm vào thì nảy rõ hơn đổi nét thường, rồi về yên. */
+    @Test fun lumiBouncesForNewsAndTaps() {
+        fun peak(mood: LumiMood, tap: Boolean = false): Double {
+            val m = LumiMotion(0) { 0.5 }
+            for (t in 0L..2_000L step 16) m.step(t, LumiMood.VOICE)
+            if (tap) m.kick()
+            var top = 0.0
+            for (t in 2_016L..5_000L step 16) {
+                m.step(t, mood)
+                top = maxOf(top, abs(m.frame.squash))
+            }
+            assertEquals("$mood chưa về yên", 0.0, m.frame.squash, 0.005)
+            return top
+        }
+        val calm = peak(LumiMood.THINK)
+        LumiFaces.LOUD.forEach { assertTrue("$it", peak(it) > calm * 2) }
+        assertTrue(peak(LumiMood.VOICE, tap = true) > calm * 2)
     }
 
     private fun JSONArray.doubles() = DoubleArray(length()) { getDouble(it) }

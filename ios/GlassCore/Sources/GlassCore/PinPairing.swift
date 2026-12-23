@@ -24,6 +24,17 @@ public enum PinPairing {
         return own.contains { net($0) == net(host) } ? nil : own.first
     }
 
+    /// `phone` rỗng nghĩa là iPhone chưa vào Wi-Fi nào, chỉ có mạng di động.
+    public struct Apart: Equatable, Sendable { public let pc: String, phone: String }
+
+    /// So với mọi địa chỉ PC đã biết; nil khi có ít nhất một địa chỉ cùng dải mạng.
+    public static func apart(_ hosts: [String], own: [String] = Discovery.ownAddresses()) -> Apart? {
+        let lan = hosts.filter { address($0) != nil }
+        guard let pc = lan.first else { return nil }
+        if !own.isEmpty, lan.contains(where: { otherNetwork($0, own: own) == nil }) { return nil }
+        return Apart(pc: pc, phone: own.first ?? "")
+    }
+
     static func unreachable(_ host: String, _ port: Int, own: [String]) -> PinError {
         if let other = otherNetwork(host, own: own) {
             return PinError(message: "iPhone ở mạng \(other), PC ở mạng \(host). Hãy nối cả hai vào cùng một Wi-Fi, không dùng Wi-Fi khách.")

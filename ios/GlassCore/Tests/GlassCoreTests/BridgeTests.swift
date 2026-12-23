@@ -24,6 +24,11 @@ final class BridgeTests: XCTestCase {
             BridgeMessage.parse(#"{"type":"agent_dispatch","from":"a1","fromName":"Pixel","payload":{"cmdId":"c","prompt":" nhắc tôi "}}"#),
             .command(id: "c", prompt: "nhắc tôi", from: "a1", fromName: "Pixel")
         )
+        guard case .command(_, _, _, _, let local) = BridgeMessage.parse(#"{"type":"agent_dispatch","payload":{"cmdId":"c","prompt":"đổ chuông máy này","local":true}}"#) else { return XCTFail() }
+        XCTAssertTrue(local)
+        let bug = BugAccount(token: String(repeating: "a", count: 30), repo: "quyt/gop-y")
+        let frame = BridgeMessage.frame("key_sync", KeySync.payload(["groq": ["gsk_1"]], bug: bug))
+        XCTAssertEqual(BridgeMessage.parse(frame), .keys(from: "pc", [.init(provider: "groq", key: "gsk_1")], refused: nil, bug: bug))
         guard case .peers(let p) = BridgeMessage.parse(#"{"type":"peer_list","payload":{"self":"s","peers":[{"id":"pc","name":"PC","platform":"pc","caps":["agent"],"secure":true},{"name":"thiếu id"}]}}"#) else { return XCTFail() }
         XCTAssertEqual(p, [Peer(id: "pc", name: "PC", platform: "pc", caps: ["agent"], secure: true)])
         XCTAssertEqual(BridgeMessage.parse("hỏng"), .ignored(""))

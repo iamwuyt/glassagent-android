@@ -12,8 +12,10 @@ public struct CommandProgress: Equatable, Sendable {
     public var control = false
     /// PC tự dừng vì Tầng Đỏ ("red") hoặc Smart Stop ("smart_stop").
     public var guarded = ""
+    /// Ảnh kèm theo câu trả lời, dạng Base64, chỉ có khi iPhone nhờ PC chụp màn hình.
+    public var image = ""
 
-    public init(step: Int = 0, action: String = "", remaining: Int? = nil, limit: Int = 0, ask: String = "", control: Bool = false, guarded: String = "") {
+    public init(step: Int = 0, action: String = "", remaining: Int? = nil, limit: Int = 0, ask: String = "", control: Bool = false, guarded: String = "", image: String = "") {
         self.step = step
         self.action = action
         self.remaining = remaining
@@ -21,12 +23,13 @@ public struct CommandProgress: Equatable, Sendable {
         self.ask = ask
         self.control = control
         self.guarded = guarded
+        self.image = image
     }
 
     init(json p: JSONObject) {
         self.init(
             step: p.int("step"), action: p.str("action"), remaining: (p["remaining"] as? NSNumber)?.intValue, limit: p.int("limit"),
-            ask: p.str("ask"), control: p.bool("control"), guarded: p.str("guard")
+            ask: p.str("ask"), control: p.bool("control"), guarded: p.str("guard"), image: p.str("image")
         )
     }
 }

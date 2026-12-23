@@ -1,12 +1,14 @@
 import GlassCore
 import SwiftUI
+import WidgetKit
 
 struct RootView: View {
-    enum Sheet: String, Identifiable { case history, settings, files, sound; var id: String { rawValue } }
+    enum Sheet: String, Identifiable { case history, settings, files, sound, bug; var id: String { rawValue } }
 
     @Environment(AppModel.self) private var app
     @Environment(LinkModel.self) private var link
     @State private var sheet: Sheet?
+    @State private var page = SettingsGroup.model
 
     init(sheet: Sheet? = nil) { _sheet = State(initialValue: sheet) }
 
@@ -15,8 +17,11 @@ struct RootView: View {
         ZStack {
             Backdrop(theme: app.wallpaper)
             VStack(spacing: 0) {
-                TopBar(openHistory: { open(.history) }, openSettings: { open(.settings) })
+                if app.settings.oneHand { Reach { app.settings.oneHand = false } }
+                TopBar(openHistory: { open(.history) }, openSettings: { page = .model; open(.settings) })
                 if let run = LiveRun.front(link.runs) { MiniBar(run: run).transition(.move(edge: .top).combined(with: .opacity)) }
+                PinnedNote()
+                MemoBar()
                 if let html = app.current.html { WebPanel(html: html) }
                 if app.current.messages.isEmpty { EmptyState(openFiles: { sheet = .files }) } else { Transcript() }
                 Composer(openFiles: { sheet = .files })
@@ -25,6 +30,8 @@ struct RootView: View {
         .background { FingerSource().allowsHitTesting(false) }
         .overlay { LumiFlightLayer(light: app.settings.look.scheme(over: app.wallpaper) == .light, mood: app.lumiMood) }
         .overlay(alignment: .top) { LanMeet(ready: app.settled && LiveRun.front(link.runs) == nil).padding(.top, 52) }
+        .overlay(alignment: .bottom) { LocalAskCard(ask: app.local.ask) }
+        .animation(.default, value: app.local.ask.question)
         .overlay(alignment: .top) { if !link.notice.isEmpty { NoticeBanner() } }
         .sheet(item: $sheet) { s in
             switch s {
@@ -32,6 +39,7 @@ struct RootView: View {
             case .settings: settings
             case .files: FilesView()
             case .sound: NavigationStack { SoundPage() }
+            case .bug: NavigationStack { BugPage() }
             }
         }
         .overlayPreferenceValue(TourSpots.self) { spots in
@@ -43,16 +51,39 @@ struct RootView: View {
             }
         }
         .overlay { if let intro = app.intro { IntroView(intro: intro) { app.closeIntro() } } }
+        .overlay {
+            if let calm = app.calm { CalmScreen(view: calm, light: app.settings.look.scheme(over: app.wallpaper) == .light) { app.calm = nil }.transition(.opacity) }
+        }
+        .animation(.default, value: app.calm)
         .overlay { opening }
+        .sheet(item: $app.guide) { ShortcutGuideView(guide: $0) }
         .fullScreenCover(isPresented: $app.showAssistant) { AssistantView() }
         .onChange(of: app.showAssistant) { _, on in
             guard on else { return }
             sheet = nil
             app.skipWelcome()
         }
+        .onChange(of: app.local.ask.question?.id) { _, id in
+            // Câu hỏi nằm ở màn hình chính nên phải cất trang đang che.
+            guard id != nil else { return }
+            sheet = nil
+            app.guide = nil
+        }
+        .onChange(of: app.showLog) {
+            page = .log
+            sheet = .settings
+        }
+        .onChange(of: app.showSound) { sheet = .sound }
+        .onChange(of: app.typing) { sheet = nil }
+        .animation(.default, value: app.settings.oneHand)
+        .animation(.default, value: app.settings.miniNote)
+        .onChange(of: app.calm) { _, now in if now != nil { sheet = nil } }
         .onChange(of: app.touring) { _, on in if on { sheet = nil } }
         .onChange(of: app.busy) { _, on in if on { app.skipWelcome() } }
-        .onChange(of: link.online) { _, on in if on { sounds.sfx("lan_sync") } }
+        .onChange(of: link.online) { _, on in
+            if on { sounds.sfx("lan_sync") }
+            WidgetCenter.shared.reloadTimelines(ofKind: "pc")
+        }
         #if DEBUG
         .onAppear { if let s = Demo.sheet { sheet = s } }
         .overlay { if Demo.name == "live" { LockScreenDemo() } }
@@ -63,9 +94,9 @@ struct RootView: View {
 
     private var settings: SettingsView {
         #if DEBUG
-        SettingsView(group: Demo.group ?? .model)
+        SettingsView(group: Demo.group ?? page)
         #else
-        SettingsView()
+        SettingsView(group: page)
         #endif
     }
 
@@ -82,6 +113,38 @@ struct RootView: View {
     private func open(_ s: Sheet) {
         sounds.sfx("glass_slide")
         sheet = s
+    }
+}
+
+/// Khoảng trống phía trên khi dùng một tay; chạm vào là trả về đầy màn hình.
+private struct Reach: View {
+    let close: () -> Void
+
+    var body: some View {
+        // Chia đôi phần còn lại với nội dung bên dưới, nên bàn phím mở ra thì khoảng này tự hẹp lại.
+        Color.clear.frame(maxHeight: UIScreen.main.bounds.height / 2).contentShape(Rectangle())
+            .onTapGesture(perform: close)
+            .accessibilityAddTraits(.isButton).accessibilityLabel("Trả giao diện về đầy màn hình")
+    }
+}
+
+/// Ghi chú người dùng nhờ ghim.
+private struct PinnedNote: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if !app.settings.miniNote.isEmpty {
+            HStack(spacing: 8) {
+                Image(systemName: "pin.fill").font(.caption).foregroundStyle(Color.lumiOrange)
+                Text(app.settings.miniNote).font(.footnote).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                Button { app.settings.miniNote = "" } label: { Image(systemName: "xmark").font(.caption2.weight(.semibold)).frame(width: 32, height: 32).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel("Bỏ ghim")
+            }
+            .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 6)
+            .glass(RoundedRectangle(cornerRadius: 18))
+            .padding(.horizontal, 14).padding(.top, 8)
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
     }
 }
 
@@ -223,6 +286,7 @@ private struct EmptyState: View {
                     Text(greeting).font(.callout.weight(.medium)).multilineTextAlignment(.center).padding(.horizontal, 32)
                     if app.config.allKeys.isEmpty && !device && app.current.mode != .image { keyHint }
                     if !suggestions.isEmpty { chips }
+                    if app.current.mode == .chat || app.current.mode == .agent { LocalChips() }
                     if device { DeviceShortcuts(openFiles: openFiles) }
                 }
                 .padding(.vertical, 24)
@@ -252,6 +316,43 @@ private struct EmptyState: View {
             }
         }
         .padding(.horizontal, 16)
+    }
+}
+
+/// Gợi ý theo giờ và theo việc có đang nối máy tính hay không. Bấm là làm luôn, không gọi AI.
+private struct LocalChips: View {
+    @Environment(AppModel.self) private var app
+    @Environment(LinkModel.self) private var link
+    @Environment(\.scenePhase) private var phase
+    @State private var copied: [(label: String, say: String)] = []
+
+    var body: some View {
+        TimelineView(.everyMinute) { t in
+            let chips = app.local.actions?.chips(hour: Calendar.current.component(.hour, from: t.date), linked: link.online, copied: copied) ?? []
+            VStack(spacing: 8) {
+                ForEach(Array(stride(from: 0, to: chips.count, by: 2)), id: \.self) { row in
+                    HStack(spacing: 8) {
+                        ForEach(row..<min(row + 2, chips.count), id: \.self) { i in chip(chips[i].label, chips[i].say) }
+                    }
+                }
+            }
+            .task(id: t.date) { copied = await Clips.chips() }
+        }
+        .padding(.horizontal, 16)
+        .onChange(of: phase) { _, now in if now == .active { Task { copied = await Clips.chips() } } }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in Task { copied = await Clips.chips() } }
+    }
+
+    private func chip(_ label: String, _ say: String) -> some View {
+        Button { app.run(chip: say) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "bolt.fill").font(.system(size: 9)).foregroundStyle(Color.lumiOrange)
+                Text(label).font(.caption.weight(.medium)).lineLimit(1)
+            }
+            .padding(.horizontal, 12).frame(height: 32).contentShape(Capsule())
+        }
+        .buttonStyle(.plain).replySurface(Capsule())
+        .accessibilityLabel("\(label), làm ngay không tốn token AI")
     }
 }
 
@@ -357,6 +458,7 @@ struct MessageView: View {
                 }
                 if let image = message.image { PictureView(file: image) }
                 if !message.text.isEmpty { MarkdownText(message.text).foregroundStyle(message.failed ? AnyShapeStyle(Color.lumiAccent) : AnyShapeStyle(.primary)) }
+                if message.tier != nil { Text(message.by).font(.caption2).foregroundStyle(.secondary) }
                 if !message.sources.isEmpty { Text("Nguồn: " + message.sources.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary) }
             }
             .font(.subheadline)
