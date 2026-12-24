@@ -54,11 +54,19 @@ import com.glassagent.android.data.Mode
 import com.glassagent.android.data.Msg
 import com.glassagent.android.data.PendingProblem
 import com.glassagent.android.data.Session
+import com.glassagent.android.data.Skill
+import com.glassagent.android.data.SkillStep
 import com.glassagent.android.ui.ChatController
 import com.glassagent.android.ui.components.HistoryDrawer
 import com.glassagent.android.ui.components.ModeMenu
 import com.glassagent.android.ui.components.RunLogContent
+import com.glassagent.android.mcp.McpHub
+import com.glassagent.android.mcp.McpSafety
+import com.glassagent.android.mcp.McpServer
+import com.glassagent.android.mcp.McpTool
 import com.glassagent.android.ui.components.SettingsSheet
+import com.glassagent.android.ui.components.SkillOfferCard
+import org.json.JSONObject
 import com.glassagent.android.ui.components.TopBar
 import com.glassagent.android.ui.lumi.IntroScreen
 import com.glassagent.android.ui.lumi.LanMeetCard
@@ -603,3 +611,28 @@ fun PreviewSettingsList(look: Pair<String, String> = "light" to "white") = Glass
 
 @Composable
 fun PreviewSettingsPage(page: SettingsPage, look: Pair<String, String> = "light" to "white") = GlassPreviewScreen(Mode.CHAT, settingsPage = page, look = look)
+
+/** Một máy chủ nối thẳng, một máy chủ đang nối trên máy tính. */
+@Composable
+fun PreviewMcp() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.MCP) {
+    fun tool(server: String, name: String) = McpTool(server, name, "", emptyList(), McpSafety.tierOf(JSONObject().put("name", name)))
+    McpHub.preview(
+        listOf(
+            McpServer("Notion", false, "on", listOf(tool("Notion", "search"), tool("Notion", "create_page"))),
+            McpServer("Kho mã", false, "error", error = "Máy chủ MCP từ chối mã truy cập. Hãy kiểm tra lại mã."),
+            McpServer("GitHub", true, "idle", listOf(tool("GitHub", "list_issues"))),
+        ),
+    )
+}
+
+/** Lumi vừa làm xong một việc nhiều bước. */
+@Composable
+fun PreviewSkillOffer() {
+    PreviewData.ensureInit(LocalContext.current)
+    AppState.glassMode.set("light")
+    GlassTheme {
+        Box(Modifier.fillMaxSize().background(Color.White).padding(14.dp)) {
+            SkillOfferCard("xem", Skill(id = "xem", name = "Tìm tai nghe trên Shopee", steps = List(5) { SkillStep(it, "tap") }))
+        }
+    }
+}

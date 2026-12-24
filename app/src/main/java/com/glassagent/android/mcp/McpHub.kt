@@ -88,6 +88,9 @@ object McpHub {
         AppState.keys.mcpServers = o.toString()
     }
 
+    /** Dữ liệu mẫu cho ảnh xem trước. */
+    internal fun preview(list: List<McpServer>) { servers = list }
+
     /** Nối lại các máy chủ chưa nối được và hỏi lại PC. */
     fun refresh() {
         synchronized(own) { own.filterValues { it.client == null }.keys.toList() }.forEach(::open)

@@ -33,6 +33,8 @@ import com.glassagent.android.ui.preview.PreviewAttach
 import com.glassagent.android.ui.preview.PreviewApart
 import com.glassagent.android.ui.preview.PreviewBugReport
 import com.glassagent.android.ui.preview.PreviewLocalAsk
+import com.glassagent.android.ui.preview.PreviewMcp
+import com.glassagent.android.ui.preview.PreviewSkillOffer
 import com.glassagent.android.ui.preview.PreviewLumiAsk
 import com.glassagent.android.ui.preview.PreviewAssistProblem
 import com.glassagent.android.ui.preview.PreviewChat
@@ -142,7 +144,7 @@ class ScreenshotTest(private val name: String) {
             "38-mini-bar", "39-mini-bar-toi", "40-mini-bar-kinh-long", "41-widget", "42-widget-kinh-long", "43-widget-toi", "44-man-chao-1", "45-man-chao-2", "46-man-chao-toi", "47-cai-dat-cap-nhat",
             "48-kinh-khuc-xa", "49-hai-lumi", "50-ba-lumi-toi", "51-net-mat", "52-net-mat-toi",
             "53-dinh-kem-tep", "54-bao-loi", "55-bao-loi-toi", "56-hoi-phep-tai-may", "57-tho-478", "58-tap-theo-hiep-toi", "59-dong-ho", "60-ket-noi-ba-may", "61-lech-dai-mang", "62-icon", "63-lumi-hoi-lai", "64-lumi-hoi-lai-toi", "65-thoi-quen", "66-thoi-quen-toi", "67-huong-dan-chi-tiet", "68-huong-dan-chi-tiet-kinh-long",
-            "69-goi-y", "70-lan-mo-dau", "71-nut-cong-chat", "72-nut-cong-agent", "73-nut-cong-tao-anh", "74-dang-noi-pc", "75-code-web-trong", "76-cai-dat", "77-cai-dat-toi", "78-cai-dat-kinh-long", "79-api-key", "80-an-toan", "81-lich-chay", "82-cach-chay", "83-quy-trinh-co-san",
+            "69-goi-y", "70-lan-mo-dau", "71-nut-cong-chat", "72-nut-cong-agent", "73-nut-cong-tao-anh", "74-dang-noi-pc", "75-code-web-trong", "76-cai-dat", "77-cai-dat-toi", "78-cai-dat-kinh-long", "79-api-key", "80-an-toan", "81-lich-chay", "82-cach-chay", "83-quy-trinh-co-san", "84-mcp", "85-luu-ki-nang", "86-huong-dan",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -181,6 +183,9 @@ private fun Screen(name: String) {
         "81-lich-chay" -> PreviewSettingsPage(SettingsPage.SCHEDULES)
         "82-cach-chay" -> PreviewSettingsPage(SettingsPage.RUN)
         "83-quy-trinh-co-san" -> PreviewSettingsPage(SettingsPage.DAILY)
+        "84-mcp" -> PreviewMcp()
+        "85-luu-ki-nang" -> PreviewSkillOffer()
+        "86-huong-dan" -> PreviewSettingsPage(SettingsPage.GUIDE)
         "54-bao-loi" -> PreviewBugReport(false)
         "55-bao-loi-toi" -> PreviewBugReport(true)
         "56-hoi-phep-tai-may" -> PreviewLocalAsk()
