@@ -5,6 +5,7 @@ import android.app.UiAutomation
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.MotionEvent
@@ -168,8 +169,26 @@ class RealPhoneTest {
         assertEquals("số chạm tới Bảng chạm: $said", before + 1, count())
     }
 
+    /** AI trả lời ngay thì phần app tự tốn cho mỗi bước (chờ màn hình, đọc màn hình) phải ngắn. Số đo in ra nhật ký CI. */
+    @Test fun eachStepAddsLittleWaitingOfItsOwn() {
+        val asked = CopyOnWriteArrayList<String>()
+        val at = CopyOnWriteArrayList<Long>()
+        fakeAi(
+            asked, """{"action":"open_app","text":"Settings"}""", """{"action":"swipe","dir":"up"}""", """{"action":"swipe","dir":"down"}""",
+            """{"action":"swipe","dir":"up"}""", """{"action":"swipe","dir":"down"}""", """{"action":"done","text":"Xong"}""", times = at,
+        ) {
+            ins.runOnMainSync { AgentRuntime.startPrompt(ctx, "Mở Cài đặt rồi cuộn", AppState.currentSessionId) }
+            wait("Agent làm xong", 60_000) { !AgentRuntime.ui.value.running }
+        }
+        val gaps = at.zipWithNext { a, b -> b - a }
+        val told = "Mili giây app tự tốn cho mỗi bước (mở ứng dụng, rồi bốn lần cuộn): $gaps"
+        ins.sendStatus(0, Bundle().apply { putString("stream", told) })
+        assertEquals(told, 5, gaps.size)
+        assertTrue(told, gaps.drop(1).average() < 3500)
+    }
+
     /** Máy chủ AI giả ngay trong máy, trả lần lượt các câu [answers]. */
-    private fun fakeAi(asked: MutableList<String>, vararg answers: String, run: () -> Unit) {
+    private fun fakeAi(asked: MutableList<String>, vararg answers: String, times: MutableList<Long> = ArrayList(), run: () -> Unit) {
         val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val left = ArrayDeque(answers.toList())
         val loop = thread {
@@ -183,6 +202,7 @@ class RealPhoneTest {
                     val body = ByteArray(size)
                     var at = 0
                     while (at < size) at += input.read(body, at, size - at).also { n -> if (n < 0) return@use }
+                    times += SystemClock.uptimeMillis()
                     asked += JSONObject(String(body)).getJSONArray("messages").toString()
                     val text = left.removeFirstOrNull() ?: """{"action":"done","text":"Hết câu trả lời giả"}"""
                     val out = JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", text)))).toString().toByteArray()

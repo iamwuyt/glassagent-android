@@ -323,7 +323,7 @@ class ModelQuotaTest {
     @Test fun gemmaGetsThePromptInTheFirstMessageWithoutJsonMode() {
         ask(one(), "gemma-4-31b-it", json = true)
         val b = google.bodies.last()
-        assertFalse(b.has("systemInstruction") || b.has("generationConfig"))
+        assertFalse(b.has("systemInstruction") || b.getJSONObject("generationConfig").has("responseMimeType"))
         assertEquals("sys", b.getJSONArray("contents").getJSONObject(0).getJSONArray("parts").getJSONObject(0).getString("text"))
     }
 
@@ -464,7 +464,7 @@ class ModelQuotaTest {
     @Test fun silentModelIsReplacedButADeadNetworkDoesNotTryTheWholeTable() {
         val src = one()
         google.silent = setOf("gemini-helium")
-        Http.briefWaitSec = 1
+        Http.hardWaitSec = 1
         try {
             assertEquals("gemini-4-hydrogen", ask(src, kind = ModelQuota.DEEP, json = true).model)
             now += 60_000
@@ -478,7 +478,7 @@ class ModelQuotaTest {
             }
             assertEquals(2, google.calls.size)
         } finally {
-            Http.briefWaitSec = 60
+            Http.hardWaitSec = 60
         }
     }
 
