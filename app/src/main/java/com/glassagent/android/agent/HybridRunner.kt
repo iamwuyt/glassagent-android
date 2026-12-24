@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import kotlin.random.Random
@@ -872,8 +873,51 @@ object AgentRuntime {
         if (svc.currentPackage() == ctx.packageName) throw RunStop("Không mở được ứng dụng đã ghi nên chưa bấm gì. Hãy mở sẵn ứng dụng đó rồi chạy lại.", false)
     }
 
+    /** Rời GlassAgent để về ứng dụng mở ngay trước đó; không được thì ra màn hình chính. Agent không bao giờ thao tác trên chính GlassAgent. */
+    private suspend fun leaveSelf(ctx: Context, svc: GlassAccessibilityService) {
+        suspend fun gone(ms: Long): Boolean {
+            val end = System.currentTimeMillis() + ms
+            while (System.currentTimeMillis() < end) {
+                delay(200)
+                val top = svc.currentPackage()
+                if (top != null && top != ctx.packageName) return true
+            }
+            return false
+        }
+        if (AppForeground.inApp.value) withContext(Dispatchers.Main) { AppForeground.leave?.invoke() }
+        if (!gone(2000L)) {
+            svc.home()
+            gone(2000L)
+        }
+        waitStable(svc, 2500L)
+        // Chưa làm bước nào: Kĩ Năng học từ lượt này phải bắt đầu ở ứng dụng vừa lộ ra.
+        if (synchronized(trace) { trace.isEmpty() }) {
+            traceIn = svc.currentPackage()?.takeIf { it != ctx.packageName && it != homePackage(ctx) }.orEmpty()
+        }
+    }
+
+    /** Mở ứng dụng rồi chờ nó thật sự hiện lên: nhiều máy lặng lẽ chặn việc mở ứng dụng từ nền. Null là đã mở, còn lại là lý do. */
+    private suspend fun openApp(ctx: Context, svc: GlassAccessibilityService, name: String): String? {
+        val pkg = findApp(ctx, name) ?: return "Không tìm thấy ứng dụng $name trên máy"
+        if (pkg == ctx.packageName) return "Không mở GlassAgent: đây là nơi giao việc, không phải nơi làm việc"
+        val before = svc.currentPackage()
+        if (!launchApp(ctx, name)) return "Không mở được ứng dụng $name"
+        delay(1500)
+        val end = System.currentTimeMillis() + 4000L
+        while (true) {
+            val now = svc.currentPackage()
+            // Có ứng dụng mở ra bằng màn hình của gói khác (đăng nhập, xin quyền), nên chỉ cần màn hình đã đổi.
+            if (now == pkg || now != null && now != before) return null
+            if (System.currentTimeMillis() >= end) break
+            delay(300)
+        }
+        if (svc.currentPackage() == ctx.packageName) leaveSelf(ctx, svc)
+        return "Đã gọi mở $name nhưng máy không hiện ứng dụng này, hãy về home rồi chạm biểu tượng của nó"
+    }
+
     private fun checkStop(ctx: Context, svc: GlassAccessibilityService, cfg: StopConfig) {
-        val text = if (cfg.captchaDetect) svc.screenText() else ""
+        // Chữ "captcha" trong chính đoạn chat của GlassAgent không phải là trang đang hỏi captcha.
+        val text = if (cfg.captchaDetect && svc.currentPackage() != ctx.packageName) svc.screenText() else ""
         val reason = SmartStopMonitor.evaluate(cfg, SmartStopMonitor.snapshot(ctx, text, roundsDone))
         if (reason != null) {
             RunLog.add(ui.value.title, "Tự dừng: ${reason.label}", true, 0, tier = RunLog.Tier.STOP)
@@ -1234,6 +1278,8 @@ object AgentRuntime {
                 if (ok) {
                     delay(1200)
                     waitStable(svc, 4000L)
+                    // Máy chặn mở ứng dụng từ nền thì GlassAgent vẫn còn đó: không được bấm các bước sau vào chính nó.
+                    if (svc.currentPackage() == svc.packageName) return StepResult(false, false, "none")
                 }
                 return StepResult(ok, ok, if (ok) "open" else "none")
             }
@@ -1307,23 +1353,28 @@ object AgentRuntime {
                 }
             },
         )
+        var left = false
         for (step in 1..AI_STEPS) {
             currentCoroutineContext().ensureActive()
             waitIfPaused()
             if (System.currentTimeMillis() >= deadline) throw RunStop("Hết thời gian chạy", false)
             checkStop(ctx, svc, stopCfg)
 
+            // Đang làm dở mà GlassAgent lại hiện lên thì tự quay lại chỗ đang làm, không tốn một lượt hỏi AI.
+            if (left && svc.currentPackage() == ctx.packageName) leaveSelf(ctx, svc)
+            val atHome = svc.currentPackage() == ctx.packageName
+            if (!atHome) left = true
             val nodes = svc.nodesNow()
             val (w, h) = svc.displaySize()
             if (brain.see(ScreenSig.of(svc.currentPackage(), nodes)) && AppState.stuckDetect.value) {
                 RunLog.add("Bước $step", "Tự dừng: màn hình lặp lại", true, 0, tier = RunLog.Tier.STOP)
                 throw RunStop("Đã đổi model AI nhưng màn hình vẫn lặp lại ${AgentBrain.MAX_SAME} lần liên tiếp nên dừng", false)
             }
-            val needVision = UiTreeParser.isBare(nodes) && AppState.uiTreeVision.value
+            val needVision = !atHome && UiTreeParser.isBare(nodes) && AppState.uiTreeVision.value
             val b64 = if (needVision) VisionFallbackEngine.screenshotBase64() else null
             val prompt = AgentPrompt.build(
                 goal, svc.currentPackage(), w, h, AppState.memories.takeLast(5).map { it.text }, history, if (b64 != null) null else nodes,
-                McpTalk.list(McpHub.tools(), goal),
+                McpTalk.list(McpHub.tools(), goal), atHome,
             ) + brain.hint()
             // Bước chỉ đọc chữ dùng Gemma, bước nhìn ảnh dùng Flash-Lite. Đang kẹt hoặc trả lời sai định dạng thì lên dần nhóm giỏi hơn.
             val struggling = brain.struggling
@@ -1348,9 +1399,9 @@ object AgentRuntime {
                 runTokens += TokenBudget.estimate(AgentPrompt.SYSTEM) + TokenBudget.estimate(prompt) + TokenBudget.estimate(answer) + if (b64 != null) ContextPacker.IMAGE else 0
                 answer
             } ?: throw RunStop("Chưa làm xong: AI trả lời sai định dạng ${ActionReader.MAX_ASKS} lần liền ở bước $step", false)
-            val node = nodes.getOrNull(act.index)
+            val node = if (atHome) null else nodes.getOrNull(act.index)
             // Chạm theo tọa độ thì xét an toàn theo phần tử nằm đúng chỗ đó, không để lọt nút Gửi hay Thanh toán.
-            val hit = node ?: if (act.action == "tap" && act.x in 0f..1f && act.y in 0f..1f) UiTreeParser.nodeAt(nodes, (act.x * w).toInt(), (act.y * h).toInt()) else null
+            val hit = node ?: if (!atHome && act.action == "tap" && act.x in 0f..1f && act.y in 0f..1f) UiTreeParser.nodeAt(nodes, (act.x * w).toInt(), (act.y * h).toInt()) else null
             val label = listOf(hit?.title ?: "", hit?.resId?.substringAfterLast("/") ?: "", if (act.action == "input") RiskGuard.typed(act.text) else "").joinToString(" ")
             val desc = act.action + (if (hit != null) " " + hit.title else if (act.text.isNotEmpty()) " " + act.text.take(30) else "")
             setStep("Bước $step", desc)
@@ -1360,7 +1411,10 @@ object AgentRuntime {
             stepTier = RunLog.Tier.GREEN
             var made = SkillStep(0, act.action)
 
-            when (act.action) {
+            if (atHome && act.action in setOf("tap", "input", "swipe", "back")) {
+                leaveSelf(ctx, svc)
+                history.add(if (act.action == "back") "Đã rời GlassAgent" else "Chưa làm được vì lúc đó GlassAgent đang mở, nay đã rời GlassAgent")
+            } else when (act.action) {
                 "done" -> return if (act.text.isNotBlank()) act.text.take(if (guided) 600 else 200) else "Đã hoàn thành mục tiêu"
                 "ask" -> throw RunStop("Cần bạn trả lời: " + act.text.take(160), false, act.text.take(300).ifBlank { null })
                 "wait" -> delay(1500)
@@ -1379,9 +1433,8 @@ object AgentRuntime {
                 "quick_settings" -> svc.openQuickSettings()
                 "open_app" -> {
                     gate(tierFor(act.text, null), "Mở ứng dụng ${act.text}")
-                    if (!launchApp(ctx, act.text)) history.add("Không mở được ứng dụng ${act.text}")
+                    openApp(ctx, svc, act.text)?.let { history.add(it) }
                     made = SkillStep(0, "open_app", text = act.text)
-                    delay(1500)
                 }
                 "input" -> {
                     val into = node?.takeIf { it.editable }
@@ -1472,21 +1525,29 @@ object AgentRuntime {
     /** [fresh]: mở lại từ màn hình đầu của ứng dụng, để các bước đã học khớp chỗ. */
     fun launchApp(ctx: Context, name: String, fresh: Boolean = false): Boolean {
         return try {
-            val pm = ctx.packageManager
-            val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            val list = pm.queryIntentActivities(main, 0)
-            val q = RiskGuard.normalize(name).trim()
-            val match = list.firstOrNull { RiskGuard.normalize(it.loadLabel(pm).toString()).trim() == q }
-                ?: list.firstOrNull { RiskGuard.normalize(it.loadLabel(pm).toString()).contains(q) }
-                ?: list.firstOrNull { it.activityInfo.packageName.contains(q.replace(" ", ""), true) }
-                ?: return false
-            val launch = pm.getLaunchIntentForPackage(match.activityInfo.packageName) ?: return false
+            val launch = ctx.packageManager.getLaunchIntentForPackage(findApp(ctx, name) ?: return false) ?: return false
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (fresh) launch.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
             ctx.startActivity(launch)
             true
         } catch (e: Exception) {
             false
+        }
+    }
+
+    /** Gói của ứng dụng có tên này. */
+    private fun findApp(ctx: Context, name: String): String? {
+        return try {
+            val pm = ctx.packageManager
+            val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val list = pm.queryIntentActivities(main, 0)
+            val q = RiskGuard.normalize(name).trim().ifEmpty { return null }
+            val match = list.firstOrNull { RiskGuard.normalize(it.loadLabel(pm).toString()).trim() == q }
+                ?: list.firstOrNull { RiskGuard.normalize(it.loadLabel(pm).toString()).contains(q) }
+                ?: list.firstOrNull { it.activityInfo.packageName.contains(q.replace(" ", ""), true) }
+            match?.activityInfo?.packageName
+        } catch (e: Exception) {
+            null
         }
     }
 }
