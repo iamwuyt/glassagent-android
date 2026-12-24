@@ -267,7 +267,9 @@ final class ModelQuotaTests: XCTestCase {
         let google = FakeGoogle()
         _ = try await ask(google.gateway(one()), "gemma-4-31b-it", json: true)
         let b = try XCTUnwrap(google.bodies.last)
-        XCTAssertTrue(b["systemInstruction"] == nil && b["generationConfig"] == nil)
+        let config = b.obj("generationConfig") ?? [:]
+        XCTAssertTrue(b["systemInstruction"] == nil && config["responseMimeType"] == nil)
+        XCTAssertEqual(config.obj("thinkingConfig")?.str("thinkingLevel"), "minimal")
         XCTAssertEqual(b.list("contents").first?.list("parts").first?.str("text"), "sys")
     }
 

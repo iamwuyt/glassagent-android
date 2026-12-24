@@ -110,6 +110,8 @@ enum ChatClients {
                 ] as JSONObject
             }]
             if !gemma && !system.isEmpty { body["systemInstruction"] = ["parts": [["text": system]]] }
+            // Gemma tự suy nghĩ 5 đến 14 giây nếu không tắt, mà chỉ nhận "minimal" hoặc "high". Gemma chỉ làm việc nhẹ nên luôn tắt.
+            if gemma { body["generationConfig"] = ["thinkingConfig": ["thinkingLevel": "minimal"]] }
             if !gemma && request.json { body["generationConfig"] = ["responseMimeType": "application/json"] }
             if request.web { body["tools"] = [["google_search": JSONObject()]] }
             return geminiReply(try await post("\(gemini)/models/\(model):generateContent", body))
