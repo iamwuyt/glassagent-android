@@ -15,9 +15,11 @@ import android.view.Display
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.annotation.RequiresApi
 import com.glassagent.android.assist.Assistant
 import com.glassagent.android.data.AppState
+import com.glassagent.android.overlay.AppForeground
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -120,9 +122,20 @@ open class GlassAccessibilityService : AccessibilityService() {
         return TapZones.systemZones(w, h, ScreenMetrics.statusBar(this), ScreenMetrics.navBar(this))
     }
 
-    fun currentPackage(): String? = rootInActiveWindow?.packageName?.toString()
+    /**
+     * Cửa sổ Agent đọc và thao tác. Lớp nổi của GlassAgent (Mini-Bar, khung trợ lý) có lúc đang được chọn, ví dụ khi
+     * nhận bàn phím; khi đó lấy ứng dụng nằm ngay bên dưới.
+     */
+    private fun screenRoot(): AccessibilityNodeInfo? {
+        val top = rootInActiveWindow
+        if (top?.packageName?.toString() != packageName || AppForeground.inApp.value) return top
+        return windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.sortedByDescending { it.layer }
+            .firstNotNullOfOrNull { w -> w.root?.takeIf { it.packageName?.toString() != packageName } } ?: top
+    }
 
-    fun nodesNow(): List<UiNode> = UiTreeParser.flatten(rootInActiveWindow)
+    fun currentPackage(): String? = screenRoot()?.packageName?.toString()
+
+    fun nodesNow(): List<UiNode> = UiTreeParser.flatten(screenRoot())
 
     fun screenText(): String = UiTreeParser.visibleText(nodesNow())
 
@@ -177,7 +190,7 @@ open class GlassAccessibilityService : AccessibilityService() {
 
     /** Bấm đúng phần tử đã tìm thấy: dùng thao tác Trợ năng (không cần tọa độ), không được thì chạm vào tâm. */
     suspend fun clickNode(n: UiNode): Boolean {
-        val root = rootInActiveWindow
+        val root = screenRoot()
         if (root != null) {
             val target = findByBounds(root, n)
             val clickable = clickableAncestor(target)
@@ -226,7 +239,7 @@ open class GlassAccessibilityService : AccessibilityService() {
     }
 
     fun clickByText(text: String): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = screenRoot() ?: return false
         val list = root.findAccessibilityNodeInfosByText(text) ?: return false
         val best = list.firstOrNull { it.isVisibleToUser && (it.text?.toString() ?: "").equals(text, true) }
             ?: list.firstOrNull { it.isVisibleToUser }
@@ -235,7 +248,7 @@ open class GlassAccessibilityService : AccessibilityService() {
     }
 
     fun clickByResId(resId: String): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = screenRoot() ?: return false
         val list = root.findAccessibilityNodeInfosByViewId(resId) ?: return false
         val best = list.firstOrNull { it.isVisibleToUser } ?: return false
         val target = clickableAncestor(best) ?: return false
@@ -244,7 +257,7 @@ open class GlassAccessibilityService : AccessibilityService() {
 
     /** Ô sẽ nhận chữ: ô [into] nếu còn trên màn hình, rồi tới ô đang chọn, rồi tới ô nhập đầu tiên. */
     private fun fieldFor(into: UiNode?): AccessibilityNodeInfo? {
-        val root = rootInActiveWindow ?: return null
+        val root = screenRoot() ?: return null
         into?.let { n -> findByBounds(root, n)?.takeIf { it.isEditable }?.let { return it } }
         root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { return it }
         val nodes = mutableListOf<AccessibilityNodeInfo>()
