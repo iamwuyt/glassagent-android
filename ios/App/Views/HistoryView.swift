@@ -47,7 +47,7 @@ struct HistoryView: View {
             if searching { filters }
             HStack(spacing: 10) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
-                TextField("Tìm", text: $search).focused($finding).submitLabel(.search).frame(height: 48)
+                TextField("Tìm", text: $search, prompt: Text("Tìm").foregroundStyle(Color(uiColor: .secondaryLabel))).focused($finding).submitLabel(.search).frame(height: 48)
                 Button(action: openSettings) { Image(systemName: "gearshape").font(.system(size: 18)).frame(width: 44, height: 48).contentShape(Rectangle()) }
                     .buttonStyle(.plain).accessibilityLabel("Cài đặt")
             }

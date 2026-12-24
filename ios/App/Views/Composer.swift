@@ -64,7 +64,7 @@ struct Composer: View {
         @Bindable var app = app
         return HStack(alignment: .bottom, spacing: 0) {
             plusMenu
-            TextField("", text: $app.draft, prompt: Text(hint).foregroundStyle(.secondary), axis: .vertical)
+            TextField("", text: $app.draft, prompt: Text(hint).foregroundStyle(Color(uiColor: .secondaryLabel)), axis: .vertical)
                 .font(.callout).lineLimit(1...6).focused($focused).padding(.vertical, 18)
                 .onChange(of: app.typing) { focused = true }
                 .accessibilityLabel(hint)
