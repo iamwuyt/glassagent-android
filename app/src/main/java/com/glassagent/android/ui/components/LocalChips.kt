@@ -3,10 +3,7 @@ package com.glassagent.android.ui.components
 import android.content.ClipboardManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -32,17 +30,16 @@ import androidx.compose.ui.unit.dp
 import com.glassagent.android.agent.local.Clips
 import com.glassagent.android.agent.local.LocalActionRegistry
 import com.glassagent.android.bridge.PcBridge
+import com.glassagent.android.data.AppState
 import com.glassagent.android.ui.ChatController
 import com.glassagent.android.ui.theme.LocalGlass
 import kotlinx.coroutines.delay
 import java.util.Calendar
 
 /** Gợi ý theo đoạn vừa copy, theo giờ và theo việc có đang nối máy tính hay không. Bấm là làm luôn, không gọi AI. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LocalChips(modifier: Modifier = Modifier) {
+fun LocalChips() {
     val ctx = LocalContext.current
-    val p = LocalGlass.current
     var hour by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) }
     var copyTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
@@ -64,19 +61,22 @@ fun LocalChips(modifier: Modifier = Modifier) {
     val linked = PcBridge.connected
     val copied = remember(focused, copyTick) { if (focused) Clips.chips(ctx) else emptyList() }
     val chips = remember(hour, linked, copied) { LocalActionRegistry.router.chips(hour, linked, copied) }
+    chips.forEach { (label, say) ->
+        SuggestChip(label, Modifier.semantics { contentDescription = "$label, làm ngay không tốn token AI" }, bolt = true) { ChatController.runChip(ctx, say) }
+    }
+}
+
+/** Một gợi ý trên ô nhập. [bolt]: bấm là chạy ngay tại máy; không có tia chớp thì chỉ điền sẵn câu để sửa. */
+@Composable
+fun SuggestChip(label: String, modifier: Modifier = Modifier, bolt: Boolean = false, onClick: () -> Unit) {
+    val p = LocalGlass.current
     val shape = RoundedCornerShape(50)
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        chips.forEach { (label, say) ->
-            Row(
-                Modifier.border(1.dp, p.border, shape).clip(shape).background(p.fill)
-                    .semantics { contentDescription = "$label, làm ngay không tốn token AI" }
-                    .tap { ChatController.runChip(ctx, say) }.padding(horizontal = 12.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Bolt()
-                GText(label, size = 11f, weight = FontWeight.Medium, maxLines = 1)
-            }
-        }
+    Row(
+        modifier.clip(shape).background(if (AppState.plainBackdrop()) SolidColor(p.chip) else p.fill).tap(onClick).padding(horizontal = 12.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (bolt) Bolt()
+        GText(label, size = 11.5f, weight = FontWeight.Medium, maxLines = 1)
     }
 }
 

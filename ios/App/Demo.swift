@@ -58,6 +58,7 @@ enum Demo {
         case "minibar", "minibar-ask", "minibar-red", "minibar-pill", "minibar-orb": runs(app, name)
         case "assistant": app.showAssistant = true
         case "image-empty": c.mode = .image
+        case "suggest": Task { try? await Task.sleep(for: .seconds(1)); app.typing += 1 }
         case "image":
             c.mode = .image
             c.messages = [

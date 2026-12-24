@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) AppState.appOpened()
         lifecycleScope.launch {
             // Màn chờ của hệ thống hiện trước khi app chạy, nên màu được nhớ sẵn cho lần mở sau.
             snapshotFlow { AppState.isLightGlass() }.collect { light ->

@@ -30,6 +30,7 @@ final class TalkModel {
     func begin() {
         guard phase == .off else { return }
         phase = .held
+        app.holdHintDone()
         typed = app.draft.trimmed
         // Micro chỉ phục vụ được một nơi.
         app.link.senses.setMic(false)

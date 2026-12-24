@@ -142,6 +142,8 @@ struct Settings: Codable, Equatable {
     var introOnOpen = true
     var miniBar = MiniBarMode.full
     var tourDone = false
+    /// Số lần đã hiện lời nhắc giữ ↑ để nói.
+    var holdHints = 0
     var lastIntro = ""
     var acceptCommands = true
     /// Chữ vừa sao chép trên máy khác vào thẳng bộ nhớ tạm của iPhone.
@@ -233,6 +235,9 @@ final class AppModel {
     /// Đoạn mở đầu đang chiếu; nil khi không chiếu.
     private(set) var intro: LumiScript.Intro?
     private(set) var touring = false
+    /// Lời nhắc "Giữ ↑ để nói": hiện ở ba lần mở app đầu tiên, hoặc tới khi đã nói thử một lần.
+    private(set) var holdHint = false
+    private static let holdHintOpens = 3
     /// Màn chào lúc mở app.
     enum Opening { case waiting, splash, done }
     private(set) var opening = Opening.waiting
@@ -265,6 +270,8 @@ final class AppModel {
         conversations = saved
         current = Conversation(mode: .chat)
         if !saved.isEmpty { Pictures.sweep(keep: Set(saved.flatMap { $0.messages.compactMap(\.image) })) }
+        holdHint = settings.holdHints < Self.holdHintOpens
+        if holdHint { settings.holdHints += 1 }
         Disk.save("settings", settings) // giữ deviceKey cố định từ lần mở đầu tiên
         LumiDrawing.eyes = settings.lumiEyes
         pushConfig()
@@ -319,6 +326,20 @@ final class AppModel {
         } else {
             sounds.sfx("boot")
             opening = .splash
+        }
+    }
+
+    func holdHintDone() {
+        holdHint = false
+        settings.holdHints = Self.holdHintOpens
+    }
+
+    /// Nền trơn cùng tông với màu giao diện: câu trả lời đặt thẳng lên nền, không cần khung để đọc được chữ.
+    var plainBackdrop: Bool {
+        switch settings.look {
+        case .light: return wallpaper == .white
+        case .dark: return wallpaper == .black
+        case .liquid: return false
         }
     }
 
@@ -536,16 +557,20 @@ final class AppModel {
     }
 
     struct Status: Equatable {
-        enum Tone { case ask, live, bad, done }
+        enum Tone { case ask, live, pause, bad, done }
         let text: String
         let tone: Tone
+
+        /// Việc cần người dùng để mắt thì ghi thành chữ, còn lại chỉ hiện chấm màu.
+        var needsWords: Bool { tone == .ask || tone == .bad || tone == .pause }
     }
 
     func status(_ c: Conversation) -> Status? {
         if busyIds.contains(c.id) { return Status(text: [.chat, .device].contains(c.mode) ? "Đang trả lời" : "Đang làm", tone: .live) }
         if let p = problems[c.id] { return Status(text: p.problem.title, tone: .bad) }
         if let m = c.messages.last, let s = m.commandState, !s.finished, link.online {
-            return s == .approval ? Status(text: "Cần bạn duyệt", tone: .ask) : Status(text: s == .paused ? "Đang tạm dừng" : "\(m.device) đang làm", tone: .live)
+            if s == .approval { return Status(text: "Cần bạn duyệt", tone: .ask) }
+            return s == .paused ? Status(text: "Đang tạm dừng", tone: .pause) : Status(text: "\(m.device) đang làm", tone: .live)
         }
         return unseen.contains(c.id) ? Status(text: "Đã xong, chưa xem", tone: .done) : nil
     }

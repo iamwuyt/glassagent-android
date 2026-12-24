@@ -11,6 +11,8 @@ import android.speech.SpeechRecognizer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -54,7 +56,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.data.AppState
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.Lumi
@@ -92,6 +93,7 @@ class VoiceController(
             return
         }
         holding = true
+        AppState.holdHintDone()
         Sounds.stopMusic()
         Sounds.sfx("voice")
         rec?.destroy()
@@ -160,6 +162,8 @@ fun CapsuleComposer(
     statusDots: List<Color> = emptyList(),
     chips: (@Composable () -> Unit)? = null,
     trailingText: String? = null,
+    /** Gợi ý một hàng, chỉ hiện khi vừa chạm ô nhập mà chưa gõ gì. */
+    suggest: (@Composable () -> Unit)? = null,
 ) {
     val p = LocalGlass.current
     val sendCb by rememberUpdatedState(onSend)
@@ -179,24 +183,30 @@ fun CapsuleComposer(
         if (chips != null) {
             Row(Modifier.padding(bottom = 6.dp, start = 4.dp)) { chips() }
         }
-        if (!voice.holding && AppState.composerDraft.isEmpty()) HoldRow()
+        if (!voice.holding && AppState.composerDraft.isEmpty()) {
+            if (focused && suggest != null) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { suggest() }
+            } else if (AppState.holdHint) {
+                GText("Giữ ↑ để nói", modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp), size = 11.5f, color = p.onWpSub, align = TextAlign.Center, maxLines = 1)
+            }
+        }
         Row(
             Modifier.tourSpot("input").fillMaxWidth().height(54.dp).then(lift).then(panel).then(ring).clip(pill).padding(end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onPlus != null) {
                 Box(
-                    Modifier.size(width = 29.dp, height = 54.dp).semantics { contentDescription = "Thêm công cụ" }.tap(onPlus).padding(start = 16.dp),
+                    Modifier.size(width = 38.dp, height = 54.dp).semantics { contentDescription = "Thêm công cụ" }.tap(onPlus).padding(start = 16.dp),
                     contentAlignment = Alignment.CenterStart,
-                ) { GText("+", size = 13f, weight = FontWeight.Normal, color = p.text.copy(alpha = 0.8f), maxLines = 1) }
+                ) { Canvas(Modifier.size(11.dp)) { plus(p.text.copy(alpha = 0.8f)) } }
             }
             Box(Modifier.weight(1f).padding(start = if (onPlus == null) 16.dp else 0.dp, end = 6.dp), contentAlignment = Alignment.CenterStart) {
-                if (AppState.composerDraft.isEmpty()) GText(hint, size = 12.5f, color = p.text.copy(alpha = 0.8f), maxLines = 1)
+                if (AppState.composerDraft.isEmpty()) GText(hint, size = 13f, color = p.sub, maxLines = 1)
                 BasicTextField(
                     value = AppState.composerDraft,
                     onValueChange = { AppState.composerDraft = it },
                     maxLines = 2,
-                    textStyle = TextStyle(color = p.text, fontSize = 12.5.sp, fontFamily = Inter),
+                    textStyle = TextStyle(color = p.text, fontSize = 13.sp, fontFamily = Inter),
                     cursorBrush = SolidColor(Orange),
                     modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
                 )
@@ -210,22 +220,6 @@ fun CapsuleComposer(
                 }
             }
             SendButton(voice, sendCb)
-        }
-    }
-}
-
-/** Dòng nhắc ngay trên ô nhập: cách nói, và độ trễ khi đang nối PC. Bắt đầu gõ thì ẩn đi. */
-@Composable
-private fun HoldRow() {
-    val sub = LocalGlass.current.onWpSub
-    Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, bottom = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-        GText("Nhấn giữ ↑ để nói · Vuốt lên khóa", modifier = Modifier.weight(1f), size = 10.5f, color = sub, maxLines = 1)
-        if (PcBridge.connected) {
-            val ms = PcBridge.latencyMs
-            GText(
-                if (ms > 0) "LAN $ms ms" else "LAN", size = 10.5f, color = sub, maxLines = 1,
-                modifier = Modifier.semantics { contentDescription = "Đang nối ${PcBridge.pcName}" },
-            )
         }
     }
 }

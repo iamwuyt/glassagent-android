@@ -8,6 +8,9 @@ data class SessionStatus(val text: String, val tone: Tone) {
     enum class Tone { ASK, LIVE, PAUSE, BAD, DONE }
 
     val ask: Boolean get() = tone == Tone.ASK
+
+    /** Việc cần người dùng để mắt thì ghi thành chữ, còn lại chỉ hiện chấm màu. */
+    val needsWords: Boolean get() = tone == Tone.ASK || tone == Tone.BAD || tone == Tone.PAUSE
 }
 
 /** Lọc và sắp xếp danh sách phiên. Hàm thuần, có kiểm thử. */
@@ -28,10 +31,10 @@ object SessionList {
         val min = (now - then).coerceAtLeast(0) / 60_000
         return when {
             min < 1 -> "Mới đây"
-            min < 60 -> "$min phút trước"
-            min < 1440 -> "${min / 60} giờ trước"
+            min < 60 -> "$min phút"
+            min < 1440 -> "${min / 60} giờ"
             min < 2880 -> "Hôm qua"
-            else -> "${min / 1440} ngày trước"
+            else -> "${min / 1440} ngày"
         }
     }
 }

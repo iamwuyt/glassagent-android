@@ -19,7 +19,9 @@ import com.glassagent.android.R
 import androidx.compose.runtime.Composable
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.requestFocus
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import com.glassagent.android.ai.AiProblem
@@ -65,6 +67,11 @@ import com.glassagent.android.ui.preview.PreviewGuide
 import com.glassagent.android.ui.preview.PreviewHabits
 import com.glassagent.android.ui.preview.PreviewTour
 import com.glassagent.android.data.GlassMode
+import com.glassagent.android.data.Mode
+import com.glassagent.android.ui.preview.GlassPreviewScreen
+import com.glassagent.android.ui.preview.PreviewHomeFirst
+import com.glassagent.android.ui.preview.PreviewLinked
+import com.glassagent.android.ui.preview.PreviewPlus
 import com.glassagent.android.ui.preview.PreviewMiniBar
 import com.glassagent.android.ui.preview.PreviewSettingsUpdate
 import com.glassagent.android.ui.preview.PreviewSplash
@@ -109,7 +116,11 @@ class ScreenshotTest(private val name: String) {
         Lens.enabled = false
         compose.mainClock.autoAdvance = false
         compose.setContent { Screen(name) }
-        compose.mainClock.advanceTimeBy(if ("mo-dau" in name) 4_900 else 1_500)
+        if (name == "69-goi-y") {
+            compose.mainClock.advanceTimeBy(500)
+            compose.onNode(hasSetTextAction()).requestFocus()
+        }
+        compose.mainClock.advanceTimeBy(if (name.drop(3).startsWith("mo-dau")) 4_900 else 1_500)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
@@ -128,6 +139,7 @@ class ScreenshotTest(private val name: String) {
             "38-mini-bar", "39-mini-bar-toi", "40-mini-bar-kinh-long", "41-widget", "42-widget-kinh-long", "43-widget-toi", "44-man-chao-1", "45-man-chao-2", "46-man-chao-toi", "47-cai-dat-cap-nhat",
             "48-kinh-khuc-xa", "49-hai-lumi", "50-ba-lumi-toi", "51-net-mat", "52-net-mat-toi",
             "53-dinh-kem-tep", "54-bao-loi", "55-bao-loi-toi", "56-hoi-phep-tai-may", "57-tho-478", "58-tap-theo-hiep-toi", "59-dong-ho", "60-ket-noi-ba-may", "61-lech-dai-mang", "62-icon", "63-lumi-hoi-lai", "64-lumi-hoi-lai-toi", "65-thoi-quen", "66-thoi-quen-toi", "67-huong-dan-chi-tiet", "68-huong-dan-chi-tiet-kinh-long",
+            "69-goi-y", "70-lan-mo-dau", "71-nut-cong-chat", "72-nut-cong-agent", "73-nut-cong-tao-anh", "74-dang-noi-pc", "75-code-web-trong",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -151,6 +163,13 @@ private fun Screen(name: String) {
         "15-tro-ly-dang-nghe" -> PreviewAssistListening()
         "16-tro-ly-thieu-quyen" -> PreviewAssistProblem()
         "17-man-hinh-chinh" -> PreviewHome()
+        "69-goi-y" -> PreviewHome()
+        "70-lan-mo-dau" -> PreviewHomeFirst()
+        "71-nut-cong-chat" -> PreviewPlus(Mode.CHAT)
+        "72-nut-cong-agent" -> PreviewPlus(Mode.AGENT)
+        "73-nut-cong-tao-anh" -> PreviewPlus(Mode.IMAGE)
+        "74-dang-noi-pc" -> PreviewLinked()
+        "75-code-web-trong" -> GlassPreviewScreen(Mode.CODE, home = true)
         "54-bao-loi" -> PreviewBugReport(false)
         "55-bao-loi-toi" -> PreviewBugReport(true)
         "56-hoi-phep-tai-may" -> PreviewLocalAsk()

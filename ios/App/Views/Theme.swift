@@ -305,7 +305,7 @@ struct SettingsList<Content: View>: View {
     var body: some View { List { Group { content }.glassRows() }.glassList() }
 }
 
-/// Thanh trên của màn hình chính: viên kính nổi khi dùng Kính lỏng, dải nền liền mép khi dùng màu Sáng hoặc Tối.
+/// Thanh trên của màn hình chính: viên kính nổi khi dùng Kính lỏng, liền với nền khi dùng màu Sáng hoặc Tối.
 private struct BarSurface: ViewModifier {
     @Environment(\.look) private var look
 
@@ -319,7 +319,6 @@ private struct BarSurface: ViewModifier {
 
     private func solid(_ content: Content, _ fill: Color) -> some View {
         content.background { fill.ignoresSafeArea(edges: .top) }
-            .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1).padding(.horizontal, 18) }
     }
 }
 
@@ -337,7 +336,42 @@ private struct ReplySurface<S: Shape>: ViewModifier {
     }
 }
 
+/// Bong bóng câu hỏi của người dùng: xám nhạt, không viền.
+private struct AskSurface<S: Shape>: ViewModifier {
+    @Environment(\.look) private var look
+    @Environment(\.colorScheme) private var scheme
+    let shape: S
+
+    private var fill: Color {
+        switch look {
+        case .light: return Color(hex: 0xF1F3F6)
+        case .dark: return Color(hex: 0x23272F)
+        case .liquid: return .white.opacity(scheme == .light ? 0.78 : 0.32)
+        }
+    }
+
+    func body(content: Content) -> some View { content.foregroundStyle(Color.primary).background(fill, in: shape) }
+}
+
+/// Phần phụ của câu trả lời: gập sẵn, mũi tên nhỏ ngay cạnh tên, chạm để mở.
+struct FoldStyle: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.snappy) { configuration.isExpanded.toggle() } } label: {
+                HStack(spacing: 5) {
+                    configuration.label
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).rotationEffect(.degrees(configuration.isExpanded ? 180 : 0))
+                }
+                .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 4).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityValue(configuration.isExpanded ? "Đang mở" : "Đang gập")
+            if configuration.isExpanded { configuration.content.font(.footnote).foregroundStyle(.secondary) }
+        }
+    }
+}
+
 extension View {
+    func askSurface<S: Shape>(_ shape: S) -> some View { modifier(AskSurface(shape: shape)) }
     func glass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View { modifier(Surface(shape: shape, interactive: interactive)) }
     func chosenGlass<S: Shape>(_ on: Bool, _ shape: S, in space: Namespace.ID) -> some View { modifier(ChosenGlass(on: on, shape: shape, space: space)) }
 

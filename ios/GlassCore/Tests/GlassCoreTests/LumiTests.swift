@@ -131,9 +131,22 @@ final class LumiTests: XCTestCase {
         }
     }
 
+    func testShortTime() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let seconds: [Double] = [-5, 59, 840, 7_200, 108_000, 259_200]
+        let said = seconds.map { ShortTime.ago(now.addingTimeInterval(-$0), now: now) }
+        XCTAssertEqual(said, ["Mới đây", "Mới đây", "14 phút", "2 giờ", "Hôm qua", "3 ngày"])
+    }
+
+    func testGreetingsAreShortAndNameTheUser() {
+        let all = [Greetings.morning, Greetings.afternoon, Greetings.evening, Greetings.night]
+        XCTAssertEqual(all.map(\.count), [8, 8, 7, 7])
+        for g in all.joined() { XCTAssertTrue(g.contains("{name}") && Greetings.fill(g, name: "Quýt").count <= 30, g) }
+    }
+
     func testGreetings() {
-        XCTAssertEqual(Greetings.pick(name: "An", hour: 9, seed: 0), "Chào buổi sáng An, hôm nay mình bắt đầu từ việc nào trước?")
-        XCTAssertEqual(Greetings.pick(name: " ", hour: 20, seed: 0), "Chào buổi tối Quýt, cần Lumi phụ việc gì không?")
+        XCTAssertEqual(Greetings.pick(name: "An", hour: 9, seed: 0), "Chào buổi sáng, An")
+        XCTAssertEqual(Greetings.pick(name: " ", hour: 20, seed: 0), "Chào buổi tối, Quýt")
         XCTAssertEqual((0..<24).filter { Greetings.list(DaySlot(hour: $0)) == Greetings.night }, [0, 1, 2, 3, 4, 22, 23])
         for h in 0..<24 { XCTAssertFalse(Greetings.pick(name: "An", hour: h, seed: -7).contains("{name}")) }
     }

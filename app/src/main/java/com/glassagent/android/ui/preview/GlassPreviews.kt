@@ -293,6 +293,18 @@ fun PreviewGuide(look: Pair<String, String>) = GlassPreviewScreen(Mode.CHAT, set
 @Composable
 fun PreviewHome() = GlassPreviewScreen(Mode.CHAT, home = true)
 
+/** Lần mở đầu tiên: có thêm dòng nhắc giữ nút để nói. */
+@Composable
+fun PreviewHomeFirst() = GlassPreviewScreen(Mode.CHAT, home = true) { AppState.appOpened() }
+
+/** Bảng dấu + của một chế độ. */
+@Composable
+fun PreviewPlus(mode: Mode) = GlassPreviewScreen(mode, home = true) { AppState.plusMenuOpen = true }
+
+/** Đang nối với PC: chấm xanh cạnh tên chế độ. */
+@Composable
+fun PreviewLinked() = GlassPreviewScreen(Mode.AGENT) { PcBridge.preview(listOf(Peer("pc", "MAY-TINH-NHA", "pc", setOf("agent"), 2, true)), emptyList()) }
+
 @Preview(name = "18 Màn hình chính · Kính lỏng", device = PHONE)
 @Composable
 fun PreviewHomeLiquid() = GlassPreviewScreen(Mode.AGENT, home = true, look = "liquid" to "sunset")

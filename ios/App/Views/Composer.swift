@@ -18,10 +18,9 @@ struct Composer: View {
         GlassGroup { VStack(spacing: 8) {
             if link.senses.micOn || link.senses.cameraOn { SensesCard() }
             if device && link.targets.count > 1 { targetPicker }
-            if app.current.mode == .image { imageOptions }
             if !app.pendingImages.isEmpty { attachments }
             if !app.pendingFiles.isEmpty { files }
-            if app.talk.active { talkHint } else if nothing { holdRow }
+            if app.talk.active { talkHint } else if nothing { hints }
             field.tourSpot("input")
         } }
         .padding(.horizontal, 18).padding(.bottom, 8)
@@ -46,17 +45,16 @@ struct Composer: View {
     }
 
     /// Cùng một lời mời ở mọi chế độ; riêng Máy tính ghi rõ tên máy sẽ nhận lệnh.
-    private var hint: String { app.current.mode == .device ? "Ra lệnh cho \(link.name(of: app.settings.target))..." : "Hỏi hoặc giao việc iPhone..." }
+    private var hint: String { app.current.mode == .device ? "Ra lệnh cho \(link.name(of: app.settings.target))" : "Hỏi hoặc giao việc" }
 
-    /// Dòng nhắc ngay trên ô nhập: cách nói, và độ trễ khi đang nối máy tính. Bắt đầu gõ thì ẩn đi.
-    private var holdRow: some View {
-        HStack(spacing: 8) {
-            Text("Nhấn giữ ↑ để nói · Vuốt lên khóa").lineLimit(1)
-            Spacer(minLength: 0)
-            if link.online { Text(verbatim: link.latency > 0 ? "LAN \(link.latency) ms" : "LAN").monospacedDigit().fixedSize() }
+    /// Ngay trên ô nhập khi chưa gõ gì: đang chạm ô nhập thì gợi ý, vài lần mở app đầu tiên thì nhắc cách nói.
+    @ViewBuilder
+    private var hints: some View {
+        if focused && app.current.messages.isEmpty && app.current.mode != .device {
+            Suggestions()
+        } else if app.holdHint {
+            Text("Giữ ↑ để nói").font(.footnote).foregroundStyle(app.wallpaper.ink.opacity(0.72))
         }
-        .font(.caption).foregroundStyle(app.wallpaper.ink.opacity(0.72)).padding(.horizontal, 10)
-        .accessibilityElement(children: .combine)
     }
 
     private var nothing: Bool { app.draft.trimmed.isEmpty && app.pendingImages.isEmpty && app.pendingFiles.isEmpty }
@@ -66,10 +64,13 @@ struct Composer: View {
         @Bindable var app = app
         return HStack(alignment: .bottom, spacing: 0) {
             plusMenu
-            TextField("", text: $app.draft, prompt: Text(hint).foregroundStyle(Color.primary.opacity(0.8)), axis: .vertical)
-                .font(.subheadline).lineLimit(1...6).focused($focused).padding(.vertical, 18)
+            TextField("", text: $app.draft, prompt: Text(hint).foregroundStyle(.secondary), axis: .vertical)
+                .font(.callout).lineLimit(1...6).focused($focused).padding(.vertical, 18)
                 .onChange(of: app.typing) { focused = true }
                 .accessibilityLabel(hint)
+            if app.current.mode == .image, app.settings.imageRatio != ImageMaker.ratios[0].0 {
+                Text(app.settings.imageRatio).font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(height: 56)
+            }
             sendRing.frame(height: 56).padding(.leading, 6)
         }
         .padding(.trailing, 10)
@@ -114,19 +115,24 @@ struct Composer: View {
                 Toggle("Micro cho PC", systemImage: "mic", isOn: Binding(get: { link.senses.micOn }, set: { link.senses.setMic($0) })).disabled(!link.online)
                 Toggle("Máy ảnh cho PC", systemImage: "camera", isOn: Binding(get: { link.senses.cameraOn }, set: { link.senses.setCamera($0) })).disabled(!link.online)
             case .image:
-                Button("Ảnh tham chiếu (cần key Gemini)", systemImage: "photo") { picking = true }
+                Button { picking = true } label: {
+                    Label("Ảnh mẫu", systemImage: "photo")
+                    Text("Cần key Gemini")
+                }
+                Picker(selection: $app.settings.imageRatio) { ForEach(ImageMaker.ratios, id: \.0) { Text("\($0.1) \($0.0)").tag($0.0) } } label: { Label("Khung ảnh", systemImage: "aspectratio") }.pickerStyle(.menu)
+                Picker(selection: $app.settings.imageStyle) { ForEach(ImageMaker.styles, id: \.self) { Text($0).tag($0) } } label: { Label("Phong cách", systemImage: "paintbrush") }.pickerStyle(.menu)
             case .chat, .agent, .code:
-                Button("Đính kèm ảnh", systemImage: "photo") { picking = true }
-                Button("Đính kèm tệp", systemImage: "doc") { choosing = true }
-                Toggle("Tìm kiếm trên mạng (Gemini)", systemImage: "globe", isOn: $app.settings.web)
-                Toggle("Suy nghĩ kỹ", systemImage: "brain", isOn: Binding(get: { app.settings.think }, set: { on in
+                Button("Ảnh", systemImage: "photo") { picking = true }
+                Button("Tệp", systemImage: "doc") { choosing = true }
+                Toggle("Tìm kiếm", systemImage: "globe", isOn: $app.settings.web)
+                Toggle("Suy nghĩ", systemImage: "brain", isOn: Binding(get: { app.settings.think }, set: { on in
                     if on { sounds.sfx("ambient_zen_bg") }
                     app.settings.think = on
                 }))
             }
         } label: {
-            Text(verbatim: "+").font(.subheadline).foregroundStyle(Color.primary.opacity(0.8))
-                .frame(width: 32, height: 56, alignment: .trailing).padding(.trailing, 4).contentShape(Rectangle())
+            Image(systemName: "plus").font(.system(size: 16)).foregroundStyle(Color.primary.opacity(0.8))
+                .frame(width: 46, height: 56).contentShape(Rectangle())
         }
         .buttonStyle(.plain).accessibilityLabel("Thêm")
     }
@@ -138,29 +144,6 @@ struct Composer: View {
         }
         .padding(.horizontal, 16).frame(height: 36).glass(Capsule())
         .transition(.opacity)
-    }
-
-    /// Khung hình và phong cách của ảnh sắp vẽ.
-    private var imageOptions: some View {
-        @Bindable var app = app
-        let ratio = ImageMaker.ratios.first { $0.0 == app.settings.imageRatio } ?? ImageMaker.ratios[0]
-        return GlassGroup { HStack(spacing: 8) {
-            option("\(ratio.1) \(ratio.0)", "aspectratio", "Khung hình") {
-                Picker("Khung hình", selection: $app.settings.imageRatio) { ForEach(ImageMaker.ratios, id: \.0) { Text("\($0.1) \($0.0)").tag($0.0) } }
-            }
-            option(app.settings.imageStyle, "paintbrush", "Phong cách") {
-                Picker("Phong cách", selection: $app.settings.imageStyle) { ForEach(ImageMaker.styles, id: \.self) { Text($0).tag($0) } }
-            }
-            Spacer(minLength: 0)
-        } }
-    }
-
-    private func option<Choices: View>(_ text: String, _ icon: String, _ name: String, @ViewBuilder _ choices: () -> Choices) -> some View {
-        Menu(content: choices) {
-            Label(text, systemImage: icon).font(.footnote.weight(.medium)).padding(.horizontal, 14).frame(height: 36).contentShape(Capsule())
-        }
-        .buttonStyle(.plain).glass(Capsule(), interactive: true)
-        .accessibilityLabel("\(name): \(text)")
     }
 
     private var targetPicker: some View {

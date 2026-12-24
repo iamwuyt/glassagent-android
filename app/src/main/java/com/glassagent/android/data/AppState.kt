@@ -65,6 +65,8 @@ class FloatPref(private val sp: SharedPreferences, private val key: String, def:
 }
 
 object AppState {
+    private const val HOLD_HINT_OPENS = 3
+
     lateinit var app: Context
     private lateinit var sp: SharedPreferences
     lateinit var keys: EncryptedKeyStore
@@ -91,6 +93,21 @@ object AppState {
     lateinit var lastIntro: StrPref
     lateinit var greetSlot: StrPref
     lateinit var greetSeed: IntPref
+
+    /** Lời nhắc "Giữ ↑ để nói": hiện ở ba lần mở app đầu tiên, hoặc tới khi đã nói thử một lần. */
+    var holdHint by mutableStateOf(false)
+        private set
+    private lateinit var holdHintOpens: IntPref
+
+    fun appOpened() {
+        holdHint = holdHintOpens.value < HOLD_HINT_OPENS
+        if (holdHint) holdHintOpens.set(holdHintOpens.value + 1)
+    }
+
+    fun holdHintDone() {
+        holdHint = false
+        holdHintOpens.set(HOLD_HINT_OPENS)
+    }
 
     // ----- Model AI -----
     lateinit var provider: StrPref
@@ -273,6 +290,7 @@ object AppState {
         lastIntro = StrPref(sp, "lastIntro", "")
         greetSlot = StrPref(sp, "greetSlot", "auto")
         greetSeed = IntPref(sp, "greetSeed", (System.currentTimeMillis() % 1000).toInt())
+        holdHintOpens = IntPref(sp, "holdHint", 0)
 
         provider = StrPref(sp, "provider", "gemini")
         onlyFree = BoolPref(sp, "onlyFree", false)
@@ -428,6 +446,13 @@ object AppState {
     }
 
     fun glass(): GlassMode = GlassMode.fromKey(glassMode.value)
+
+    /** Nền trơn cùng tông với màu giao diện: câu trả lời đặt thẳng lên nền, không cần khung để đọc được chữ. */
+    fun plainBackdrop(): Boolean = effectiveTheme().key == when (glass()) {
+        GlassMode.LIGHT -> "white"
+        GlassMode.DARK -> "black"
+        else -> null
+    }
 
     fun isLightGlass(): Boolean =
         glass() == GlassMode.LIGHT || (glass() == GlassMode.LIQUID && effectiveTheme().light)
