@@ -13,6 +13,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.GlassAccessibilityService
+import com.glassagent.android.ai.Endpoints
+import com.glassagent.android.ai.KeySources
+import com.glassagent.android.ai.MemoryKeySource
 import com.glassagent.android.data.AppState
 import com.glassagent.android.overlay.OverlayZones
 import org.junit.After
@@ -22,8 +25,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 
 /**
  * Chạy trên Android thật (máy ảo có KVM ở CI): lớp phủ, Trợ năng và cử chỉ chỉ đúng khi có hệ thống thật,
@@ -137,6 +147,68 @@ class RealPhoneTest {
         assertFalse(AgentRuntime.ui.value.running)
     }
 
+    /** Giao việc trong khung chat, AI lại đòi gõ yêu cầu vào chính khung chat đó: phải rời GlassAgent, mở bảng chạm và chạm vào đó. */
+    @Test fun agentLeavesGlassAgentAndWorksInTheOtherApp() {
+        val asked = CopyOnWriteArrayList<String>()
+        val goal = "Mở Bảng chạm rồi chạm một cái"
+        val before = count()
+        fakeAi(
+            asked, """{"action":"input","index":0,"text":"$goal"}""", """{"action":"open_app","text":"Bảng chạm"}""",
+            """{"action":"tap","index":-1,"x":0.5,"y":0.65}""", """{"action":"done","text":"Đã chạm"}""",
+        ) {
+            openGlass()
+            ins.runOnMainSync { AgentRuntime.startPrompt(ctx, goal, AppState.currentSessionId) }
+            wait("mở được Bảng chạm", 40_000) { hands.rootInActiveWindow?.packageName == pad }
+            shot("agent-sang-app-khac")
+            wait("Agent làm xong", 40_000) { !AgentRuntime.ui.value.running }
+        }
+        val said = AppState.currentMessages().joinToString(" | ") { it.text }
+        assertTrue(said, "Đã chạm" in said)
+        assertTrue(asked[0], "Màn hình đang là GlassAgent" in asked[0])
+        assertEquals("số chạm tới Bảng chạm: $said", before + 1, count())
+    }
+
+    /** Máy chủ AI giả ngay trong máy, trả lần lượt các câu [answers]. */
+    private fun fakeAi(asked: MutableList<String>, vararg answers: String, run: () -> Unit) {
+        val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val left = ArrayDeque(answers.toList())
+        val loop = thread {
+            while (true) {
+                val s = try { server.accept() } catch (_: IOException) { return@thread }
+                s.use {
+                    val input = it.getInputStream()
+                    val head = StringBuilder()
+                    while (!head.endsWith("\r\n\r\n")) head.append(input.read().takeIf { b -> b >= 0 }?.toChar() ?: return@use)
+                    val size = Regex("content-length: (\\d+)", RegexOption.IGNORE_CASE).find(head)?.groupValues?.get(1)?.toInt() ?: 0
+                    val body = ByteArray(size)
+                    var at = 0
+                    while (at < size) at += input.read(body, at, size - at).also { n -> if (n < 0) return@use }
+                    asked += JSONObject(String(body)).getJSONArray("messages").toString()
+                    val text = left.removeFirstOrNull() ?: """{"action":"done","text":"Hết câu trả lời giả"}"""
+                    val out = JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", text)))).toString().toByteArray()
+                    it.getOutputStream().apply {
+                        write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${out.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                        write(out)
+                        flush()
+                    }
+                }
+            }
+        }
+        val role = AppState.roleAgent.value
+        try {
+            Endpoints.groq = "http://127.0.0.1:${server.localPort}"
+            KeySources.default = MemoryKeySource(mapOf("groq" to listOf("gsk_gia")))
+            ins.runOnMainSync { AppState.roleAgent.set("openai/gpt-oss-120b") }
+            run()
+        } finally {
+            Endpoints.reset()
+            KeySources.default = null
+            ins.runOnMainSync { AppState.roleAgent.set(role) }
+            server.close()
+            loop.join(2000)
+        }
+    }
+
     // ---------------- Tay người dùng ----------------
     private fun freeEverywhere() {
         shot("bam-khap-noi")
@@ -192,8 +264,8 @@ class RealPhoneTest {
         return n
     }
 
-    private fun wait(what: String, ok: () -> Boolean) {
-        val end = SystemClock.uptimeMillis() + 20_000
+    private fun wait(what: String, ms: Long = 20_000, ok: () -> Boolean) {
+        val end = SystemClock.uptimeMillis() + ms
         while (!ok()) {
             if (SystemClock.uptimeMillis() > end) {
                 shot("cho-mai")

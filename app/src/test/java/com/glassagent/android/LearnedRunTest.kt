@@ -18,6 +18,7 @@ import com.glassagent.android.ai.MemoryKeySource
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Skill
 import com.glassagent.android.mcp.McpHub
+import com.glassagent.android.overlay.AppForeground
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -32,6 +33,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.util.ReflectionHelpers
 import java.io.File
@@ -44,6 +46,10 @@ class FakeShop : GlassAccessibilityService() {
         @Volatile var typed = ""
         @Volatile var search = "Tìm kiếm"
         @Volatile var addLabel = "Thêm vào giỏ"
+        /** GlassAgent còn che phía trên, như lúc vừa giao việc trong khung chat. */
+        @Volatile var covered = false
+        /** Máy lặng lẽ chặn việc mở ứng dụng. */
+        @Volatile var blocked = false
         val log = CopyOnWriteArrayList<String>()
     }
 
@@ -59,7 +65,21 @@ class FakeShop : GlassAccessibilityService() {
         return n
     }
 
+    /** Màn hình trò chuyện của GlassAgent: chạm hay gõ vào đây đều bị ghi lại là sai. */
+    private fun chat(): AccessibilityNodeInfo {
+        val root = AccessibilityNodeInfo.obtain()
+        root.packageName = packageName
+        root.isVisibleToUser = true
+        root.setBoundsInScreen(Rect(0, 0, 400, 800))
+        (listOf(node("Hỏi Lumi", "ô chat", 700, editable = true) { _, _ -> log.add("SAI: đụng ô chat") }) + List(8) { n -> node("Tin $n", "msg$n", n * 45) { _, _ -> log.add("SAI: chạm tin") } })
+            .forEach { shadowOf(root).addChild(it) }
+        ReflectionHelpers.callInstanceMethod<Any>(root, "setSealed", ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, true))
+        return root
+    }
+
     override fun getRootInActiveWindow(): AccessibilityNodeInfo {
+        if (covered && !blocked && shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity?.component?.packageName == "com.shop") covered = false
+        if (covered) return chat()
         val root = AccessibilityNodeInfo.obtain()
         root.packageName = "com.shop"
         root.isVisibleToUser = true
@@ -113,6 +133,8 @@ class LearnedRunTest : LocalDevice() {
         FakeShop.typed = ""
         FakeShop.search = "Tìm kiếm"
         FakeShop.addLabel = "Thêm vào giỏ"
+        FakeShop.covered = false
+        FakeShop.blocked = false
         FakeShop.log.clear()
         Settings.Secure.putString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, ctx.packageName + "/GlassAccessibilityService")
         val phone = Robolectric.buildService(FakeShop::class.java).get()
@@ -128,6 +150,8 @@ class LearnedRunTest : LocalDevice() {
 
     @After fun close() {
         AgentRuntime.stop()
+        AppForeground.inApp.value = false
+        AppForeground.leave = null
         GlassAccessibilityService.instance = null
         ai.shutdown()
         Endpoints.reset()
@@ -226,5 +250,45 @@ class LearnedRunTest : LocalDevice() {
         assertFalse(FakeShop.log.any { "Thanh toán" in it })
         assertTrue(lastWords(), "Tầng Đỏ" in lastWords())
         assertEquals(0, asked.size)
+    }
+
+    /** Giao việc ngay trong khung chat, như người dùng vẫn làm. */
+    private fun fromChat(): () -> Int {
+        var left = 0
+        while (shadowOf(ctx).nextStartedActivity != null) Unit
+        FakeShop.covered = true
+        AppForeground.inApp.value = true
+        AppForeground.leave = { left++; FakeShop.covered = false }
+        return { left }
+    }
+
+    @Test fun agentOpensTheAppInsteadOfTypingIntoItsOwnChat() {
+        val left = fromChat()
+        say(*byHand)
+        ask("Tìm tai nghe trên Shopee rồi thêm vào giỏ")
+        assertTrue("Màn hình đang là GlassAgent" in asked[0])
+        assertFalse("không cho AI thấy khung chat", "Hỏi Lumi" in asked[0])
+        assertTrue("Trang chủ" in asked[1])
+        assertEquals(listOf("tìm", "gõ tai nghe", "kết quả", "món tai nghe", "bấm Thêm vào giỏ"), FakeShop.log.toList())
+        assertEquals("mở thẳng ứng dụng, không cần về màn hình trước", 0, left())
+    }
+
+    @Test fun agentLeavesWhenTheAiStillWantsToTypeIntoTheChat() {
+        val left = fromChat()
+        say("""{"action":"input","index":0,"text":"Tìm tai nghe"}""", """{"action":"done","text":"Đã xem"}""")
+        ask("Xem giúp mình trang Shopee đang mở")
+        assertEquals(emptyList<String>(), FakeShop.log.toList())
+        assertEquals(1, left())
+        assertTrue("nay đã rời GlassAgent" in asked[1])
+        assertTrue("Trang chủ" in asked[1])
+    }
+
+    @Test fun agentSaysSoWhenThePhoneBlocksOpeningTheApp() {
+        val left = fromChat()
+        FakeShop.blocked = true
+        say("""{"action":"open_app","text":"Shopee"}""", """{"action":"done","text":"Đã xem"}""")
+        ask("Mở Shopee xem có gì mới")
+        assertEquals(1, left())
+        assertTrue("máy không hiện ứng dụng này" in asked[1])
     }
 }
