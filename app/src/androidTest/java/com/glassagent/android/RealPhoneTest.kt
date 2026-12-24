@@ -1,5 +1,6 @@
 package com.glassagent.android
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.content.Context
 import android.content.Intent
@@ -38,6 +39,8 @@ class RealPhoneTest {
     private val h get() = ctx.resources.displayMetrics.heightPixels
 
     @Before fun open() {
+        // Không có cờ này thì danh sách cửa sổ luôn rỗng.
+        hands.serviceInfo = hands.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         sh("appops set ${ctx.packageName} SYSTEM_ALERT_WINDOW allow")
         sh("settings put secure enabled_accessibility_services ${ctx.packageName}/${GlassAccessibilityService::class.java.name}")
         sh("settings put secure accessibility_enabled 1")
