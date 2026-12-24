@@ -99,9 +99,10 @@ internal fun Badge(text: String, color: Color) {
 
 @Composable
 internal fun RoleRow(label: String, value: String, options: List<Pair<String, String>>, onPick: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GText(label, modifier = Modifier.weight(1f).padding(top = 9.dp), size = 13.5f, maxLines = 2)
-        SelectBox(value, options, onPick, Modifier.width(210.dp))
+    // Tên model dài nên để hết chiều ngang, căn trái cho dễ đọc.
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        GText(label, size = 13.5f, maxLines = 1)
+        SelectBox(value, options, onPick, Modifier.fillMaxWidth())
     }
 }
 

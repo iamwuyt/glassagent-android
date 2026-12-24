@@ -82,8 +82,8 @@ class AgentBrain(
         /** Màn hình giống nhau ngần này lần liên tiếp thì đổi model. */
         const val SWITCH_AT = 3
 
-        /** Đổi vài model rồi mà vẫn giống nhau thì dừng. */
-        const val MAX_SAME = 9
+        /** Đã hỏi cả năm model mạnh mà vẫn giống nhau thì dừng. */
+        const val MAX_SAME = 8
         const val MAX_QUOTA_WAIT_MS = 5 * 60_000L
         private const val MIN_QUOTA_WAIT_MS = 3_000L
     }

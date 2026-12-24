@@ -16,7 +16,8 @@ import java.time.ZoneOffset
  * - Gemini: việc khó dùng model mạnh trước. Bước của Agent chỉ đọc chữ ([TAP]) và việc vặt dùng hai model Gemma trước,
  *   bước cần nhìn ảnh ([STEP]) dùng Flash-Lite trước. Model mạnh chỉ có 20 lượt mỗi ngày nên để dành lúc khó:
  *   lập kế hoạch ([PLAN]) hoặc bước đang kẹt, theo thứ tự [HARD_ORDER] Quýt chọn.
- *   Groq và OpenRouter có số lượt như nhau ở mọi model nên luôn dùng model tốt trước, trừ việc vặt.
+ * - Groq khi chạy Agent (Quýt chọn): lập kế hoạch 120B, nhìn ảnh Qwen, bấm nút 20B rồi 120B. Các việc khác của Groq và mọi
+ *   việc của OpenRouter dùng model tốt trước, trừ việc vặt, vì model nào cũng có số lượt như nhau.
  * - Lượt đếm tại máy chỉ để chọn model còn chỗ. Hãng báo hết thì tin hãng: nghỉ đúng thời gian được báo, hoặc tới lúc
  *   sang ngày mới (Gemini: 0 giờ theo giờ Thái Bình Dương, OpenRouter: 0 giờ UTC).
  *
@@ -244,9 +245,15 @@ class ModelQuota(private val clock: () -> Long) {
 
         private fun providerOf(key: String): String = key.substringBefore(':')
 
-        /** Model mạnh của Gemini chỉ có vài chục lượt mỗi ngày, nên Agent không dồn mọi bước vào model người dùng chọn mà theo thang. */
+        /** Gỡ rối trên Groq luôn hỏi model này, sau khi model nhìn ảnh đã mô tả màn hình. */
+        const val GROQ_PLANNER = "openai/gpt-oss-120b"
+
+        /** Bấm nút trên Groq chừa lại ngần này lượt mỗi ngày của model lập kế hoạch. */
+        private const val PLAN_RESERVE = 20
+
+        /** Model miễn phí có ít lượt mỗi ngày, nên Agent không dồn mọi bước vào model mạnh của Gemini hay một model Groq người dùng chọn mà theo thang. */
         fun savesPicked(provider: String, kind: String, model: String): Boolean =
-            provider == "gemini" && kind in AGENT && model in HARD_ORDER
+            kind in AGENT && if (provider == "gemini") model in HARD_ORDER else provider == "groq" && find(provider, model) != null
 
         /** Các model không nên hỏi tiếp khi [used] chưa làm được việc: model nhẹ thì bỏ cả nhóm và nhóm kém hơn. */
         fun outgrown(used: Set<String>): Set<String> {
@@ -271,6 +278,7 @@ class ModelQuota(private val clock: () -> Long) {
 
         private fun order(provider: String, kind: String): List<String> = when {
             kind == QUICK || kind == TAP && provider == "gemini" -> listOf("small", "lite", "strong")
+            kind == TAP && provider == "groq" -> listOf("small", "strong", "lite")
             kind == STEP && provider == "gemini" -> listOf("lite", "small", "strong")
             else -> listOf("strong", "lite", "small")
         }
@@ -292,7 +300,7 @@ class ModelQuota(private val clock: () -> Long) {
                 if (web && m.id == "gemini-helium") continue
                 val used = spent(m.id)
                 when {
-                    used >= m.rpd -> full.add(Step(m.id, 2))
+                    used >= m.rpd - (if (kind == TAP && m.id == GROQ_PLANNER) PLAN_RESERVE else 0) -> full.add(Step(m.id, 2))
                     tier == order.last() -> tail.add(Step(m.id, 1))
                     kind != DEEP && kind != QUICK && kind !in AGENT && tier == "strong" && used >= m.rpd - CHAT_RESERVE -> reserve.add(Step(m.id, 0))
                     else -> first.add(Step(m.id, 0))

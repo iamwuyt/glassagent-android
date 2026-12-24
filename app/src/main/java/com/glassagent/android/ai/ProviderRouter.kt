@@ -420,6 +420,10 @@ object LlmGateway {
         throw AllProvidersFailedException(errors.entries.joinToString("\n") { it.key + ": " + it.value }, causes)
     }
 
+    /** Hãng của key sẽ được hỏi đầu tiên cho [preferredModel]. */
+    fun leads(preferredModel: String, source: KeySource? = null): String? =
+        (source ?: KeySources.default)?.let { KeyRouter.plan(preferredModel, it, clock()).firstOrNull()?.provider }
+
     /** Số mili giây tới khi có ít nhất một model dùng được cho [preferredModel]; null nếu không còn key nào dùng được. */
     fun untilFree(preferredModel: String, source: KeySource? = null): Long? {
         val src = source ?: KeySources.default ?: return null

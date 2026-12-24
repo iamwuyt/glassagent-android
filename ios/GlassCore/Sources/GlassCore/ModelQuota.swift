@@ -29,6 +29,8 @@ public struct ModelQuota: Sendable {
 
     /// Bước khó của Agent: Flash đời thấp trước, không được mới tới Helium và Hydrogen.
     private static let hardOrder = ["gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen"]
+    /// Model lập kế hoạch của Groq; bấm nút chừa lại ngần này lượt mỗi ngày của nó.
+    private static let groqPlanner = "openai/gpt-oss-120b", planReserve = 20
     private static let agent: Set<Work> = [.plan, .step, .tap]
 
     /// Chặng 0 thử ngay trên key này, 1 sau khi các key khác đã thử, 2 là model máy đếm đã đủ lượt trong ngày.
@@ -100,13 +102,15 @@ public struct ModelQuota: Sendable {
         }
     }
 
-    /// Model mạnh của Gemini chỉ có vài chục lượt mỗi ngày, nên việc từng bước không dồn vào model người dùng chọn mà theo thang.
+    /// Model miễn phí có ít lượt mỗi ngày, nên việc từng bước không dồn vào model mạnh của Gemini hay một model Groq người dùng
+    /// chọn mà theo thang.
     static func savesPicked(_ provider: String, _ kind: Work, _ model: String) -> Bool {
-        provider == "gemini" && agent.contains(kind) && hardOrder.contains(model)
+        agent.contains(kind) && (provider == "gemini" ? hardOrder.contains(model) : provider == "groq" && find(provider, model) != nil)
     }
 
     private static func order(_ provider: String, _ kind: Work) -> [String] {
         if kind == .quick || kind == .tap && provider == "gemini" { return ["small", "lite", "strong"] }
+        if kind == .tap && provider == "groq" { return ["small", "strong", "lite"] }
         return kind == .step && provider == "gemini" ? ["lite", "small", "strong"] : ["strong", "lite", "small"]
     }
 
@@ -125,7 +129,7 @@ public struct ModelQuota: Sendable {
                 // Gói miễn phí của Helium không có Google Search.
                 if web && m.id == "gemini-helium" { continue }
                 let used = spent(m.id)
-                if used >= m.rpd {
+                if used >= m.rpd - (kind == .tap && m.id == groqPlanner ? planReserve : 0) {
                     full.append(Step(model: m.id, stage: 2))
                 } else if tier == order.last {
                     tail.append(Step(model: m.id, stage: 1))

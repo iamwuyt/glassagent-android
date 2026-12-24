@@ -503,6 +503,21 @@ class ModelQuotaTest {
         assertEquals(listOf("z-ai/glm-5.3:free" to 2), g.rows.filter { it.used > 0 }.map { it.model to it.used })
     }
 
+    @Test fun groqAgentFollowsItsOwnOrder() {
+        val src = compat("groq")
+        fun next(kind: String, image: Boolean = false) = LlmGateway.completeBlocking(
+            "openai/gpt-oss-120b", listOf(ChatTurn("user", "x", if (image) listOf("QUJD") else emptyList())), "sys", false, false, src, vision = image, kind = kind,
+        ).model
+        assertEquals("openai/gpt-oss-120b", next(ModelQuota.PLAN))
+        assertEquals("qwen/qwen3.8-27b", next(ModelQuota.STEP, image = true))
+        assertEquals("openai/gpt-oss-20b", next(ModelQuota.TAP))
+        LlmGateway.quota.note("groq:" + src.allKeys().single().ref.substringAfter(':'), "openai/gpt-oss-20b", 6500)
+        assertEquals("hết token phút này", "openai/gpt-oss-120b", next(ModelQuota.TAP))
+        now += 61_000
+        assertEquals("openai/gpt-oss-20b", next(ModelQuota.TAP))
+        assertEquals("groq", LlmGateway.leads("openai/gpt-oss-120b", src))
+    }
+
     @Test fun openRouterKeyAndModelsAreRecognised() {
         assertEquals("openrouter", KeyHints.guess("sk-or-v1-0123456789abcdef0123456789abcdef"))
         assertEquals("openrouter", ProviderRouter.providerOf("z-ai/glm-5.3:free"))
