@@ -60,6 +60,11 @@ object Assistant {
 
     private var followUp: FollowUp? = null
 
+    /** Ô "Điều khiển PC" vừa bấm lúc nào, và khung đang mở có gửi câu nói cho máy tính không. Không đi qua Intent vì ứng dụng khác cũng mở được khung này. */
+    private var pcAskedAt = 0L
+    var toPc by mutableStateOf(false)
+        private set
+
     /** Câu lệnh đang được hỏi lại. */
     private var asked = ""
     /** Bật micro của khung trợ lý đang mở. */
@@ -89,12 +94,18 @@ object Assistant {
         }
     }
 
+    fun askForPc() {
+        pcAskedAt = System.currentTimeMillis()
+    }
+
     fun locked(ctx: Context): Boolean = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
 
     /** Màn hình trợ lý hiện lên. Trả về câu cần đọc trước khi nghe (khi Agent đang hỏi lại), hoặc null. */
     fun onOpen(): String? {
         Speaker.stop()
         shown = true
+        toPc = System.currentTimeMillis() - pcAskedAt < 10_000L
+        pcAskedAt = 0L
         // Câu hỏi cũ quá 2 phút thì bỏ, coi như yêu cầu mới.
         if (System.currentTimeMillis() - (followUp?.at ?: 0L) > 120_000L) followUp = null
         // Agent đang chạy thì tạm dừng, nếu không nó sẽ bấm nhầm vào khung trợ lý.
@@ -108,6 +119,7 @@ object Assistant {
 
     fun onClose() {
         shown = false
+        toPc = false
         job?.cancel()
         job = null
         Speaker.stop()
@@ -196,6 +208,10 @@ object Assistant {
         val follow = followUp
         followUp = null
         val quick = VoiceRouter.local(text, skills)
+        if (toPc) {
+            act(ctx, if (quick is VoiceIntent.Pc || quick == VoiceIntent.Stop) quick else VoiceIntent.Pc(text), close)
+            return
+        }
         if (follow?.skillId != null && quick != VoiceIntent.Stop) {
             heard = "${follow.goal} $text"
             act(ctx, VoiceIntent.RunSkill(follow.skillId, text), close)
@@ -278,6 +294,7 @@ object Assistant {
             is VoiceIntent.Answer -> answer(ctx, intent.text)
             is VoiceIntent.Stop -> {
                 if (AgentRuntime.ui.value.running) stopOldRun()
+                if (toPc) PcBridge.stopCommands()
                 close()
             }
             is VoiceIntent.Pc -> {
@@ -304,7 +321,7 @@ object Assistant {
                     val guided = s.guide.isNotEmpty()
                     lastGoal = if (guided) SkillGuide.goal(s, intent.detail, heard) else "Chạy Kĩ Năng \"${s.name}\""
                     AgentRuntime.startSkill(ctx.applicationContext, s, sessionId = sessionId(), rounds = 1, voice = true,
-                        detail = intent.detail, heard = if (guided) heard else "")
+                        detail = intent.detail, heard = if (guided || s.phrase.isNotEmpty()) heard else "", values = intent.values)
                     close()
                     Speaker.speak(ctx, if (guided) "Vâng, ${s.name}" else "Đang chạy ${s.name}")
                 }
@@ -312,7 +329,7 @@ object Assistant {
             is VoiceIntent.Do -> if (canRun(ctx)) {
                 pausedRun = false
                 lastGoal = intent.goal
-                AgentRuntime.startPrompt(ctx.applicationContext, intent.goal, sessionId(), voice = true)
+                AgentRuntime.startPrompt(ctx.applicationContext, intent.goal, sessionId(), voice = true, heard = heard)
                 close()
                 Speaker.speak(ctx, "Vâng, mình làm ngay")
             }

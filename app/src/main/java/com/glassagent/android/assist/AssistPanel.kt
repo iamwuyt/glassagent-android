@@ -59,7 +59,7 @@ fun AssistPanel(onOrb: () -> Unit, onSubmit: (String) -> Unit, onFix: (Assistant
         ) {
             GText(
                 when (Assistant.phase) {
-                    Assistant.Phase.LISTENING -> "Đang nghe..."
+                    Assistant.Phase.LISTENING -> if (Assistant.toPc) "Nói việc cho máy tính" else "Đang nghe..."
                     Assistant.Phase.THINKING -> "Đang hiểu yêu cầu..."
                     Assistant.Phase.ASK -> "Lumi hỏi lại cho chắc"
                     Assistant.Phase.ANSWER -> "Chạm vào Lumi để nói tiếp"
@@ -75,7 +75,7 @@ fun AssistPanel(onOrb: () -> Unit, onSubmit: (String) -> Unit, onFix: (Assistant
                     GText(Assistant.reply, size = 13f, align = TextAlign.Center, lineHeight = 19f)
                 }
             } else if (Assistant.heard.isEmpty() && Assistant.phase == Assistant.Phase.LISTENING) {
-                GText("Ví dụ: \"Đặt báo thức 6 giờ sáng\", \"Đọc thông báo\", \"Mở YouTube tìm nhạc Trịnh\"", size = 11f, sub = true, align = TextAlign.Center)
+                GText(if (Assistant.toPc) "Ví dụ: \"Mở Chrome\", \"Khóa máy tính\"" else "Ví dụ: \"Đặt báo thức 6 giờ sáng\", \"Đọc thông báo\", \"Mở YouTube tìm nhạc Trịnh\"", size = 11f, sub = true, align = TextAlign.Center)
             }
             LocalAskCard()
             Assistant.fix?.let { f ->

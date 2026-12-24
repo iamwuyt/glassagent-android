@@ -347,6 +347,11 @@ object PcBridge {
         return n
     }
 
+    /** Lệnh điện thoại này đã gửi cho PC mà PC chưa làm xong. */
+    fun running(): List<RemoteCommand> = commands.filter { it.peerId == Peer.PC && !it.final }
+
+    fun stopCommands() = running().forEach { send("cmd_control", JSONObject().put("cmdId", it.cmdId).put("action", "stop")) }
+
     fun clearCommands() = AppState.onMain { commands = commands.filter { !it.final && it.state != RemoteCommand.SENT } }
 
     private fun updateCommand(cmdId: String, peerId: String, state: String, message: String, ask: String = "", image: String = "") = AppState.onMain {

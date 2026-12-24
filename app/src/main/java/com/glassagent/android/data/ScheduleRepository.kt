@@ -49,7 +49,7 @@ object ScheduleRepository {
                         .put("rounds", it.rounds)
                 )
             }
-            file(ctx).writeText(a.toString())
+            file(ctx).writeSafely(a.toString())
         } catch (_: Exception) {
         }
     }
@@ -116,7 +116,8 @@ class ScheduleReceiver : BroadcastReceiver() {
         if (skill == null) {
             AppState.log("Lịch", "Không tìm thấy kịch bản để chạy")
         } else {
-            AgentRuntime.startSkill(context.applicationContext, skill, rounds = item.rounds)
+            val app = context.applicationContext
+            ScheduleStart.go(app, item.sourceName) { AgentRuntime.startSkill(app, skill, rounds = item.rounds) }
         }
         if (item.freq == "once") {
             val i = AppState.schedules.indexOfFirst { it.id == id }

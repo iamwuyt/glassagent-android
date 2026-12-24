@@ -20,7 +20,7 @@ import com.glassagent.android.data.AppState
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
-class GlassAccessibilityService : AccessibilityService() {
+open class GlassAccessibilityService : AccessibilityService() {
 
     companion object {
         @Volatile
@@ -228,16 +228,25 @@ class GlassAccessibilityService : AccessibilityService() {
         return target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
-    fun inputText(text: String): Boolean {
-        val root = rootInActiveWindow ?: return false
-        var field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-        if (field == null) {
-            val nodes = mutableListOf<AccessibilityNodeInfo>()
-            collectEditable(root, nodes, 0)
-            field = nodes.firstOrNull()
-            field?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        }
-        if (field == null) return false
+    /** Ô sẽ nhận chữ: ô [into] nếu còn trên màn hình, rồi tới ô đang chọn, rồi tới ô nhập đầu tiên. */
+    private fun fieldFor(into: UiNode?): AccessibilityNodeInfo? {
+        val root = rootInActiveWindow ?: return null
+        into?.let { n -> findByBounds(root, n)?.takeIf { it.isEditable }?.let { return it } }
+        root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { return it }
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        collectEditable(root, nodes, 0)
+        return nodes.firstOrNull()
+    }
+
+    /** Ô sẽ nhận chữ là ô mật khẩu. */
+    fun asksPassword(into: UiNode? = null): Boolean = fieldFor(into)?.isPassword == true
+
+    /** Phần tử của ô sẽ nhận chữ, để nhớ lại cho lần chạy sau. */
+    fun fieldNode(into: UiNode? = null): UiNode? = fieldFor(into)?.let { UiTreeParser.one(it) }
+
+    fun inputText(text: String, into: UiNode? = null): Boolean {
+        val field = fieldFor(into) ?: return false
+        if (!field.isFocused) field.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         val args = Bundle()
         args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         return field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)

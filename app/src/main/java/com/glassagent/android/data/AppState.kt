@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.glassagent.android.agent.local.LocalActionRegistry
 import com.glassagent.android.agent.local.PersonalHabits
+import com.glassagent.android.agent.skills.SkillPhrase
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.LumiEyes
 import com.glassagent.android.ui.lumi.LumiRenderer
@@ -221,6 +222,9 @@ object AppState {
 
     /** Lỗi nguồn AI đang chờ người dùng xử lý, theo phiên. Không lưu xuống máy. */
     val problems = mutableStateMapOf<String, PendingProblem>()
+
+    /** Việc AI vừa làm xong, đang hỏi người dùng có lưu thành Kĩ Năng không, theo phiên. Không lưu xuống máy. */
+    val skillOffers = mutableStateMapOf<String, Skill>()
 
     /** Phiên vừa xong mà người dùng chưa mở xem. */
     var unseen: Set<String> by mutableStateOf(emptySet())
@@ -611,7 +615,7 @@ object AppState {
                 o.put("messages", ms)
                 arr.put(o)
             }
-            sessionsFile().writeText(arr.toString())
+            sessionsFile().writeSafely(arr.toString())
         } catch (_: Exception) {
         }
     }
@@ -649,6 +653,7 @@ object AppState {
                 )
             }
         } catch (e: Exception) {
+            sessionsFile().setAside()
             emptyList()
         }
     }
@@ -665,6 +670,14 @@ object AppState {
             if (i >= 0) skills[i] = s else skills.add(s)
             saveSkills()
         }
+    }
+
+    /** Đồng ý lưu: học lại đúng câu gọi cũ thì bản mới thay bản cũ. */
+    fun keepSkill(s: Skill) = onMain {
+        val same = SkillPhrase.skeleton(s.phrase)
+        skills.removeAll { it.phrase.isNotEmpty() && SkillPhrase.skeleton(it.phrase) == same }
+        skills.add(s)
+        saveSkills()
     }
 
     fun removeSkill(id: String) {
@@ -686,6 +699,7 @@ object AppState {
             val a = JSONArray(f.readText())
             (0 until a.length()).map { MemoryItem(a.getJSONObject(it).optString("tag"), a.getJSONObject(it).optString("text")) }
         } catch (e: Exception) {
+            memFile().setAside()
             emptyList()
         }
     }
@@ -694,7 +708,7 @@ object AppState {
         try {
             val a = JSONArray()
             memories.forEach { a.put(JSONObject().put("tag", it.tag).put("text", it.text)) }
-            memFile().writeText(a.toString())
+            memFile().writeSafely(a.toString())
         } catch (_: Exception) {
         }
     }

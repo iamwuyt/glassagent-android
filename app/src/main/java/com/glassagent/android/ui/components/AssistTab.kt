@@ -13,7 +13,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -28,6 +33,7 @@ import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.agent.local.LocalGuess
 import com.glassagent.android.assist.AssistActivity
 import com.glassagent.android.assist.Assistant
+import com.glassagent.android.assist.QuickTile
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.DailySkills
 import com.glassagent.android.data.SettingsPage
@@ -70,6 +76,18 @@ private fun ConfirmPick(mode: String, name: String) {
     }
 }
 
+@RequiresApi(33)
+@Composable
+private fun TileRow(tile: QuickTile) {
+    val ctx = LocalContext.current
+    var added by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        GText(tile.title, Modifier.weight(1f), size = 13.5f, maxLines = 1)
+        if (added) GText("Đã có", size = 13f, sub = true, maxLines = 1)
+        else GBtn("Thêm", { tile.add(ctx) { added = it } }, size = 12f, h = 12.dp, v = 6.dp)
+    }
+}
+
 @Composable
 fun AssistTab() {
     val ctx = LocalContext.current
@@ -85,6 +103,7 @@ fun AssistTab() {
         }
         ToggleRow("Đọc câu trả lời thành tiếng", AppState.assistSpeak.value) { AppState.assistSpeak.set(it) }
     }
+    if (QuickTile.canAdd) SCard("Ô trong bảng cài đặt nhanh") { QuickTile.entries.forEach { TileRow(it) } }
     SCard("Lumi hỏi lại trước lệnh nhanh") {
         ConfirmPick(LocalGuess.AUTO, "Khi dễ nhầm")
         ConfirmPick(LocalGuess.ALWAYS, "Luôn hỏi")

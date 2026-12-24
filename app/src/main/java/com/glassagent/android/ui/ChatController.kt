@@ -250,6 +250,7 @@ object ChatController {
 
     private fun agent(ctx: Context, text: String, sid: String) {
         clearProblem(sid)
+        AppState.skillOffers.remove(sid)
         AppState.addMsg(Msg("user", text), sid, "agent")
         if (AgentRuntime.isAsking(sid)) startAgent(ctx, text, sid) else local(ctx, text, sid, "agent") { startAgent(ctx, text, sid) }
     }
@@ -261,7 +262,7 @@ object ChatController {
             return
         }
         val next = AgentRuntime.continueAsk(sid, text)
-        if (next != null) AgentRuntime.startPrompt(ctx, next, sid, label = text) else AgentRuntime.startPrompt(ctx, text, sid)
+        if (next != null) AgentRuntime.startPrompt(ctx, next, sid, label = text) else AgentRuntime.startAsk(ctx, text, sid)
     }
 
     /** Phiên bị xóa hẳn: dừng mọi việc còn chạy của phiên đó. */

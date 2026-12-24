@@ -1,0 +1,267 @@
+{
+ "tools": [
+  {
+   "tool": {
+    "name": "get_issue"
+   },
+   "tier": "green"
+  },
+  {
+   "tool": {
+    "name": "list_runs"
+   },
+   "tier": "green"
+  },
+  {
+   "tool": {
+    "name": "API-post-search"
+   },
+   "tier": "green"
+  },
+  {
+   "tool": {
+    "name": "API-patch-page"
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "notion-search",
+    "annotations": {
+     "readOnlyHint": true
+    }
+   },
+   "tier": "green"
+  },
+  {
+   "tool": {
+    "name": "create_page"
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "sendEmail"
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "delete_file",
+    "annotations": {
+     "readOnlyHint": true
+    }
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "get_secret"
+   },
+   "tier": "red"
+  },
+  {
+   "tool": {
+    "name": "transfer_money"
+   },
+   "tier": "red"
+  },
+  {
+   "tool": {
+    "name": "bank_transfer"
+   },
+   "tier": "red"
+  },
+  {
+   "tool": {
+    "name": "read_query"
+   },
+   "tier": "green"
+  },
+  {
+   "tool": {
+    "name": "query",
+    "annotations": {
+     "destructiveHint": true
+    }
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "weather"
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "weather",
+    "annotations": {
+     "readOnlyHint": true
+    }
+   },
+   "tier": "green"
+  },
+  {
+   "tool": {
+    "name": "get_api_key"
+   },
+   "tier": "red"
+  },
+  {
+   "tool": {
+    "name": "comment"
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "get_comment"
+   },
+   "tier": "green"
+  },
+  {
+   "tool": {
+    "name": "list_permissions"
+   },
+   "tier": "red"
+  },
+  {
+   "tool": {
+    "name": "search_docs",
+    "annotations": {
+     "readOnlyHint": false
+    }
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": ""
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "fooBarGetXml",
+    "annotations": {
+     "readOnlyHint": true
+    }
+   },
+   "tier": "green"
+  }
+ ],
+ "calls": [
+  {
+   "tool": {
+    "name": "read_query"
+   },
+   "args": {
+    "sql": "SELECT * FROM t"
+   },
+   "tier": "green"
+  },
+  {
+   "tool": {
+    "name": "read_query"
+   },
+   "args": {
+    "sql": "delete from t"
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "read_query"
+   },
+   "args": {
+    "sql": "select 1; DROP TABLE x"
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "read_query"
+   },
+   "args": {
+    "sql": "update /* a */ t set a=1"
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "read_query"
+   },
+   "args": {
+    "sql": "-- drop table a\nselect 1"
+   },
+   "tier": "green"
+  },
+  {
+   "tool": {
+    "name": "search_docs"
+   },
+   "args": {
+    "q": "how to create an index in sqlite"
+   },
+   "tier": "green"
+  },
+  {
+   "tool": {
+    "name": "search_docs"
+   },
+   "args": {
+    "q": "4111 1111 1111 1111"
+   },
+   "tier": "red"
+  },
+  {
+   "tool": {
+    "name": "search_docs"
+   },
+   "args": {
+    "q": "4111 1111 1111 1112"
+   },
+   "tier": "green"
+  },
+  {
+   "tool": {
+    "name": "create_page"
+   },
+   "args": {
+    "title": "a"
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "read_query"
+   },
+   "args": {
+    "q": [
+     "insert into a values(1)"
+    ]
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "read_query"
+   },
+   "args": {
+    "sql": "-- x\ntruncate a"
+   },
+   "tier": "orange"
+  },
+  {
+   "tool": {
+    "name": "get_page"
+   },
+   "args": {},
+   "ask_first": [
+    "get_page"
+   ],
+   "tier": "orange"
+  }
+ ]
+}

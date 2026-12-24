@@ -31,7 +31,16 @@ object SkillRepository {
                 o.put("toRatio", JSONArray().put(r2(s.toX)).put(r2(s.toY)))
                 o.put("durationMs", s.durationMs)
             }
-            "input" -> o.put("text", s.text)
+            "input" -> {
+                o.put("text", s.text)
+                if (s.targetText.isNotEmpty()) o.put("targetText", s.targetText)
+                if (s.resourceId.isNotEmpty()) o.put("resourceId", s.resourceId)
+                if (s.xRatio > 0) o.put("xRatio", r2(s.xRatio)).put("yRatio", r2(s.yRatio))
+            }
+            "open_app" -> {
+                o.put("text", s.text)
+                if (s.resourceId.isNotEmpty()) o.put("resourceId", s.resourceId)
+            }
             "wait" -> o.put("durationMs", s.durationMs)
         }
         o.put("delayRangeSec", JSONArray().put(s.delayMin).put(s.delayMax))
@@ -87,6 +96,10 @@ object SkillRepository {
         if (s.open.isNotEmpty()) o.put("open", s.open)
         if (s.ask.isNotEmpty()) o.put("ask", s.ask)
         if (s.example.isNotEmpty()) o.put("example", s.example)
+        if (s.phrase.isNotEmpty()) {
+            o.put("phrase", s.phrase).put("tokens", s.tokens)
+            o.put("params", JSONArray(s.params.map { JSONObject().put("name", it.first).put("example", it.second) }))
+        }
         return o
     }
 
@@ -115,6 +128,9 @@ object SkillRepository {
             open = o.optString("open", ""),
             ask = o.optString("ask", ""),
             example = o.optString("example", ""),
+            phrase = o.optString("phrase", ""),
+            params = o.optJSONArray("params")?.let { p -> (0 until p.length()).map { p.getJSONObject(it) }.map { it.optString("name") to it.optString("example") } }.orEmpty(),
+            tokens = o.optInt("tokens", 0),
         )
     }
 
@@ -175,11 +191,13 @@ object SkillRepository {
                         enabled = w.optBoolean("enabled", true),
                         successRate = w.optInt("successRate", 0),
                         runs = w.optInt("runs", 0),
+                        saved = w.optInt("saved", 0),
                     )
                 )
             }
             out
         } catch (e: Exception) {
+            file(ctx).setAside()
             defaults()
         }
     }
@@ -193,10 +211,11 @@ object SkillRepository {
                         .put("enabled", it.enabled)
                         .put("successRate", it.successRate)
                         .put("runs", it.runs)
+                        .put("saved", it.saved)
                         .put("skill", skillToJson(it))
                 )
             }
-            file(ctx).writeText(arr.toString())
+            file(ctx).writeSafely(arr.toString())
         } catch (_: Exception) {
         }
     }

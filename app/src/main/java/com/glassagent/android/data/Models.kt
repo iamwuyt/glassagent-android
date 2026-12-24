@@ -94,7 +94,8 @@ data class Session(
 
 data class SkillStep(
     val order: Int,
-    val type: String, // tap, swipe, input, wait, back, home
+    /** tap, swipe, input, wait, back, home; bước tự học còn có open_app (tên ở [text] hoặc gói ở [resourceId]), notifications, quick_settings. */
+    val type: String,
     val xRatio: Double = 0.0,
     val yRatio: Double = 0.0,
     val targetText: String = "",
@@ -144,6 +145,13 @@ data class Skill(
     val ask: String = "",
     /** Ví dụ về thông tin cần nói. */
     val example: String = "",
+    /** Câu gọi của Kĩ Năng Lumi tự học, ví dụ "Tìm {{từ khóa}} trên Shopee". Rỗng = không phải loại tự học. Xem agent/skills. */
+    val phrase: String = "",
+    /** Tên các chỗ thay đổi trong câu gọi, kèm giá trị lúc học. */
+    val params: List<Pair<String, String>> = emptyList(),
+    /** Số token AI đã dùng lúc học, và tổng số đã đỡ tốn nhờ chạy lại. */
+    val tokens: Int = 0,
+    val saved: Int = 0,
 )
 
 data class ScheduleItem(

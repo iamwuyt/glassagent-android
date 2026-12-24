@@ -34,6 +34,7 @@ import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.agent.Rounds
 import com.glassagent.android.agent.SkillAi
+import com.glassagent.android.agent.skills.SkillPhrase
 import com.glassagent.android.bridge.ClipboardSyncManager
 import com.glassagent.android.bridge.PairingCodec
 import com.glassagent.android.bridge.PcBridge
@@ -269,13 +270,33 @@ private fun SkillRow(s: Skill, say: (String) -> Unit) {
         FoldGlyph(open, Modifier.tap { open = !open }.padding(4.dp))
     }
     if (!open) return
-    GText("${s.steps.size} bước, đạt ${s.successRate}%", size = 13f, sub = true, maxLines = 1)
+    GText(
+        if (s.phrase.isEmpty()) "${s.steps.size} bước, đạt ${s.successRate}%" else "${s.steps.size} bước, ${s.runs} lần, đỡ tốn ${String.format(java.util.Locale.GERMANY, "%,d", s.saved)} token",
+        size = 13f, sub = true, maxLines = 1,
+    )
+    if (s.phrase.isNotEmpty()) PhraseEdit(s)
     ToggleRow("Đang bật", s.enabled) { AppState.upsertSkill(s.copy(enabled = it)) }
     RoundsPicker(s.rounds) { n -> AppState.upsertSkill(s.copy(rounds = n)) }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         if (PcBridge.connected) GBtn("Gửi PC", { say(if (PcBridge.pushSkill(s)) "Đã gửi lên PC: " + s.name else "Chưa kết nối PC") }, size = 12f, h = 12.dp, v = 6.dp)
         GBtn("Xóa", { AppState.removeSkill(s.id) }, size = 12f, h = 12.dp, v = 6.dp, textColor = RoseC)
     }
+}
+
+/** Câu gọi của Kĩ Năng tự học, chỗ thay đổi viết là {{tên}}. */
+@Composable
+private fun PhraseEdit(s: Skill) {
+    var text by remember(s.phrase) { mutableStateOf(s.phrase) }
+    var wrong by remember(s.phrase) { mutableStateOf("") }
+    GlassField(text, { text = it; wrong = "" }, "Câu gọi", Modifier.fillMaxWidth(), singleLine = false)
+    if (wrong.isNotEmpty()) GText(wrong, size = 12.5f, sub = true)
+    if (text != s.phrase) GBtn("Lưu câu gọi", {
+        try {
+            AppState.upsertSkill(s.copy(phrase = SkillPhrase.checked(s, text, AppState.skills.toList())))
+        } catch (e: IllegalArgumentException) {
+            wrong = e.message.orEmpty()
+        }
+    }, size = 12f, h = 12.dp, v = 6.dp)
 }
 
 /** Chọn số lượt chạy; bớt xuống dưới 1 là lặp theo mục Thời lượng chạy. */
