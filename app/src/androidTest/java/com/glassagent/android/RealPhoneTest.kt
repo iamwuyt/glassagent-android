@@ -139,11 +139,19 @@ class RealPhoneTest {
     // ---------------- Tay người dùng ----------------
     private fun freeEverywhere() {
         shot("bam-khap-noi")
-        val before = count()
-        var sent = 0
-        grid { x, y -> finger(x, y); sent++ }
-        SystemClock.sleep(500)
-        assertEquals("số chạm tới ứng dụng sau khi bấm khắp màn hình", before + sent, count())
+        val lost = ArrayList<String>()
+        grid { x, y ->
+            val before = count()
+            finger(x, y)
+            SystemClock.sleep(300)
+            if (count() != before + 1) lost += "($x, $y) khi Mini-Bar ở ${OverlayZones.miniBar}, cửa sổ của app: ${ourWindows()}"
+        }
+        assertEquals("những chỗ bấm không tới ứng dụng", emptyList<String>(), lost)
+    }
+
+    /** Khung các cửa sổ nổi của GlassAgent theo cách hệ thống nhìn thấy. */
+    private fun ourWindows(): String = sh("dumpsys window windows").split("Window #").filter { "package=${ctx.packageName} " in it }.joinToString { w ->
+        w.lineSequence().first().trim() + " " + w.lineSequence().firstOrNull { "frame=" in it }?.trim()
     }
 
     /** Bấm rải khắp màn hình, trừ thanh trạng thái, thanh điều hướng và chính Mini-Bar. */
