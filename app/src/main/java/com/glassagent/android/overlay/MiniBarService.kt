@@ -24,6 +24,7 @@ import com.glassagent.android.agent.GestureRecorder
 import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.agent.RunUi
 import com.glassagent.android.data.AppState
+import com.glassagent.android.ui.ChatController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -144,6 +145,7 @@ class MiniBarService : Service() {
         window = null
         root = null
         main.removeCallbacks(publish)
+        AgentRuntime.setWriting(false)
         OverlayZones.miniBar = null
         OverlayZones.hider = null
         setShake(false)
@@ -180,10 +182,43 @@ class MiniBarService : Service() {
         override fun stop() = onStopClick()
         override fun allow() = AgentRuntime.resolveApproval(true)
         override fun deny() = AgentRuntime.resolveApproval(false)
+        override fun chat(open: Boolean) = onChat(open)
+        override fun send(text: String) = sendMore(text)
         override fun always() {
             if (AgentRuntime.ui.value.approvalKind == "step") AgentRuntime.runAllSteps() else AppState.askBeforePost.set(false)
             AgentRuntime.resolveApproval(true)
         }
+    }
+
+    /** Chỗ cũ của Mini-Bar khi phải dời lên cao để bàn phím không che ô chat. */
+    private var beforeChat: Int? = null
+
+    /** Cửa sổ nổi chỉ giành bàn phím trong lúc ô chat mở; Agent đứng chờ, vì lúc này nó gõ hay đọc đều nhầm chỗ. */
+    private fun onChat(open: Boolean) {
+        val alone = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val outside = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        AgentRuntime.setWriting(open)
+        if (open) {
+            lp.flags = lp.flags and alone.inv() or outside
+            if (lp.y > screenH() / 4) {
+                beforeChat = lp.y
+                lp.y = dp(8) + statusBarHeight()
+            }
+        } else {
+            lp.flags = lp.flags and outside.inv() or alone
+            beforeChat?.let { lp.y = it }
+            beforeChat = null
+        }
+        updateLayout()
+    }
+
+    /** Agent đang làm thì nhận thêm lời nhắn ngay trong việc đó, không thì đây là một yêu cầu mới. */
+    private fun sendMore(text: String) {
+        if (AgentRuntime.tellMore(text)) return
+        val s = AgentRuntime.ui.value
+        val sid = if (s.visible && s.sessionId.isNotEmpty()) s.sessionId else AppState.currentSessionId
+        // Chờ bàn phím đóng để việc mới bắt đầu từ đúng ứng dụng phía sau.
+        main.postDelayed({ ChatController.agent(applicationContext, text, sid) }, AgentRuntime.REFOCUS_MS)
     }
 
     private fun barWidth(): Int = min(dp(MiniBarView.WIDTH_DP), resources.displayMetrics.widthPixels - dp(20))
@@ -235,7 +270,7 @@ class MiniBarService : Service() {
 
         box.orb.setOnClickListener { onRingClick() } // cho trình đọc màn hình, chạm tay đã xử lý ở trên
         root = box
-        window = FloatWindow(this, box) { applyTheme() }.also { it.show(lp) }
+        window = FloatWindow(this, box, { box.openChat(false) }) { applyTheme() }.also { it.show(lp) }
         applyTheme()
         box.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             publishZone()

@@ -211,6 +211,7 @@
       {"title": "Android 16", "rows": [
         {"k": "Trợ năng", "t": "Bật trong Cài đặt, Quyền để Agent tự bấm và nhập. Máy báo bị hạn chế thì mở Thông tin ứng dụng, bấm nút ba chấm, chọn Cho phép cài đặt bị hạn chế."},
         {"k": "Cửa sổ nổi", "t": "Bật Hiển thị trên ứng dụng khác để có Mini-Bar nổi."},
+        {"k": "Nhắn thêm trên Mini-Bar", "t": "Bấm nút hình bong bóng chat để dặn thêm khi Lumi đang làm, không cần mở lại GlassAgent. Lumi chờ bạn viết xong rồi làm tiếp theo lời mới."},
         {"k": "6 widget", "t": "Giữ vào màn hình chính, chọn Tiện ích rồi tìm GlassAgent: Lumi, Lumi và trạng thái, Chạm nói lệnh, Lịch tự động, Lịch nhanh, PC LAN."},
         {"k": "Gọi trợ lý nhanh", "t": "Giữ phím tăng âm lượng khoảng 1 giây, hoặc đặt GlassAgent làm trợ lý mặc định."}
       ]},

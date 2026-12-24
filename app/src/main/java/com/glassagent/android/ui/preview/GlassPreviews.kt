@@ -16,6 +16,7 @@ import android.widget.FrameLayout
 import com.glassagent.android.data.GlassMode
 import com.glassagent.android.data.ScheduleItem
 import com.glassagent.android.overlay.MiniBarView
+import com.glassagent.android.sound.RunEnd
 import com.glassagent.android.ui.lumi.SplashFrame
 import com.glassagent.android.widget.LumiWidgets
 import androidx.compose.foundation.layout.Box
@@ -446,15 +447,17 @@ private object NoActions : MiniBarView.Actions {
     override fun allow() = Unit
     override fun always() = Unit
     override fun deny() = Unit
+    override fun chat(open: Boolean) = Unit
+    override fun send(text: String) = Unit
 }
 
-/** Mini-Bar đang chạy, đang xin duyệt và ba kiểu bong bóng. */
+/** Mini-Bar đang chạy, đang mở ô chat, đang hỏi, đang xin duyệt và ba kiểu bong bóng. */
 @Composable
 fun PreviewMiniBar(mode: GlassMode, light: Boolean) {
     val run = RunUi(visible = true, running = true, title = "Bước 4/12: Chạm Gia đình", desc = "Tìm theo tên nút, nhịp 0,8 đến 2,4 giây", remainingSec = 167)
     @Composable
-    fun bar(s: RunUi, small: Boolean = false) = AndroidView({ c ->
-        MiniBarView(c, NoActions).apply { theme(mode, light); bubble = small; bind(s, canRead = true) }
+    fun bar(s: RunUi, small: Boolean = false, chat: Boolean = false) = AndroidView({ c ->
+        MiniBarView(c, NoActions).apply { theme(mode, light); bubble = small; bind(s, canRead = true); openChat(chat) }
     }, if (small) Modifier else Modifier.width(MiniBarView.WIDTH_DP.dp))
     Column(
         Modifier.fillMaxSize().background(if (light) Color(0xFFDCE7F2) else Color(0xFF27407A)).padding(top = 40.dp),
@@ -462,6 +465,8 @@ fun PreviewMiniBar(mode: GlassMode, light: Boolean) {
     ) {
         bar(run)
         bar(run.copy(paused = true, totalRounds = 5, rounds = 1))
+        bar(run, chat = true)
+        bar(run.copy(running = false, title = "Cần bạn trả lời: Nhóm Gia đình có hai cuộc trò chuyện, bạn muốn gửi vào nhóm có mẹ hay nhóm cả họ?", desc = "", end = RunEnd.QUESTION))
         bar(run.copy(approvalText = "Gửi tin nhắn \"Con về muộn, cả nhà ăn trước nhé\" vào nhóm Gia đình"))
         Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
             bar(run, small = true)
