@@ -3,8 +3,8 @@
 set -e
 app=$1
 # Chỉ chụp vài màn hình: truyền tên ở tham số thứ hai, để trống là chụp hết.
-names=${2:-empty faces lan intro tour tour-send chat local shortcut image-empty image code talk video agent device device-empty assistant sound files history quota key offline liquid dark splash minibar minibar-ask minibar-red minibar-pill minibar-orb live settings-model settings-skills settings-link settings-look settings-log settings-access bug bug-done ask calm-clock calm-breathe}
-# PART=1/2 thì chụp các màn hình thứ 1, 3, 5..., PART=2/2 thì chụp phần còn lại.
+names=${2:-empty suggest faces lan intro tour tour-send chat local shortcut image-empty image code talk video agent device device-empty assistant sound files history quota key offline liquid dark splash minibar minibar-ask minibar-red minibar-pill minibar-orb live settings settings-keys settings-link settings-empty settings-look settings-log settings-access settings-assistant bug bug-done ask confirm habits guide guide-safety guide-lumi glass calm-clock calm-breathe}
+# PART=1/3 thì chụp các màn hình thứ 1, 4, 7..., PART=2/3 thì chụp thứ 2, 5, 8...
 part=${PART:-1/1}
 names=$(echo $names | tr ' ' '\n' | awk -v p="${part%/*}" -v n="${part#*/}" '(NR - 1) % n == p - 1')
 xcrun simctl boot "iPhone 17" || true

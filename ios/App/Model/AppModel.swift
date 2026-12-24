@@ -142,6 +142,8 @@ struct Settings: Codable, Equatable {
     var introOnOpen = true
     var miniBar = MiniBarMode.full
     var tourDone = false
+    /// Số lần đã hiện lời nhắc giữ ↑ để nói.
+    var holdHints = 0
     var lastIntro = ""
     var acceptCommands = true
     /// Chữ vừa sao chép trên máy khác vào thẳng bộ nhớ tạm của iPhone.
@@ -172,6 +174,8 @@ struct Settings: Codable, Equatable {
     var lumiEase = false
     /// Hỏi Face ID mỗi lần mở app.
     var appLock = false
+    /// Lúc nào thì Lumi hỏi lại trước khi chạy lệnh nhanh.
+    var localConfirm = LocalGuess.Mode.auto
     /// Tên các phím tắt người dùng đã tạo xong.
     var shortcuts: [String] = []
 }
@@ -189,6 +193,8 @@ final class AppModel {
             pushConfig()
         }
     }
+    /// Các câu Lumi đã học từ thẻ hỏi lại, chỉ nằm trong máy này.
+    var habits: PersonalHabits { didSet { if habits != oldValue { Disk.save("habits", habits) } } }
     private(set) var keys: [String: [String]]
     private(set) var health: [String: KeyHealth] = [:]
     /// Model trò chuyện mà key của từng hãng gọi được (sau khi kiểm tra key).
@@ -229,6 +235,9 @@ final class AppModel {
     /// Đoạn mở đầu đang chiếu; nil khi không chiếu.
     private(set) var intro: LumiScript.Intro?
     private(set) var touring = false
+    /// Lời nhắc "Giữ ↑ để nói": hiện ở ba lần mở app đầu tiên, hoặc tới khi đã nói thử một lần.
+    private(set) var holdHint = false
+    private static let holdHintOpens = 3
     /// Màn chào lúc mở app.
     enum Opening { case waiting, splash, done }
     private(set) var opening = Opening.waiting
@@ -254,12 +263,15 @@ final class AppModel {
             loaded.speakReplies = false
         }
         settings = loaded
+        habits = Disk.load("habits", as: PersonalHabits.self) ?? PersonalHabits()
         keys = Keychain.load("keys", as: [String: [String]].self) ?? [:]
         liveModels = Disk.load("models", as: [String: [String]].self) ?? [:]
         let saved = Disk.load("conversations", as: [Conversation].self) ?? []
         conversations = saved
         current = Conversation(mode: .chat)
         if !saved.isEmpty { Pictures.sweep(keep: Set(saved.flatMap { $0.messages.compactMap(\.image) })) }
+        holdHint = settings.holdHints < Self.holdHintOpens
+        if holdHint { settings.holdHints += 1 }
         Disk.save("settings", settings) // giữ deviceKey cố định từ lần mở đầu tiên
         LumiDrawing.eyes = settings.lumiEyes
         pushConfig()
@@ -314,6 +326,20 @@ final class AppModel {
         } else {
             sounds.sfx("boot")
             opening = .splash
+        }
+    }
+
+    func holdHintDone() {
+        holdHint = false
+        settings.holdHints = Self.holdHintOpens
+    }
+
+    /// Nền trơn cùng tông với màu giao diện: câu trả lời đặt thẳng lên nền, không cần khung để đọc được chữ.
+    var plainBackdrop: Bool {
+        switch settings.look {
+        case .light: return wallpaper == .white
+        case .dark: return wallpaper == .black
+        case .liquid: return false
         }
     }
 
@@ -531,16 +557,20 @@ final class AppModel {
     }
 
     struct Status: Equatable {
-        enum Tone { case ask, live, bad, done }
+        enum Tone { case ask, live, pause, bad, done }
         let text: String
         let tone: Tone
+
+        /// Việc cần người dùng để mắt thì ghi thành chữ, còn lại chỉ hiện chấm màu.
+        var needsWords: Bool { tone == .ask || tone == .bad || tone == .pause }
     }
 
     func status(_ c: Conversation) -> Status? {
         if busyIds.contains(c.id) { return Status(text: [.chat, .device].contains(c.mode) ? "Đang trả lời" : "Đang làm", tone: .live) }
         if let p = problems[c.id] { return Status(text: p.problem.title, tone: .bad) }
         if let m = c.messages.last, let s = m.commandState, !s.finished, link.online {
-            return s == .approval ? Status(text: "Cần bạn duyệt", tone: .ask) : Status(text: s == .paused ? "Đang tạm dừng" : "\(m.device) đang làm", tone: .live)
+            if s == .approval { return Status(text: "Cần bạn duyệt", tone: .ask) }
+            return s == .paused ? Status(text: "Đang tạm dừng", tone: .pause) : Status(text: "\(m.device) đang làm", tone: .live)
         }
         return unseen.contains(c.id) ? Status(text: "Đã xong, chưa xem", tone: .done) : nil
     }
@@ -636,6 +666,8 @@ final class AppModel {
         self.unseen = unseen
         self.trash = trash
     }
+
+    func demo(keys: [String: [String]]) { self.keys = keys }
     #endif
 
     static var chatSystem: String { ContextPacker.chatSystem() }
@@ -707,12 +739,15 @@ final class AppModel {
         }
         edit(id) { $0.messages.append(asked) }
         clearProblem(id)
-        if mode == .chat || mode == .agent, images.isEmpty, files.isEmpty, let m = VoiceRouter.instant(question, local.actions) {
-            runLocal(m, in: id)
+        let toAi: @MainActor () -> Void = { [self] in
+            if mode == .agent { Notifier.ask() }
+            ask(id, q, answerId: UUID(), attempt: 0)
+        }
+        if mode == .chat || mode == .agent, images.isEmpty, files.isEmpty, let g = VoiceRouter.instant(question, local.actions, near: local.guesses, habits: habits) {
+            quick(g, question, in: id, toAi)
             return
         }
-        if mode == .agent { Notifier.ask() }
-        ask(id, q, answerId: UUID(), attempt: 0)
+        toAi()
     }
 
     /// Các lệnh gần đây, mới nhất trước, để xuất ra tệp. Không gồm nội dung trò chuyện với AI.
@@ -729,22 +764,39 @@ final class AppModel {
         return all.sorted { $0.0 > $1.0 }.prefix(200).map(\.1)
     }
 
-    /// Làm ngay trên iPhone, không gọi AI.
-    private func runLocal(_ m: LocalMatch, in id: UUID) {
+    /// Lumi hỏi lại nếu câu dễ nhầm, rồi làm ngay trên iPhone hoặc nhờ AI.
+    private func quick(_ g: LocalGuess, _ said: String, in id: UUID, _ toAi: @escaping @MainActor () -> Void) {
         Task {
-            let r = await local.run(m)
-            edit(id) { $0.messages.append(Message(fromUser: false, text: r.text, by: LocalActions.label, failed: !r.ok, device: "iPhone này", at: Date(), image: r.image, tier: m.tier)) }
-            sounds.sfx(r.ok ? "done" : "confused_tilt")
-            if r.ok, id == current.id { celebrate() }
+            switch await local.decide(g, said, learns: id != tempId) {
+            case .run(let m): await runLocal(m, in: id)
+            case .stop(let r): add(r, g.best, in: id)
+            case .ai: toAi()
+            }
         }
     }
 
-    /// Bấm một gợi ý: làm ngay, không gọi AI.
+    /// Làm ngay trên iPhone, không gọi AI.
+    private func runLocal(_ m: LocalMatch, in id: UUID) async {
+        let r = await local.run(m)
+        add(r, m, in: id)
+        sounds.sfx(r.ok ? "done" : "confused_tilt")
+        if r.ok, id == current.id { celebrate() }
+    }
+
+    private func add(_ r: LocalRunner.Reply, _ m: LocalMatch, in id: UUID) {
+        edit(id) { $0.messages.append(Message(fromUser: false, text: r.text, by: LocalActions.label, failed: !r.ok, device: "iPhone này", at: Date(), image: r.image, tier: m.tier)) }
+    }
+
+    /// Bấm một gợi ý: làm ngay, chỉ gọi AI khi người dùng chọn "Để AI xử lý" trên thẻ hỏi lại.
     func run(chip say: String) {
-        guard !busy, let m = VoiceRouter.instant(say, local.actions) else { return }
+        guard !busy else { return }
         edit(current.id) { $0.messages.append(Message(fromUser: true, text: say)) }
         clearProblem(current.id)
-        runLocal(m, in: current.id)
+        let id = current.id
+        let q = Question(mode: current.mode, turns: Self.turns(current.messages))
+        let toAi: @MainActor () -> Void = { [self] in ask(id, q, answerId: UUID(), attempt: 0) }
+        // nil: người dùng đã chọn để AI lo câu này.
+        if let g = VoiceRouter.instant(say, local.actions, habits: habits) { quick(g, say, in: id, toAi) } else { toAi() }
     }
 
     /// Khung trợ lý đang che thì đóng lại trước, iPhone không mở hai lớp cùng lúc được.

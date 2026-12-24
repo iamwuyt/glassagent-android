@@ -19,7 +19,9 @@ import com.glassagent.android.R
 import androidx.compose.runtime.Composable
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.requestFocus
 import com.github.takahirom.roborazzi.captureRoboImage
 import org.junit.Rule
 import com.glassagent.android.ai.AiProblem
@@ -31,6 +33,7 @@ import com.glassagent.android.ui.preview.PreviewAttach
 import com.glassagent.android.ui.preview.PreviewApart
 import com.glassagent.android.ui.preview.PreviewBugReport
 import com.glassagent.android.ui.preview.PreviewLocalAsk
+import com.glassagent.android.ui.preview.PreviewLumiAsk
 import com.glassagent.android.ui.preview.PreviewAssistProblem
 import com.glassagent.android.ui.preview.PreviewChat
 import com.glassagent.android.ui.preview.PreviewChatDark
@@ -60,8 +63,15 @@ import com.glassagent.android.ui.preview.PreviewSettingsModel
 import com.glassagent.android.ui.preview.PreviewSettingsPc
 import com.glassagent.android.ui.preview.PreviewSettingsPerm
 import com.glassagent.android.ui.preview.PreviewSettingsSkills
+import com.glassagent.android.ui.preview.PreviewGuide
+import com.glassagent.android.ui.preview.PreviewHabits
 import com.glassagent.android.ui.preview.PreviewTour
 import com.glassagent.android.data.GlassMode
+import com.glassagent.android.data.Mode
+import com.glassagent.android.ui.preview.GlassPreviewScreen
+import com.glassagent.android.ui.preview.PreviewHomeFirst
+import com.glassagent.android.ui.preview.PreviewLinked
+import com.glassagent.android.ui.preview.PreviewPlus
 import com.glassagent.android.ui.preview.PreviewMiniBar
 import com.glassagent.android.ui.preview.PreviewSettingsUpdate
 import com.glassagent.android.ui.preview.PreviewSplash
@@ -70,6 +80,9 @@ import com.glassagent.android.ui.theme.Lens
 import org.junit.Test
 import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
+import com.glassagent.android.data.SettingsPage
+import com.glassagent.android.ui.preview.PreviewSettingsList
+import com.glassagent.android.ui.preview.PreviewSettingsPage
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
@@ -90,7 +103,7 @@ class ScreenshotTest(private val name: String) {
     @get:Rule(order = 0)
     val tallScreen = object : ExternalResource() {
         override fun before() {
-            if (name.take(2) in setOf("09", "10", "13")) RuntimeEnvironment.setQualifiers("+h2200dp")
+            if (name.take(2) in setOf("09", "10", "13", "67", "68")) RuntimeEnvironment.setQualifiers("+h2200dp")
         }
     }
 
@@ -106,7 +119,11 @@ class ScreenshotTest(private val name: String) {
         Lens.enabled = false
         compose.mainClock.autoAdvance = false
         compose.setContent { Screen(name) }
-        compose.mainClock.advanceTimeBy(if ("mo-dau" in name) 4_900 else 1_500)
+        if (name == "69-goi-y") {
+            compose.mainClock.advanceTimeBy(500)
+            compose.onNode(hasSetTextAction()).requestFocus()
+        }
+        compose.mainClock.advanceTimeBy(if (name.drop(3).startsWith("mo-dau")) 4_900 else 1_500)
         compose.onRoot().captureRoboImage("build/outputs/roborazzi/$name.png")
     }
 
@@ -124,7 +141,8 @@ class ScreenshotTest(private val name: String) {
             "31-het-luot-ai", "32-mat-quyen-tro-nang", "33-nhieu-phien", "34-nhat-ky-agent", "35-mat-mang-toi", "36-sai-key-kinh-long", "37-ghep-bang-pin",
             "38-mini-bar", "39-mini-bar-toi", "40-mini-bar-kinh-long", "41-widget", "42-widget-kinh-long", "43-widget-toi", "44-man-chao-1", "45-man-chao-2", "46-man-chao-toi", "47-cai-dat-cap-nhat",
             "48-kinh-khuc-xa", "49-hai-lumi", "50-ba-lumi-toi", "51-net-mat", "52-net-mat-toi",
-            "53-dinh-kem-tep", "54-bao-loi", "55-bao-loi-toi", "56-hoi-phep-tai-may", "57-tho-478", "58-tap-theo-hiep-toi", "59-dong-ho", "60-ket-noi-ba-may", "61-lech-dai-mang", "62-icon",
+            "53-dinh-kem-tep", "54-bao-loi", "55-bao-loi-toi", "56-hoi-phep-tai-may", "57-tho-478", "58-tap-theo-hiep-toi", "59-dong-ho", "60-ket-noi-ba-may", "61-lech-dai-mang", "62-icon", "63-lumi-hoi-lai", "64-lumi-hoi-lai-toi", "65-thoi-quen", "66-thoi-quen-toi", "67-huong-dan-chi-tiet", "68-huong-dan-chi-tiet-kinh-long",
+            "69-goi-y", "70-lan-mo-dau", "71-nut-cong-chat", "72-nut-cong-agent", "73-nut-cong-tao-anh", "74-dang-noi-pc", "75-code-web-trong", "76-cai-dat", "77-cai-dat-toi", "78-cai-dat-kinh-long", "79-api-key", "80-an-toan", "81-lich-chay", "82-cach-chay", "83-quy-trinh-co-san",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -148,9 +166,30 @@ private fun Screen(name: String) {
         "15-tro-ly-dang-nghe" -> PreviewAssistListening()
         "16-tro-ly-thieu-quyen" -> PreviewAssistProblem()
         "17-man-hinh-chinh" -> PreviewHome()
+        "69-goi-y" -> PreviewHome()
+        "70-lan-mo-dau" -> PreviewHomeFirst()
+        "71-nut-cong-chat" -> PreviewPlus(Mode.CHAT)
+        "72-nut-cong-agent" -> PreviewPlus(Mode.AGENT)
+        "73-nut-cong-tao-anh" -> PreviewPlus(Mode.IMAGE)
+        "74-dang-noi-pc" -> PreviewLinked()
+        "75-code-web-trong" -> GlassPreviewScreen(Mode.CODE, home = true)
+        "76-cai-dat" -> PreviewSettingsList()
+        "77-cai-dat-toi" -> PreviewSettingsList("dark" to "black")
+        "78-cai-dat-kinh-long" -> PreviewSettingsList("liquid" to "sunset")
+        "79-api-key" -> PreviewSettingsPage(SettingsPage.KEYS)
+        "80-an-toan" -> PreviewSettingsPage(SettingsPage.SAFETY)
+        "81-lich-chay" -> PreviewSettingsPage(SettingsPage.SCHEDULES)
+        "82-cach-chay" -> PreviewSettingsPage(SettingsPage.RUN)
+        "83-quy-trinh-co-san" -> PreviewSettingsPage(SettingsPage.DAILY)
         "54-bao-loi" -> PreviewBugReport(false)
         "55-bao-loi-toi" -> PreviewBugReport(true)
         "56-hoi-phep-tai-may" -> PreviewLocalAsk()
+        "63-lumi-hoi-lai" -> PreviewLumiAsk("light")
+        "64-lumi-hoi-lai-toi" -> PreviewLumiAsk("dark")
+        "65-thoi-quen" -> PreviewHabits("light" to "white")
+        "66-thoi-quen-toi" -> PreviewHabits("dark" to "black")
+        "67-huong-dan-chi-tiet" -> PreviewGuide("light" to "white")
+        "68-huong-dan-chi-tiet-kinh-long" -> PreviewGuide("liquid" to "sunset")
         "57-tho-478" -> CalmScreen(CalmView.Breathe, true, 2.6) { }
         "58-tap-theo-hiep-toi" -> CalmScreen(CalmView.Workout(40, 20, 6), false, 82.0) { }
         "59-dong-ho" -> CalmScreen(CalmView.Clock, true) { }

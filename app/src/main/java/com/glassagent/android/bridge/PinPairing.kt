@@ -98,7 +98,7 @@ object PinPairing {
         return if (other != null) {
             "Điện thoại ở mạng $other, PC ở mạng ${at.host}. Hãy nối cả hai vào cùng một Wi-Fi, không dùng Wi-Fi khách."
         } else {
-            "Không tới được ${at.host}. Trên PC, vào Cài đặt, Kết nối điện thoại rồi bấm \"Tự mở cổng ${at.port}\"."
+            "Không tới được ${at.host}. Trên PC, vào Cài đặt, Thiết bị rồi bấm \"Tự mở cổng ${at.port}\"."
         }
     }
 }

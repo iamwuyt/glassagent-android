@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.glassagent.android.agent.local.LocalActionRegistry
+import com.glassagent.android.agent.local.PersonalHabits
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.LumiEyes
 import com.glassagent.android.ui.lumi.LumiRenderer
@@ -63,6 +65,8 @@ class FloatPref(private val sp: SharedPreferences, private val key: String, def:
 }
 
 object AppState {
+    private const val HOLD_HINT_OPENS = 3
+
     lateinit var app: Context
     private lateinit var sp: SharedPreferences
     lateinit var keys: EncryptedKeyStore
@@ -90,6 +94,21 @@ object AppState {
     lateinit var greetSlot: StrPref
     lateinit var greetSeed: IntPref
 
+    /** Lời nhắc "Giữ ↑ để nói": hiện ở ba lần mở app đầu tiên, hoặc tới khi đã nói thử một lần. */
+    var holdHint by mutableStateOf(false)
+        private set
+    private lateinit var holdHintOpens: IntPref
+
+    fun appOpened() {
+        holdHint = holdHintOpens.value < HOLD_HINT_OPENS
+        if (holdHint) holdHintOpens.set(holdHintOpens.value + 1)
+    }
+
+    fun holdHintDone() {
+        holdHint = false
+        holdHintOpens.set(HOLD_HINT_OPENS)
+    }
+
     // ----- Model AI -----
     lateinit var provider: StrPref
     lateinit var onlyFree: BoolPref
@@ -106,7 +125,6 @@ object AppState {
     lateinit var reserveRpm: IntPref
     lateinit var subAgents: StrPref // JSON 5 ô, xem KeySlots
     var keyHealthTick by mutableIntStateOf(0)
-    var modelSub by mutableIntStateOf(0)
 
     // ----- Độ bền khi chạy Kĩ Năng -----
     lateinit var waitSmart: BoolPref
@@ -162,6 +180,8 @@ object AppState {
     // ----- An toàn -----
     lateinit var riskGreen: BoolPref
     lateinit var riskOrange: BoolPref
+    lateinit var localConfirm: StrPref // auto, always, off: xem LocalGuess
+    lateinit var habits: PersonalHabits
     lateinit var lowBattery: BoolPref
     lateinit var wifiLost: BoolPref
     lateinit var captcha: BoolPref
@@ -238,8 +258,15 @@ object AppState {
     // ----- Điều hướng giao diện -----
     var drawerOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
-    var settingsTab by mutableIntStateOf(0)
-    var skillsSub by mutableIntStateOf(0)
+    var settingsPage by mutableStateOf(SettingsPage.LIST)
+    /** Thẻ cần cuộn tới khi trang Cài đặt vừa mở ra, xem Modifier.spot. */
+    var settingsSpot: String? = null
+    var settingsScroll: Int? by mutableStateOf(null)
+
+    fun openSettings(page: SettingsPage = SettingsPage.LIST) {
+        settingsPage = page
+        settingsOpen = true
+    }
     var modeMenuOpen by mutableStateOf(false)
     var plusMenuOpen by mutableStateOf(false)
     var composerDraft: String by mutableStateOf("")
@@ -266,6 +293,7 @@ object AppState {
         lastIntro = StrPref(sp, "lastIntro", "")
         greetSlot = StrPref(sp, "greetSlot", "auto")
         greetSeed = IntPref(sp, "greetSeed", (System.currentTimeMillis() % 1000).toInt())
+        holdHintOpens = IntPref(sp, "holdHint", 0)
 
         provider = StrPref(sp, "provider", "gemini")
         onlyFree = BoolPref(sp, "onlyFree", false)
@@ -332,6 +360,8 @@ object AppState {
 
         riskGreen = BoolPref(sp, "riskGreen", true)
         riskOrange = BoolPref(sp, "riskOrange", true)
+        localConfirm = StrPref(sp, "localConfirm", "auto")
+        habits = PersonalHabits(File(app.filesDir, "habits.json")) { LocalActionRegistry.router }
         lowBattery = BoolPref(sp, "lowBattery", true)
         wifiLost = BoolPref(sp, "wifiLost", true)
         captcha = BoolPref(sp, "captcha", true)
@@ -419,6 +449,13 @@ object AppState {
     }
 
     fun glass(): GlassMode = GlassMode.fromKey(glassMode.value)
+
+    /** Nền trơn cùng tông với màu giao diện: câu trả lời đặt thẳng lên nền, không cần khung để đọc được chữ. */
+    fun plainBackdrop(): Boolean = effectiveTheme().key == when (glass()) {
+        GlassMode.LIGHT -> "white"
+        GlassMode.DARK -> "black"
+        else -> null
+    }
 
     fun isLightGlass(): Boolean =
         glass() == GlassMode.LIGHT || (glass() == GlassMode.LIQUID && effectiveTheme().light)

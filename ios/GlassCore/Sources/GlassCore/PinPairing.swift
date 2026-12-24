@@ -39,7 +39,7 @@ public enum PinPairing {
         if let other = otherNetwork(host, own: own) {
             return PinError(message: "iPhone ở mạng \(other), PC ở mạng \(host). Hãy nối cả hai vào cùng một Wi-Fi, không dùng Wi-Fi khách.")
         }
-        return PinError(message: "Không tới được \(host). Trên PC, vào Cài đặt, Kết nối điện thoại rồi bấm “Tự mở cổng \(port)”. Trên iPhone, cho phép GlassAgent dùng Mạng cục bộ.")
+        return PinError(message: "Không tới được \(host). Trên PC, vào Cài đặt, Thiết bị rồi bấm “Tự mở cổng \(port)”. Trên iPhone, cho phép GlassAgent dùng Mạng cục bộ.")
     }
 
     /// Đọc câu trả lời của PC; `seen` là dấu chứng chỉ của máy vừa trả lời.

@@ -37,12 +37,14 @@ import com.glassagent.android.agent.SkillAi
 import com.glassagent.android.bridge.ClipboardSyncManager
 import com.glassagent.android.bridge.PairingCodec
 import com.glassagent.android.bridge.PcBridge
+import com.glassagent.android.bridge.PcFiles
 import com.glassagent.android.bridge.Peer
 import com.glassagent.android.bridge.PinPairing
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.DailySkills
 import com.glassagent.android.data.ScheduleItem
 import com.glassagent.android.data.ScheduleRepository
+import com.glassagent.android.data.SettingsPage
 import com.glassagent.android.data.Skill
 import com.glassagent.android.data.SkillRepository
 import com.glassagent.android.sound.Sounds
@@ -51,6 +53,7 @@ import com.glassagent.android.ui.lumi.LanSceneView
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.LumiMood
 import com.glassagent.android.ui.lumi.lanNames
+import com.glassagent.android.ui.lumi.Welcome
 import com.glassagent.android.ui.theme.LocalGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -61,96 +64,69 @@ import org.json.JSONObject
 
 private fun f1(v: Float): String = String.format(java.util.Locale.US, "%.1f", v)
 
+/** Agent chạy Kĩ Năng thế nào: cách điều khiển, độ bền, thời gian và nhịp chạm. */
 @Composable
-fun SkillsTab() {
-    val p = LocalGlass.current
-    val cs = RoundedCornerShape(16.dp)
-    Row(
-        Modifier.fillMaxWidth().background(p.cardFill, cs).border(1.dp, p.cardBorder, cs).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        listOf("Điều khiển", "Thư viện", "Lịch, An toàn", "Có sẵn").forEachIndexed { i, t ->
-            val sel = AppState.skillsSub == i
-            if (sel) GBtn(t, { AppState.skillsSub = i }, Modifier.weight(1f), warm = true, size = 10.5f, h = 6.dp, v = 6.dp)
-            else Box(Modifier.weight(1f).tap { AppState.skillsSub = i }.padding(horizontal = 6.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
-                GText(t, size = 10.5f, weight = FontWeight.SemiBold, alpha = 0.75f, maxLines = 1)
-            }
-        }
-    }
-    when (AppState.skillsSub) {
-        0 -> ControlSub()
-        1 -> LibrarySub()
-        DAILY_SUB -> DailySkillsSub()
-        else -> ScheduleSub()
-    }
-}
-
-@Composable
-private fun ControlSub() {
+fun RunTab() {
     val mode = AppState.runMode.value
-    SCard("Chế độ điều khiển") {
+    SCard("Cách điều khiển") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("hybrid" to "Kết hợp", "script" to "Thuần kịch bản", "ai" to "Thuần AI").forEach { (k, l) ->
-                OptionBtn(l, mode == k, { AppState.runMode.set(k) }, Modifier.weight(1f), size = 10f, v = 7.dp)
+            listOf("hybrid" to "Kết hợp", "script" to "Kịch bản", "ai" to "AI").forEach { (k, l) ->
+                OptionBtn(l, mode == k, { AppState.runMode.set(k) }, Modifier.weight(1f), size = 12f, v = 7.dp)
             }
         }
-        if (mode == "hybrid") ToggleRow("Kết hợp Nâng cao (Giống người)", AppState.humanize.value) { AppState.humanize.set(it) }
-        ToggleRow("AI tự học sau mỗi lần chạy", AppState.autoLearn.value) { AppState.autoLearn.set(it) }
-        ToggleRow("AI tự cứu hộ khi lệch hướng", AppState.autoRecover.value) { AppState.autoRecover.set(it) }
+        if (mode == "hybrid") ToggleRow("Thao tác giống người", AppState.humanize.value) { AppState.humanize.set(it) }
+        ToggleRow("Tự học sau mỗi lần chạy", AppState.autoLearn.value) { AppState.autoLearn.set(it) }
+        ToggleRow("Tự sửa khi lệch hướng", AppState.autoRecover.value) { AppState.autoRecover.set(it) }
     }
-    SCard("Độ bền khi chạy") {
-        ToggleRow("Chờ theo điều kiện (thấy chữ, màn hình đứng yên)", AppState.waitSmart.value) { AppState.waitSmart.set(it) }
-        ToggleRow("Kiểm tra sau mỗi bước, thử lại 1 lần", AppState.verifyStep.value) { AppState.verifyStep.set(it) }
-        ToggleRow("Điểm neo ảnh khi không thấy phần tử", AppState.imageAnchor.value) { AppState.imageAnchor.set(it) }
-        ToggleRow("Phát hiện kẹt (5 lần không đổi thì dừng)", AppState.stuckDetect.value) { AppState.stuckDetect.set(it) }
-        ToggleRow("Giữ phím giảm âm lượng 2 giây để dừng", AppState.volumeStop.value) { AppState.volumeStop.set(it) }
-        ToggleRow("Lắc máy để dừng", AppState.shakeStop.value) { AppState.shakeStop.set(it) }
+    SCard("Khi chạy") {
+        ToggleRow("Chờ màn hình sẵn sàng", AppState.waitSmart.value) { AppState.waitSmart.set(it) }
+        ToggleRow("Kiểm tra sau mỗi bước", AppState.verifyStep.value) { AppState.verifyStep.set(it) }
+        ToggleRow("Tìm nút bằng ảnh", AppState.imageAnchor.value) { AppState.imageAnchor.set(it) }
+        ToggleRow("Dừng khi bị kẹt", AppState.stuckDetect.value) { AppState.stuckDetect.set(it) }
         ToggleRow("Giữ màn hình sáng khi đang chạy", AppState.keepScreenOn.value) { AppState.keepScreenOn.set(it) }
-        ToggleRow("Chạy thử từng bước (bấm Tiếp trên Mini-Bar)", AppState.dryRun.value) { AppState.dryRun.set(it) }
-        ToggleRow("Ghi nhật ký từng bước kèm ảnh lỗi", AppState.runLogOn.value) { AppState.runLogOn.set(it) }
-        GText("Bấm theo phần tử trước (resource-id, chữ, vị trí), không thấy mới dùng ảnh neo rồi tọa độ %. Không bao giờ chạm vào thanh trạng thái, thanh điều hướng hay Mini-Bar.", size = 10f, alpha = 0.65f)
+        ToggleRow("Chạy từng bước", AppState.dryRun.value) { AppState.dryRun.set(it) }
+        ToggleRow("Ghi nhật ký từng bước", AppState.runLogOn.value) { AppState.runLogOn.set(it) }
     }
-    SCard("Năng lực OS Agent") {
-        ToggleRow("Đọc UI Tree + Vision dự phòng", AppState.uiTreeVision.value) { AppState.uiTreeVision.set(it) }
-        ToggleRow("Tác vụ xuyên nhiều ứng dụng", AppState.crossApp.value) { AppState.crossApp.set(it) }
-        ToggleRow("Hiểu ngữ cảnh màn hình từ Mini-Bar", AppState.screenAware.value) { AppState.screenAware.set(it) }
+    SCard("Khả năng") {
+        ToggleRow("Nhìn màn hình khi cần", AppState.uiTreeVision.value) { AppState.uiTreeVision.set(it) }
+        ToggleRow("Dùng nhiều ứng dụng", AppState.crossApp.value) { AppState.crossApp.set(it) }
+        ToggleRow("Hiểu màn hình đang mở", AppState.screenAware.value) { AppState.screenAware.set(it) }
     }
-    val status = if (mode == "ai") "Thuần AI" else if (AppState.loopInfinite.value) "Vô hạn (∞)" else (AppState.durationSec.value / 60).toString() + " phút"
-    SCard("Thời gian và vòng lặp", trailing = { GText(status, size = 10f, sub = true, maxLines = 1) }) {
+    val status = if (mode == "ai") "" else if (AppState.loopInfinite.value) "Lặp mãi" else (AppState.durationSec.value / 60).toString() + " phút"
+    SCard("Thời gian và vòng lặp", trailing = { GText(status, size = 12f, sub = true, maxLines = 1) }) {
         if (mode == "ai") {
-            GText("Thuần AI tự quyết định từng bước và tự dừng khi xong việc, không cần đặt thời gian hay nhịp chạm.", size = 10.5f, sub = true)
+            GText("AI tự dừng khi xong việc", size = 13.5f, sub = true)
         } else {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OptionBtn("Theo thời gian", !AppState.loopInfinite.value, { AppState.loopInfinite.set(false) }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
-                OptionBtn("Vòng lặp vô hạn (∞)", AppState.loopInfinite.value, { AppState.loopInfinite.set(true) }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
+                OptionBtn("Theo thời gian", !AppState.loopInfinite.value, { AppState.loopInfinite.set(false) }, Modifier.weight(1f), size = 12.5f, v = 7.dp)
+                OptionBtn("Lặp mãi", AppState.loopInfinite.value, { AppState.loopInfinite.set(true) }, Modifier.weight(1f), size = 12.5f, v = 7.dp)
             }
             if (!AppState.loopInfinite.value) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     listOf(1, 3, 5, 10, 30).forEach { m ->
-                        OptionBtn(m.toString() + "p", AppState.durationSec.value == m * 60, { AppState.durationSec.set(m * 60) }, Modifier.weight(1f), size = 10f, shape = RoundedCornerShape(50), v = 5.dp)
+                        OptionBtn(m.toString() + "p", AppState.durationSec.value == m * 60, { AppState.durationSec.set(m * 60) }, Modifier.weight(1f), size = 12f, shape = RoundedCornerShape(50), v = 5.dp)
                     }
                 }
                 Stepper("Thời gian chạy", (AppState.durationSec.value / 60).toString() + " phút",
                     { AppState.durationSec.set((AppState.durationSec.value - 60).coerceAtLeast(60)) },
                     { AppState.durationSec.set((AppState.durationSec.value + 60).coerceAtMost(7200)) })
             }
-            Divider()
-            GText("Nhịp chạm mỗi bước", size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
+                GText("Nhịp chạm", size = 13.5f, maxLines = 1)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                OptionBtn("Cố định", !AppState.tapRandom.value, { AppState.tapRandom.set(false) }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
-                OptionBtn("Ngẫu nhiên", AppState.tapRandom.value, { AppState.tapRandom.set(true) }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
+                OptionBtn("Cố định", !AppState.tapRandom.value, { AppState.tapRandom.set(false) }, Modifier.weight(1f), size = 12.5f, v = 7.dp)
+                OptionBtn("Ngẫu nhiên", AppState.tapRandom.value, { AppState.tapRandom.set(true) }, Modifier.weight(1f), size = 12.5f, v = 7.dp)
             }
             if (!AppState.tapRandom.value) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(0.5f, 1.2f, 2.5f, 5.0f).forEach { v ->
-                        OptionBtn(f1(v) + "s", Math.abs(AppState.tapFixed.value - v) < 0.05f, { AppState.tapFixed.set(v) }, Modifier.weight(1f), size = 10f, shape = RoundedCornerShape(50), v = 5.dp)
+                        OptionBtn(f1(v) + "s", Math.abs(AppState.tapFixed.value - v) < 0.05f, { AppState.tapFixed.set(v) }, Modifier.weight(1f), size = 12f, shape = RoundedCornerShape(50), v = 5.dp)
                     }
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(0.5f to 1.5f, 0.8f to 2.4f, 1.5f to 4.0f, 3.0f to 6.0f).forEach { (a, b) ->
                         val on = Math.abs(AppState.tapMin.value - a) < 0.05f && Math.abs(AppState.tapMax.value - b) < 0.05f
-                        OptionBtn(f1(a) + "–" + f1(b), on, { AppState.tapMin.set(a); AppState.tapMax.set(b) }, Modifier.weight(1f), size = 9f, shape = RoundedCornerShape(50), v = 5.dp)
+                        OptionBtn(f1(a) + "–" + f1(b), on, { AppState.tapMin.set(a); AppState.tapMax.set(b) }, Modifier.weight(1f), size = 11f, shape = RoundedCornerShape(50), v = 5.dp)
                     }
                 }
                 Stepper("Từ", f1(AppState.tapMin.value) + "s",
@@ -164,8 +140,9 @@ private fun ControlSub() {
     }
 }
 
+/** Kĩ Năng đã cài, tạo mới bằng AI, và lối vào các trang con. */
 @Composable
-private fun LibrarySub() {
+fun SkillsTab() {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val p = LocalGlass.current
@@ -173,10 +150,18 @@ private fun LibrarySub() {
     var msg by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf<Skill?>(null) }
     var memText by remember { mutableStateOf("") }
-    SCard("Tạo Kĩ Năng bằng AI") {
+    Column {
+        PageRow(SettingsPage.DAILY, "${DailySkills.all.size}")
+        PageRow(SettingsPage.SCHEDULES, if (AppState.schedules.isEmpty()) "" else "${AppState.schedules.size}")
+        PageRow(SettingsPage.RUN)
+    }
+    if (AppState.skills.isNotEmpty()) SCard("Của bạn") {
+        AppState.skills.toList().forEach { s -> SkillRow(s) { msg = it } }
+    }
+    SCard("Tạo bằng AI") {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GlassField(desc, { desc = it }, "Mô tả việc cần làm (VD: Mở Shopee điểm danh)...", Modifier.weight(1f))
-            GBtn("AI tạo", {
+            GlassField(desc, { desc = it }, "Ví dụ: mở Shopee điểm danh", Modifier.weight(1f))
+            GBtn("Tạo", {
                 if (desc.isNotBlank()) {
                     msg = "Đang tạo..."
                     scope.launch {
@@ -188,47 +173,59 @@ private fun LibrarySub() {
                         }
                     }
                 }
-            }, warm = true, size = 11f, v = 7.dp)
+            }, warm = true, size = 13f, v = 7.dp)
         }
-        if (msg.isNotEmpty()) GText(msg, size = 10.5f, sub = true)
+        if (msg.isNotEmpty()) GText(msg, size = 12.5f, sub = true)
         val d = draft
         if (d != null) {
-            val ds = RoundedCornerShape(12.dp)
-            Column(Modifier.fillMaxWidth().background(p.unselFill, ds).border(1.dp, p.unselBorder, ds).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                GText(d.name, size = 11.5f, weight = FontWeight.Bold, maxLines = 1)
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                GText(d.name, size = 13.5f, weight = FontWeight.Bold, maxLines = 1)
                 d.steps.take(6).forEach { s ->
-                    GText((s.order + 1).toString() + ". " + s.type + (if (s.targetText.isNotBlank()) " · " + s.targetText else ""), size = 10f, alpha = 0.8f, maxLines = 1)
+                    GText((s.order + 1).toString() + ". " + s.type + (if (s.targetText.isNotBlank()) " · " + s.targetText else ""), size = 12f, alpha = 0.8f, maxLines = 1)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    GBtn("Lưu và Cài ngay", { AppState.upsertSkill(d); draft = null; msg = "Đã cài: " + d.name }, Modifier.weight(1f), warm = true, size = 10.5f, v = 6.dp)
-                    GBtn("Hủy bản nháp", { draft = null }, Modifier.weight(1f), size = 10.5f, v = 6.dp)
+                    GBtn("Lưu", { AppState.upsertSkill(d); draft = null; msg = "Đã cài: " + d.name }, Modifier.weight(1f), warm = true, size = 12.5f, v = 6.dp)
+                    GBtn("Bỏ", { draft = null }, Modifier.weight(1f), size = 12.5f, v = 6.dp)
                 }
             }
         }
     }
-    if (AppState.pcPlaybooks.isNotEmpty()) {
-        SCard("Quy trình trên PC (" + AppState.pcPlaybooks.size + ")") {
-            GText("Chạy trên máy tính bằng Chrome/computer use, không chạy trên điện thoại.", size = 9.5f, alpha = 0.7f)
-            AppState.pcPlaybooks.toList().forEach { pb ->
-                val rs = RoundedCornerShape(12.dp)
-                Row(Modifier.fillMaxWidth().background(p.unselFill, rs).border(1.dp, p.unselBorder, rs).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        GText(pb.title, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
-                        GText(pb.steps.size.toString() + " bước · " + pb.steps.firstOrNull().orEmpty(), size = 9.5f, alpha = 0.7f, maxLines = 1)
-                    }
-                    GBtn("Chạy trên PC", { msg = if (PcBridge.runPlaybookOnPc(pb)) "Đã nhờ PC chạy: " + pb.title else "Chưa kết nối PC" }, enabled = PcBridge.connected, warm = true, size = 10f, h = 10.dp, v = 4.dp)
-                }
+    if (AppState.pcPlaybooks.isNotEmpty()) SCard("Trên máy tính") {
+        AppState.pcPlaybooks.toList().forEach { pb ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GText(pb.title, Modifier.weight(1f), size = 15f, maxLines = 1)
+                GBtn("Chạy", { msg = if (PcBridge.runPlaybookOnPc(pb)) "Đã nhờ PC chạy: " + pb.title else "Chưa kết nối PC" }, enabled = PcBridge.connected, size = 12f, h = 12.dp, v = 6.dp)
             }
         }
     }
-    SCard("Kĩ năng đã cài (" + AppState.skills.size + ")") {
+    Fold("Quy tắc đã dạy AI") {
+        AppState.memories.toList().forEachIndexed { i, m ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.background(Color(0x33FB923C), RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 1.dp)) {
+                    GText(m.tag, size = 11f, weight = FontWeight.Bold, color = p.label, maxLines = 1)
+                }
+                GText(m.text, modifier = Modifier.weight(1f), size = 12.5f, maxLines = 2)
+                GText("Xóa", modifier = Modifier.tap { AppState.memories.removeAt(i); AppState.saveMemories() }, size = 12f, weight = FontWeight.SemiBold, color = RoseC, maxLines = 1)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GlassField(memText, { memText = it }, "Dạy thêm quy tắc mới...", Modifier.weight(1f))
+            GBtn("Lưu", {
+                if (memText.isNotBlank()) {
+                    AppState.addMemory("Quy tắc", memText)
+                    memText = ""
+                }
+            }, warm = true, size = 13f, v = 7.dp)
+        }
+    }
+    Fold("Xuất và nhập") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GBtn("Xuất .json", {
+            GBtn("Xuất", {
                 val arr = JSONArray()
                 AppState.skills.toList().forEach { arr.put(SkillRepository.skillToJson(it)) }
                 Pickers.exportText("glassagent_skills.json", JSONObject().put("skills", arr).toString(2), "application/json")
-            }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
-            GBtn("Nhập .json", {
+            }, Modifier.weight(1f), size = 12.5f, v = 7.dp)
+            GBtn("Nhập", {
                 Pickers.importText { text ->
                     if (text != null) {
                         msg = try {
@@ -250,50 +247,34 @@ private fun LibrarySub() {
                         }
                     }
                 }
-            }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
-        }
-        AppState.skills.toList().forEach { s ->
-            val rs = RoundedCornerShape(12.dp)
-            Row(Modifier.fillMaxWidth().background(p.unselFill, rs).border(1.dp, p.unselBorder, rs).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Column(Modifier.weight(1f)) {
-                    GText(s.name, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
-                    GText(s.steps.size.toString() + " bước · Đạt " + s.successRate + "% · Học " + s.memories.size + " lần", size = 9.5f, alpha = 0.7f, maxLines = 1)
-                    RoundsPicker(s.rounds) { n -> AppState.upsertSkill(s.copy(rounds = n)) }
-                }
-                GBtn("Chạy", {
-                    AppState.settingsOpen = false
-                    val err = AgentRuntime.ready(ctx)
-                    if (err != null) AppState.addMsg(com.glassagent.android.data.Msg("ai", err), AppState.currentSessionId, "agent")
-                    else if (!AgentRuntime.overlayOk(ctx)) Pickers.requestOverlay()
-                    else AgentRuntime.startSkill(ctx, s, sessionId = AppState.currentSessionId)
-                }, warm = true, size = 10f, h = 10.dp, v = 4.dp)
-                if (PcBridge.connected) {
-                    GBtn("Gửi PC", { msg = if (PcBridge.pushSkill(s)) "Đã gửi lên PC: " + s.name else "Chưa kết nối PC" }, size = 10f, h = 10.dp, v = 4.dp)
-                }
-                GSwitch(s.enabled) { AppState.upsertSkill(s.copy(enabled = it)) }
-                GText("Xóa", modifier = Modifier.tap { AppState.removeSkill(s.id) }, size = 10f, weight = FontWeight.SemiBold, color = RoseC, maxLines = 1)
-            }
+            }, Modifier.weight(1f), size = 12.5f, v = 7.dp)
         }
     }
-    SCard("Bộ nhớ AI (" + AppState.memories.size + ")") {
-        AppState.memories.toList().forEachIndexed { i, m ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.background(Color(0x33FB923C), RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 1.dp)) {
-                    GText(m.tag, size = 9f, weight = FontWeight.Bold, color = p.label, maxLines = 1)
-                }
-                GText(m.text, modifier = Modifier.weight(1f), size = 10.5f, maxLines = 2)
-                GText("Xóa", modifier = Modifier.tap { AppState.memories.removeAt(i); AppState.saveMemories() }, size = 10f, weight = FontWeight.SemiBold, color = RoseC, maxLines = 1)
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GlassField(memText, { memText = it }, "Dạy thêm quy tắc mới...", Modifier.weight(1f))
-            GBtn("Lưu", {
-                if (memText.isNotBlank()) {
-                    AppState.addMemory("Quy tắc", memText)
-                    memText = ""
-                }
-            }, warm = true, size = 11f, v = 7.dp)
-        }
+}
+
+/** Một Kĩ Năng: chạm để mở các việc ít dùng. */
+@Composable
+private fun SkillRow(s: Skill, say: (String) -> Unit) {
+    val ctx = LocalContext.current
+    var open by remember(s.id) { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        GText(s.name, Modifier.weight(1f).tap { open = !open }.padding(vertical = 6.dp), size = 15f, alpha = if (s.enabled) 1f else 0.5f, maxLines = 1)
+        GBtn("Chạy", {
+            AppState.settingsOpen = false
+            val err = AgentRuntime.ready(ctx)
+            if (err != null) AppState.addMsg(com.glassagent.android.data.Msg("ai", err), AppState.currentSessionId, "agent")
+            else if (!AgentRuntime.overlayOk(ctx)) Pickers.requestOverlay()
+            else AgentRuntime.startSkill(ctx, s, sessionId = AppState.currentSessionId)
+        }, size = 12f, h = 12.dp, v = 6.dp)
+        FoldGlyph(open, Modifier.tap { open = !open }.padding(4.dp))
+    }
+    if (!open) return
+    GText("${s.steps.size} bước, đạt ${s.successRate}%", size = 13f, sub = true, maxLines = 1)
+    ToggleRow("Đang bật", s.enabled) { AppState.upsertSkill(s.copy(enabled = it)) }
+    RoundsPicker(s.rounds) { n -> AppState.upsertSkill(s.copy(rounds = n)) }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (PcBridge.connected) GBtn("Gửi PC", { say(if (PcBridge.pushSkill(s)) "Đã gửi lên PC: " + s.name else "Chưa kết nối PC") }, size = 12f, h = 12.dp, v = 6.dp)
+        GBtn("Xóa", { AppState.removeSkill(s.id) }, size = 12f, h = 12.dp, v = 6.dp, textColor = RoseC)
     }
 }
 
@@ -302,7 +283,7 @@ private fun LibrarySub() {
 private fun RoundsPicker(value: Int, onChange: (Int) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         SmallRound("−") { onChange(Rounds.clamp(value - 1)) }
-        GText(Rounds.label(value), modifier = Modifier.weight(1f, fill = false), size = 9.5f, maxLines = 1)
+        GText(Rounds.label(value), modifier = Modifier.weight(1f, fill = false), size = 11.5f, maxLines = 1)
         SmallRound("+") { onChange(Rounds.clamp(value + 1)) }
     }
 }
@@ -315,7 +296,7 @@ private fun parseTime(t: String): Pair<Int, Int>? {
 }
 
 @Composable
-private fun ScheduleSub() {
+fun ScheduleTab() {
     val ctx = LocalContext.current
     val p = LocalGlass.current
     var time by remember { mutableStateOf("09:00") }
@@ -323,19 +304,18 @@ private fun ScheduleSub() {
     var src by remember { mutableStateOf("current") }
     var rounds by remember { mutableStateOf(Rounds.DEFAULT) }
     var err by remember { mutableStateOf("") }
-    SCard("Lên lịch chạy tự động (" + AppState.schedules.size + ")") {
+    SCard("") {
         AppState.schedules.toList().forEach { it0 ->
-            val rs = RoundedCornerShape(12.dp)
-            Row(Modifier.fillMaxWidth().background(p.unselFill, rs).border(1.dp, p.unselBorder, rs).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
-                    GText("%02d:%02d".format(it0.hour, it0.minute) + " · " + it0.sourceName, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
-                    GText(ScheduleRepository.freqLabel(it0.freq) + " · " + Rounds.label(it0.rounds), size = 9.5f, alpha = 0.7f, maxLines = 1)
+                    GText("%02d:%02d".format(it0.hour, it0.minute) + " · " + it0.sourceName, size = 13f, weight = FontWeight.SemiBold, maxLines = 1)
+                    GText(ScheduleRepository.freqLabel(it0.freq) + " · " + Rounds.label(it0.rounds), size = 11.5f, alpha = 0.7f, maxLines = 1)
                 }
                 GText("Xóa", modifier = Modifier.tap {
                     ScheduleRepository.cancel(ctx, it0)
                     AppState.schedules.removeAll { x -> x.id == it0.id }
                     AppState.saveSchedules()
-                }, size = 10f, weight = FontWeight.SemiBold, color = RoseC, maxLines = 1)
+                }, size = 12f, weight = FontWeight.SemiBold, color = RoseC, maxLines = 1)
                 GSwitch(it0.enabled) { on ->
                     val i = AppState.schedules.indexOfFirst { x -> x.id == it0.id }
                     if (i >= 0) {
@@ -347,8 +327,9 @@ private fun ScheduleSub() {
                 }
             }
         }
-        if (AppState.schedules.isEmpty()) GText("Chưa có lịch nào", size = 10.5f, alpha = 0.6f)
-        Divider()
+        if (AppState.schedules.isEmpty()) GText("Chưa có lịch nào", size = 12.5f, alpha = 0.6f)
+    }
+    SCard("Thêm lịch") {
         val skillOpts = listOf("current" to "Kịch bản vừa ghi") + AppState.skills.toList().map { it.id to it.name } +
             // Quy trình cần hỏi thêm thông tin thì không hẹn giờ được.
             DailySkills.all.filter { it.ask.isEmpty() }.map { it.id to "Có sẵn: ${it.name}" }
@@ -358,8 +339,8 @@ private fun ScheduleSub() {
             SelectBox(freq, listOf("daily", "weekdays", "once").map { it to ScheduleRepository.freqLabel(it) }, { freq = it }, Modifier.weight(1.2f))
         }
         RoundsPicker(rounds) { rounds = it }
-        if (err.isNotEmpty()) GText(err, size = 10f, color = RoseC)
-        GBtn("Hẹn giờ", {
+        if (err.isNotEmpty()) GText(err, size = 12f, color = RoseC)
+        MainBtn("Hẹn giờ", {
             val t = parseTime(time)
             if (t == null) err = "Giờ chưa đúng, nhập dạng 09:30" else {
                 err = ""
@@ -369,139 +350,131 @@ private fun ScheduleSub() {
                 AppState.saveSchedules()
                 ScheduleRepository.schedule(ctx, item)
             }
-        }, Modifier.fillMaxWidth(), warm = true, size = 11f, v = 7.dp)
+        })
     }
-    SCard("3 tầng an toàn theo rủi ro") {
-        RiskRow(Color(0xFF10B981), "Xanh", "Tự chạy đọc, tìm, cuộn", AppState.riskGreen.value) { AppState.riskGreen.set(it) }
-        RiskRow(Color(0xFFF97316), "Cam", "Hỏi duyệt gửi, đăng, xóa", AppState.riskOrange.value) { if (it) Sounds.sfx("shield_pulse"); AppState.riskOrange.set(it) }
-        RiskRow(Color(0xFFEF4444), "Đỏ", "Luôn khóa tiền, OTP, mật khẩu; bạn tự làm bước này")
+}
+
+/** Ba tầng rủi ro, khi nào Agent tự dừng và cách dừng nhanh. */
+@Composable
+fun SafetyTab() {
+    SCard("") {
+        RiskRow(Color(0xFF10B981), "Đọc, tìm, cuộn: tự chạy", AppState.riskGreen.value) { AppState.riskGreen.set(it) }
+        RiskRow(Color(0xFFF97316), "Gửi, đăng, xóa: luôn hỏi", AppState.riskOrange.value) { if (it) Sounds.sfx("shield_pulse"); AppState.riskOrange.set(it) }
+        RiskRow(Color(0xFFEF4444), "Tiền, OTP, mật khẩu: luôn khóa")
     }
-    SCard("Điều kiện dừng thông minh") {
+    SCard("Tự dừng khi") {
         ToggleRow("Pin dưới 20%", AppState.lowBattery.value) { AppState.lowBattery.set(it) }
         ToggleRow("Mất Wi-Fi", AppState.wifiLost.value) { AppState.wifiLost.set(it) }
-        ToggleRow("Phát hiện Captcha / Xác minh", AppState.captcha.value) { AppState.captcha.set(it) }
-        ToggleRow("Đủ số lượt mục tiêu", AppState.targetLimitOn.value) { AppState.targetLimitOn.set(it) }
+        ToggleRow("Gặp Captcha", AppState.captcha.value) { AppState.captcha.set(it) }
+        ToggleRow("Đủ số lượt", AppState.targetLimitOn.value) { AppState.targetLimitOn.set(it) }
         if (AppState.targetLimitOn.value) {
-            Stepper("Mục tiêu dừng sau: " + AppState.targetLimit.value + " lượt", "",
+            Stepper("Số lượt", "${AppState.targetLimit.value}",
                 { AppState.targetLimit.set((AppState.targetLimit.value - 5).coerceAtLeast(5)) },
                 { AppState.targetLimit.set((AppState.targetLimit.value + 5).coerceAtMost(500)) })
         }
     }
+    SCard("Khi Agent thao tác") {
+        ToggleRow("Xin duyệt trước khi đăng", AppState.askBeforePost.value) { AppState.askBeforePost.set(it) }
+        ToggleRow("Nhịp chạm tự nhiên", AppState.naturalTap.value) { AppState.naturalTap.set(it) }
+    }
+    SCard("Dừng nhanh") {
+        ToggleRow("Giữ phím giảm âm lượng 2 giây", AppState.volumeStop.value) { AppState.volumeStop.set(it) }
+        ToggleRow("Lắc máy", AppState.shakeStop.value) { AppState.shakeStop.set(it) }
+    }
 }
 
 @Composable
-private fun RiskRow(color: Color, name: String, desc: String, on: Boolean = true, onChange: ((Boolean) -> Unit)? = null) {
+private fun RiskRow(color: Color, name: String, on: Boolean = true, onChange: ((Boolean) -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Dot(color, 7)
-        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-            GText(name, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
-            GText(desc, size = 9.5f, alpha = 0.7f, maxLines = 2)
-        }
-        if (onChange != null) GSwitch(on, onChange) else GText("Luôn bật", size = 9.5f, alpha = 0.7f, maxLines = 1)
+        GText(name, Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 3.dp), size = 13.5f, maxLines = 2)
+        if (onChange != null) GSwitch(on, onChange)
     }
 }
 
 @Composable
 fun PcTab() {
     val ctx = LocalContext.current
-    val p = LocalGlass.current
-    var manual by remember { mutableStateOf("") }
+    val on = PcBridge.connected
     var msg by remember { mutableStateOf("") }
-    var expanded by remember { mutableStateOf(false) }
-    SCard("Kết nối PC cùng Wi-Fi", trailing = {
-        val s = RoundedCornerShape(50)
-        val on = PcBridge.connected
-        Box(Modifier.background((if (on) EmeraldC else Color(0xFF94A3B8)).copy(alpha = 0.2f), s).padding(horizontal = 7.dp, vertical = 1.dp)) {
-            GText(if (on) "LAN" + (if (PcBridge.latencyMs >= 0) " · " + PcBridge.latencyMs + " ms" else "") else if (PcBridge.wanted) "Đang nối" else "Đã ngắt", size = 9f, weight = FontWeight.Bold, color = if (on) EmeraldC else null, sub = !on, maxLines = 1)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (on || PcBridge.wanted) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Dot(if (on) EmeraldC else Color(0xFFF97316), 7)
+            GText(if (on) PcBridge.pcName else if (PcBridge.connecting) "Đang kết nối" else "Đang nối lại", Modifier.weight(1f), size = 15f, maxLines = 1)
+            if (on && PcBridge.latencyMs >= 0) GText("LAN ${PcBridge.latencyMs} ms", size = 13f, sub = true, maxLines = 1)
+            GBtn("Ngắt", { PcBridge.disconnect() }, size = 12f, h = 12.dp, v = 6.dp)
         }
-    }) {
-        GText(if (PcBridge.connected) PcBridge.pcName else if (PcBridge.connecting) "Đang kết nối..." else if (PcBridge.wanted) "Mất kết nối, đang tự nối lại" else "Chưa ghép với PC", size = 12f, weight = FontWeight.SemiBold, maxLines = 1)
-        if (PcBridge.connected) {
-            LanSceneView(lanNames(), PcBridge.latencyMs)
-            GText(PcBridge.address + (if (PcBridge.secure) " · Đã mã hóa" else ""), size = 10f, mono = true, alpha = 0.7f, maxLines = 1)
-            if (!PcBridge.secure) GText("PC đang dùng bản cũ, kết nối chưa mã hóa. Hãy cập nhật GlassAgent trên PC.", size = 10f, sub = true)
+        if (on) {
             PcBridge.peers.filter { it.id != Peer.PC }.forEach { d ->
-                GText("${d.name} (${d.kind})" + (if (d.proto < 2) " · cần cập nhật app" else ""), size = 10.5f, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Dot(EmeraldC, 7)
+                    GText(d.name, Modifier.weight(1f), size = 15f, maxLines = 1)
+                    if (d.proto < 2) GText("Cần cập nhật app", size = 13f, sub = true, maxLines = 1)
+                }
             }
-        } else if (PcBridge.statusMsg.isNotEmpty()) GText(PcBridge.statusMsg, size = 10f, sub = true)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GBtn("Quét QR", { Pickers.scanQr { json -> if (json != null) PcBridge.connect(ctx, json) } }, Modifier.weight(1f), warm = true, size = 10.5f, v = 7.dp)
-            GBtn("Nhận lệnh", { AppState.acceptAgent.set(!AppState.acceptAgent.value) }, Modifier.weight(1f), warm = AppState.acceptAgent.value, size = 10.5f, v = 7.dp)
-            if (PcBridge.wanted) GBtn("Ngắt", { PcBridge.disconnect() }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
-            else GBtn("Kết nối", {
-                if (AppState.lastPairing.value.isNotBlank()) PcBridge.connect(ctx, AppState.lastPairing.value)
-                else if (manual.isNotBlank()) PcBridge.connect(ctx, manual)
-                else msg = "Quét QR hoặc dán mã ghép đôi trước"
-            }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
-        }
-        GlassField(manual, { manual = it }, "Dán mã QR dạng JSON {host, port, token, pcName}", Modifier.fillMaxWidth(), mono = true)
-    }
-    if (!PcBridge.connected) {
-        ApartWatch()
-        PinCard()
-    }
-    RemoteCommandCard()
-    PcFilesCard()
-    val keyFrom = Peer.options(PcBridge.peers, "keys", all = false)
-    var keyPeer by remember { mutableStateOf(Peer.PC) }
-    val keySource = if (keyFrom.any { it.first == keyPeer }) keyPeer else Peer.PC
-    SCard("Đồng bộ API key") {
-        GText("Lấy API key của máy khác về điện thoại này: chỉ thêm key chưa có, key trùng bỏ qua, key đã có giữ nguyên. Muốn PC lấy key của điện thoại thì bấm \"Lấy key từ điện thoại\" trên PC.", size = 10f, alpha = 0.7f)
-        if (keyFrom.size > 1) SelectBox(keySource, keyFrom, { keyPeer = it }, Modifier.fillMaxWidth())
-        GBtn(if (PcBridge.keySyncBusy) "Đang đồng bộ..." else if (keySource == Peer.PC) "Lấy key từ PC" else "Lấy key từ máy đã chọn", { PcBridge.requestKeys(keySource) }, Modifier.fillMaxWidth(), enabled = PcBridge.connected && !PcBridge.keySyncBusy, warm = true, size = 10.5f, v = 7.dp)
-        if (PcBridge.keySyncMsg.isNotEmpty()) GText(PcBridge.keySyncMsg, size = 10.5f, sub = true)
-    }
-    SCard("Clipboard và Micro / Camera phụ") {
-        val qs = RoundedCornerShape(12.dp)
-        Box(Modifier.fillMaxWidth().background(p.unselFill, qs).border(1.dp, p.unselBorder, qs).padding(8.dp)) {
-            GText(if (AppState.pcClipboard.isBlank()) "Chưa có nội dung từ PC" else AppState.pcClipboard.take(160), size = 10.5f, alpha = 0.85f, maxLines = 3)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GBtn("Dán vào Chat", {
-                if (AppState.pcClipboard.isNotBlank()) {
-                    AppState.composerDraft = AppState.composerDraft + AppState.pcClipboard
-                    AppState.settingsOpen = false
-                } else msg = "PC chưa gửi nội dung"
-            }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
-            GBtn("Gửi ĐT → PC", {
-                msg = if (ClipboardSyncManager.pushToPc(ClipboardSyncManager.readLocal(ctx))) "Đã gửi clipboard" else "Chưa kết nối PC"
-            }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GBtn(if (AppState.micToPc) "Micro PC: Bật" else "Micro → PC", {
-                if (!AppState.micToPc) Perms.ask?.invoke(Manifest.permission.RECORD_AUDIO) { AppState.micCam.set(true); AppState.micToPc = true } else AppState.micToPc = false
-            }, Modifier.weight(1f), warm = AppState.micToPc, size = 10.5f, v = 7.dp)
-            GBtn(if (AppState.camToPc) "Camera: Bật" else "Camera → PC", {
-                if (!AppState.camToPc) Perms.ask?.invoke(Manifest.permission.CAMERA) { AppState.micCam.set(true); AppState.camToPc = true } else AppState.camToPc = false
-            }, Modifier.weight(1f), warm = AppState.camToPc, size = 10.5f, v = 7.dp)
-        }
-        if (msg.isNotEmpty()) GText(msg, size = 10.5f, sub = true)
-    }
-    SCard("Tùy chọn đồng bộ LAN (7 mục)", trailing = {
-        GText(if (expanded) "Thu gọn ▴" else "Mở rộng ▾", modifier = Modifier.tap { expanded = !expanded }, size = 10f, weight = FontWeight.SemiBold, maxLines = 1)
-    }) {
-        if (expanded) {
-            ToggleRow("API Key và Model", AppState.syncKeys.value) { AppState.syncKeys.set(it) }
-            ToggleRow("Lịch sử hội thoại", AppState.syncHistory.value) { AppState.syncHistory.set(it) }
-            ToggleRow("Chuyển video và tệp qua Wi-Fi", AppState.syncFiles.value) { AppState.syncFiles.set(it) }
-            ToggleRow("Gửi lệnh chạy Agent sang PC", AppState.lanControl.value) { AppState.lanControl.set(it) }
-            ToggleRow("Nhận lệnh chạy Agent từ máy khác", AppState.acceptAgent.value) { AppState.acceptAgent.set(it) }
-            ToggleRow("Clipboard 2 chiều tức thì", AppState.syncClipboard.value) { AppState.syncClipboard.set(it) }
-            ToggleRow("Micro và Camera phụ cho PC", AppState.micCam.value) {
-                AppState.micCam.set(it)
-                if (!it) { AppState.micToPc = false; AppState.camToPc = false }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GBtn("Đồng bộ ngay", {
-                    msg = if (!PcBridge.connected) "Chưa kết nối PC"
-                    else if (AppState.syncKeys.value && PcBridge.requestKeys()) "Đang lấy API key từ PC (xem thẻ Đồng bộ API key)"
-                    else "Đã yêu cầu đồng bộ"
-                }, Modifier.weight(1f), warm = true, size = 10.5f, v = 7.dp)
-                GBtn("Kiểm tra LAN", { msg = if (PcBridge.connected) "LAN ổn định" else "Chưa kết nối PC" }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
-            }
+            LanSceneView(lanNames(), PcBridge.latencyMs)
+            if (!PcBridge.secure) GText("Kết nối chưa mã hóa. Hãy cập nhật GlassAgent trên PC.", size = 13.5f, color = RoseC)
         } else {
-            GText("Chạm Mở rộng để chọn dữ liệu đồng bộ giữa điện thoại và PC.", size = 10f, alpha = 0.65f)
+            if (!PcBridge.wanted) Column(Modifier.fillMaxWidth().padding(vertical = 44.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Lumi(110.dp, LocalGlass.current.light)
+                GText("Chưa nối máy nào", size = 17f, weight = FontWeight.Medium, maxLines = 1)
+            }
+            if (PcBridge.statusMsg.isNotEmpty()) GText(PcBridge.statusMsg, size = 13.5f, sub = true)
+            MainBtn("Quét mã QR", { Pickers.scanQr { json -> if (json != null) PcBridge.connect(ctx, json) } })
+            if (!PcBridge.wanted && AppState.lastPairing.value.isNotBlank()) {
+                GBtn("Nối lại máy lần trước", { PcBridge.connect(ctx, AppState.lastPairing.value) }, Modifier.fillMaxWidth(), size = 14f, v = 10.dp)
+            }
         }
+    }
+    if (!on) {
+        ApartWatch()
+        Fold("Nhập mã PIN") { PinCard() }
+        Fold("Dán mã ghép nối") {
+            var manual by remember { mutableStateOf("") }
+            GlassField(manual, { manual = it }, "Mã ghép nối", Modifier.fillMaxWidth(), mono = true)
+            GBtn("Kết nối", { PcBridge.connect(ctx, manual) }, Modifier.fillMaxWidth(), enabled = manual.isNotBlank(), size = 12.5f, v = 7.dp)
+        }
+    }
+    if (on || PcBridge.commands.isNotEmpty()) RemoteCommandCard()
+    if (on || PcFiles.items.isNotEmpty()) PcFilesCard()
+    if (on) SCard("Dùng chung") {
+        ToggleRow("Micro cho PC", AppState.micToPc) {
+            if (it) Perms.ask?.invoke(Manifest.permission.RECORD_AUDIO) { AppState.micCam.set(true); AppState.micToPc = true } else AppState.micToPc = false
+        }
+        ToggleRow("Máy ảnh cho PC", AppState.camToPc) {
+            if (it) Perms.ask?.invoke(Manifest.permission.CAMERA) { AppState.micCam.set(true); AppState.camToPc = true } else AppState.camToPc = false
+        }
+        if (AppState.pcClipboard.isNotBlank()) GText(AppState.pcClipboard.take(160), size = 13.5f, sub = true, maxLines = 2)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GBtn("Gửi clipboard", {
+                msg = if (ClipboardSyncManager.pushToPc(ClipboardSyncManager.readLocal(ctx))) "Đã gửi clipboard" else "Chưa kết nối PC"
+            }, Modifier.weight(1f), size = 12.5f, v = 7.dp)
+            GBtn("Dán vào Chat", { AppState.composerDraft += AppState.pcClipboard; AppState.settingsOpen = false }, Modifier.weight(1f), enabled = AppState.pcClipboard.isNotBlank(), size = 12.5f, v = 7.dp)
+        }
+        if (msg.isNotEmpty()) GText(msg, size = 12.5f, sub = true)
+    }
+    if (on) Fold("Lấy API Key từ máy khác") {
+        val from = Peer.options(PcBridge.peers, "keys", all = false)
+        var picked by remember { mutableStateOf(Peer.PC) }
+        val source = if (from.any { it.first == picked }) picked else Peer.PC
+        if (from.size > 1) SelectBox(source, from, { picked = it }, Modifier.fillMaxWidth())
+        GBtn(if (PcBridge.keySyncBusy) "Đang lấy..." else if (source == Peer.PC) "Lấy key từ PC" else "Lấy key từ máy đã chọn", { PcBridge.requestKeys(source) }, Modifier.fillMaxWidth(), enabled = !PcBridge.keySyncBusy, size = 12.5f, v = 7.dp)
+        if (PcBridge.keySyncMsg.isNotEmpty()) GText(PcBridge.keySyncMsg, size = 12.5f, sub = true)
+    }
+    Fold("Tùy chọn đồng bộ") {
+        ToggleRow("API Key và Model", AppState.syncKeys.value) { AppState.syncKeys.set(it) }
+        ToggleRow("Lịch sử trò chuyện", AppState.syncHistory.value) { AppState.syncHistory.set(it) }
+        ToggleRow("Ảnh, video và tệp", AppState.syncFiles.value) { AppState.syncFiles.set(it) }
+        ToggleRow("Clipboard hai chiều", AppState.syncClipboard.value) { AppState.syncClipboard.set(it) }
+        ToggleRow("Gửi lệnh sang máy khác", AppState.lanControl.value) { AppState.lanControl.set(it) }
+        ToggleRow("Nhận lệnh từ máy khác", AppState.acceptAgent.value) { AppState.acceptAgent.set(it) }
+        ToggleRow("Micro và máy ảnh cho PC", AppState.micCam.value) {
+            AppState.micCam.set(it)
+            if (!it) { AppState.micToPc = false; AppState.camToPc = false }
+        }
+        GBtn("Đồng bộ ngay", {
+            msg = if (!on) "Chưa kết nối PC" else if (AppState.syncKeys.value && PcBridge.requestKeys()) "Đang lấy API Key từ PC" else "Đã yêu cầu đồng bộ"
+        }, Modifier.fillMaxWidth(), enabled = on, size = 12.5f, v = 7.dp)
     }
 }
 
@@ -530,15 +503,15 @@ internal fun ApartCard(at: PinPairing.Apart, pcName: String, onRetry: () -> Unit
             Lumi(56.dp, p.light, mood = LumiMood.ASK)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 GText("PC và Điện thoại đang ở hai dải mạng khác nhau", size = 13f, weight = FontWeight.Bold, lineHeight = 18f)
-                GText("Hai máy không truyền trực tiếp qua LAN được.", size = 11f, sub = true, lineHeight = 16.5f)
+                GText("Hai máy không truyền trực tiếp qua LAN được.", size = 13f, sub = true, lineHeight = 16.5f)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ApartSide(pcName, at.pc, "Mạng PC dùng lần trước", Modifier.weight(1f))
             ApartSide("Điện thoại này", at.phone.ifEmpty { "Chưa vào Wi-Fi" }, if (at.phone.isEmpty()) "Đang dùng 5G di động" else "Wi-Fi khác", Modifier.weight(1f))
         }
-        GText("Cách sửa: nối điện thoại vào cùng Wi-Fi với PC, không dùng 5G hay Wi-Fi khách.", size = 11f, lineHeight = 16.5f)
-        GBtn("Đã chuyển cùng Wi-Fi · Quét lại", onRetry, Modifier.fillMaxWidth(), warm = true, size = 10.5f, v = 7.dp)
+        GText("Cách sửa: nối điện thoại vào cùng Wi-Fi với PC, không dùng 5G hay Wi-Fi khách.", size = 13f, lineHeight = 16.5f)
+        GBtn("Đã chuyển cùng Wi-Fi · Quét lại", onRetry, Modifier.fillMaxWidth(), warm = true, size = 12.5f, v = 7.dp)
     }
 }
 
@@ -550,9 +523,9 @@ private fun ApartSide(name: String, address: String, note: String, modifier: Mod
         modifier.background(p.unselFill, shape).border(1.dp, p.unselBorder, shape).padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        GText(name, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
-        GText(address, size = 11f, mono = address.first().isDigit(), maxLines = 1)
-        GText(note, size = 10f, sub = true, maxLines = 1)
+        GText(name, size = 13f, weight = FontWeight.SemiBold, maxLines = 1)
+        GText(address, size = 13f, mono = address.first().isDigit(), maxLines = 1)
+        GText(note, size = 12f, sub = true, maxLines = 1)
     }
 }
 
@@ -566,16 +539,15 @@ private fun PinCard() {
     var msg by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val at = PinPairing.parseAddress(host)
-    SCard("Nhập địa chỉ và mã PIN") {
-        GText("Khi không quét được QR: trên PC mở Kết nối điện thoại, bấm \"Tạo mã PIN để nhập tay\" rồi nhập hai dòng PC hiện ra.", size = 10f, alpha = 0.7f)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GlassField(host, { host = it.trim(); msg = "" }, "Địa chỉ, ví dụ 192.168.1.42", Modifier.weight(1.7f), mono = true)
+            GlassField(host, { host = it.trim(); msg = "" }, "Địa chỉ PC hiện ra", Modifier.weight(1.7f), mono = true)
             GlassField(pin, { pin = it.filter(Char::isDigit).take(6); msg = "" }, "Mã PIN", Modifier.weight(1f), mono = true, number = true)
         }
         at?.let { PinPairing.otherNetwork(it.host) }?.let {
-            GText("Điện thoại đang ở mạng $it, khác mạng của PC. Hãy nối cả hai vào cùng một Wi-Fi.", size = 10.5f, sub = true, lineHeight = 15f)
+            GText("Điện thoại đang ở mạng $it, khác mạng của PC. Hãy nối cả hai vào cùng một Wi-Fi.", size = 12.5f, sub = true, lineHeight = 15f)
         }
-        if (msg.isNotEmpty()) GText(msg, size = 10.5f, sub = true, lineHeight = 15f)
+        if (msg.isNotEmpty()) GText(msg, size = 12.5f, sub = true, lineHeight = 15f)
         GBtn(if (busy) "Đang kết nối..." else "Kết nối bằng mã PIN", {
             if (at != null) {
                 busy = true
@@ -587,16 +559,13 @@ private fun PinCard() {
                     busy = false
                 }
             }
-        }, Modifier.fillMaxWidth(), enabled = at != null && pin.length == 6 && !busy, warm = true, size = 10.5f, v = 7.dp)
+        }, Modifier.fillMaxWidth(), enabled = at != null && pin.length == 6 && !busy, warm = true, size = 12.5f, v = 7.dp)
     }
 }
 
 @Composable
 internal fun PermRow(label: String, ok: Boolean, onFix: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        GText(label, modifier = Modifier.weight(1f).padding(end = 10.dp), size = 11.5f, weight = FontWeight.Medium, maxLines = 2)
-        GSwitch(ok) { if (!ok) onFix() else onFix() }
-    }
+    ToggleRow(label, ok) { onFix() }
 }
 
 internal fun batteryOk(ctx: android.content.Context): Boolean {
@@ -617,14 +586,33 @@ internal fun openBatterySettings(ctx: android.content.Context) {
     }
 }
 
+/** Một quyền Android mà app dùng tới. */
+internal class Right(val name: String, val ok: Boolean, val fix: () -> Unit)
+
+internal fun rights(ctx: android.content.Context): List<Right> = buildList {
+    fun granted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
+    add(Right("Trợ năng", GlassAccessibilityService.isEnabled(ctx)) { Pickers.openAccessibility() })
+    add(Right("Hiển thị trên ứng dụng khác", Settings.canDrawOverlays(ctx)) { Pickers.requestOverlay() })
+    if (Build.VERSION.SDK_INT >= 30) add(Right("Tệp trong máy", Environment.isExternalStorageManager()) { Pickers.requestAllFiles() })
+    add(Right("Micro", granted(Manifest.permission.RECORD_AUDIO)) { Perms.ask?.invoke(Manifest.permission.RECORD_AUDIO) {} })
+    add(Right("Máy ảnh", granted(Manifest.permission.CAMERA)) { Perms.ask?.invoke(Manifest.permission.CAMERA) {} })
+    if (Build.VERSION.SDK_INT >= 33) add(Right("Thông báo", granted(Manifest.permission.POST_NOTIFICATIONS)) { Pickers.requestNotifications() })
+    if (Build.VERSION.SDK_INT >= 31) {
+        val am = ctx.getSystemService(android.content.Context.ALARM_SERVICE) as android.app.AlarmManager
+        add(Right("Báo thức chính xác", am.canScheduleExactAlarms()) { Pickers.requestExactAlarm() })
+    }
+    add(Right("Chạy nền, không bị tối ưu pin", batteryOk(ctx)) { openBatterySettings(ctx) })
+}
+
 @Composable
-private fun VendorGuideCard() {
+fun PermTab() {
     val ctx = LocalContext.current
+    AppState.permTick
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { rights(ctx).forEach { PermRow(it.name, it.ok, it.fix) } }
     val maker = Build.MANUFACTURER ?: ""
-    SCard("Giữ app chạy nền trên " + maker.replaceFirstChar { it.uppercase() }) {
-        com.glassagent.android.agent.VendorGuide.steps(maker).forEachIndexed { i, st ->
-            GText((i + 1).toString() + ". " + st, size = 10.5f)
-        }
+    Fold("Giữ app chạy nền trên " + maker.replaceFirstChar { it.uppercase() }) {
+        val more = if (maker.lowercase() in setOf("xiaomi", "poco", "redmi")) listOf("Mở Thông tin ứng dụng, Quyền khác, bật Hiển thị cửa sổ bật lên khi chạy trong nền để phím âm lượng gọi được trợ lý.") else emptyList()
+        (com.glassagent.android.agent.VendorGuide.steps(maker) + more).forEachIndexed { i, st -> GText("${i + 1}. $st", size = 13.5f, lineHeight = 18f) }
         GBtn("Mở cài đặt pin của app", {
             try {
                 ctx.startActivity(
@@ -633,35 +621,6 @@ private fun VendorGuideCard() {
                 )
             } catch (_: Exception) {
             }
-        }, Modifier.fillMaxWidth(), size = 10.5f, v = 7.dp)
+        }, Modifier.fillMaxWidth(), size = 12.5f, v = 7.dp)
     }
-}
-
-@Composable
-fun PermTab() {
-    val ctx = LocalContext.current
-    AppState.permTick
-    fun granted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
-    SCard("Quyền hệ thống") {
-        PermRow("Dịch vụ Trợ năng (Accessibility)", GlassAccessibilityService.isEnabled(ctx)) { Pickers.openAccessibility() }
-        PermRow("Hiển thị trên ứng dụng khác", Settings.canDrawOverlays(ctx)) { Pickers.requestOverlay() }
-        if (Build.VERSION.SDK_INT >= 30) {
-            PermRow("Lưu và sửa tệp bộ nhớ máy", Environment.isExternalStorageManager()) { Pickers.requestAllFiles() }
-        }
-        PermRow("Micro", granted(Manifest.permission.RECORD_AUDIO)) { Perms.ask?.invoke(Manifest.permission.RECORD_AUDIO) {} }
-        PermRow("Camera", granted(Manifest.permission.CAMERA)) { Perms.ask?.invoke(Manifest.permission.CAMERA) {} }
-        if (Build.VERSION.SDK_INT >= 33) {
-            PermRow("Thông báo", granted(Manifest.permission.POST_NOTIFICATIONS)) { Pickers.requestNotifications() }
-        }
-        if (Build.VERSION.SDK_INT >= 31) {
-            val am = ctx.getSystemService(android.content.Context.ALARM_SERVICE) as android.app.AlarmManager
-            PermRow("Báo thức chính xác", am.canScheduleExactAlarms()) { Pickers.requestExactAlarm() }
-        }
-        PermRow("Không bị tối ưu pin (chạy nền ổn định)", batteryOk(ctx)) { openBatterySettings(ctx) }
-        Divider()
-        ToggleRow("Nhịp chạm tự nhiên (±8 px)", AppState.naturalTap.value) { AppState.naturalTap.set(it) }
-        ToggleRow("Xin duyệt trước khi Đăng", AppState.askBeforePost.value) { AppState.askBeforePost.set(it) }
-        GText("Mọi thao tác nhạy cảm như tiền, mật khẩu, OTP luôn bị khóa cứng và không thể bỏ qua.", size = 10f, alpha = 0.65f)
-    }
-    VendorGuideCard()
 }

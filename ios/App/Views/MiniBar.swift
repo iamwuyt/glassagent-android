@@ -94,15 +94,17 @@ struct MiniBar: View {
 
     private var full: some View {
         HStack(alignment: .top, spacing: 12) {
-            ring(76)
+            ring(60)
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(card.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                     Spacer(minLength: 4)
                     clock
                 }
-                Text([run.device, card.stepText].filter { !$0.isEmpty }.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                Text(card.line).font(.footnote).lineLimit(card.phase == .asking ? 4 : 2).frame(maxWidth: .infinity, alignment: .leading)
+                Text(run.device).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                // Câu xin phép phải đọc được trọn vẹn, không cắt.
+                Text(card.line).font(card.phase == .asking ? .subheadline.weight(.semibold) : .footnote).foregroundStyle(card.phase == .asking ? .primary : .secondary)
+                    .lineLimit(card.phase == .asking ? nil : 2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 if card.phase != .asking { Wave(active: card.phase == .working).frame(height: 14) }
                 buttons
             }
@@ -130,14 +132,14 @@ struct MiniBar: View {
     }
 
     private func button(_ title: String, _ action: RunAction, main: Bool = false) -> some View {
-        small(title, main: main, deny: action == .deny) { link.control(run.id, action) }
+        small(title, main: main) { link.control(run.id, action) }
     }
 
-    private func small(_ title: String, main: Bool, deny: Bool = false, _ action: @escaping () -> Void) -> some View {
+    private func small(_ title: String, main: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title).font(.footnote.weight(.semibold)).lineLimit(1).padding(.horizontal, 14).frame(height: 36)
-                .foregroundStyle(main ? Color.white : deny ? (light ? Color(hex: 0x991B1B) : Color(hex: 0xFECACA)) : Color.primary)
-                .background(main ? AnyShapeStyle(Color.lumiAllow) : deny ? AnyShapeStyle(Color(hex: 0xEF4444).opacity(0.16)) : AnyShapeStyle(Color.primary.opacity(0.08)), in: Capsule())
+                .foregroundStyle(main ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
+                .background(main ? Color.lumiDeep : .clear, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

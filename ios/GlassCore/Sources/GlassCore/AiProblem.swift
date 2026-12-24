@@ -35,7 +35,7 @@ public struct AiProblem: Equatable, Sendable {
 
     public static func of(_ error: Error, now: Date = Date()) -> AiProblem {
         if error is NoKeyError {
-            return AiProblem(kind: .noKey, title: "Chưa có key AI nào", body: "Dán một key vào ô bên dưới để bắt đầu. Groq và Gemini có gói miễn phí.", provider: "groq")
+            return AiProblem(kind: .noKey, title: "Chưa có key AI nào", body: "Groq và Gemini có gói miễn phí.", provider: "groq")
         }
         var causes = (error as? AllKeysFailedError)?.causes ?? []
         if causes.isEmpty { causes = [.init(provider: "", error: error)] }
@@ -56,18 +56,18 @@ public struct AiProblem: Equatable, Sendable {
             let wait = same.compactMap { ($0.error as? ApiError)?.retryAfter }.min()
             return AiProblem(
                 kind: kind, title: who.map { "\($0) đã hết lượt dùng" } ?? "Các nguồn AI đều đã hết lượt",
-                body: "Lumi giữ nguyên cuộc trò chuyện. Bạn có thể thêm một key khác hoặc chờ có lượt mới." + others,
+                body: "Thêm key khác hoặc chờ có lượt mới." + others,
                 provider: first, retryAt: wait.map { now.addingTimeInterval($0) }
             )
         case .auth:
             return AiProblem(
                 kind: kind, title: who.map { "Key \($0) không dùng được" } ?? "Các key đều không dùng được",
-                body: "Key có thể đã hết hạn, bị thu hồi hoặc dán thiếu ký tự. Dán key mới rồi kiểm tra." + others, provider: first
+                body: "Key đã hết hạn, bị thu hồi hoặc dán thiếu ký tự." + others, provider: first
             )
         case .busy:
-            return AiProblem(kind: kind, title: "\(who ?? "Các nguồn AI") đang quá tải", body: "Máy chủ của hãng đang bận, thường chỉ vài phút là hết." + others, provider: first)
+            return AiProblem(kind: kind, title: "\(who ?? "Các nguồn AI") đang quá tải", body: "Thường vài phút là hết." + others, provider: first)
         case .network:
-            return AiProblem(kind: kind, title: "Mất kết nối tới máy chủ AI", body: "Lumi giữ nguyên yêu cầu và tự thử lại. Bạn nên kiểm tra Wi-Fi hoặc dữ liệu di động.")
+            return AiProblem(kind: kind, title: "Mất kết nối tới máy chủ AI", body: "Lumi đang tự thử lại. Bạn kiểm tra mạng nhé.")
         case .other, .noKey:
             return AiProblem(kind: .other, title: "Lumi chưa trả lời được", body: friendly(same[0].error), provider: first)
         }

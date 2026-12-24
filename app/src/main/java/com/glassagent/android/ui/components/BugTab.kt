@@ -58,29 +58,29 @@ fun BugTab() {
     val state by BugReports.state.collectAsState()
     var note by remember { mutableStateOf<Note?>(null) }
     WriteCard(note) { note = it }
-    if (!state.connected) ConnectCard { note = Note("Đã nối kho ${BugReports.state.value.repo}.", true) }
+    if (!state.connected) Fold("Nối kho góp ý, làm một lần") { ConnectCard { note = Note("Đã nối kho ${BugReports.state.value.repo}.", true) } }
     if (state.connected || state.waiting.isNotEmpty() || state.sent.isNotEmpty()) {
-        SCard("Đã gửi và đang chờ") {
+        SCard("Đã viết") {
             for (w in state.waiting) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
-                        GText("Chờ gửi: ${w.title}", size = 11.5f, weight = FontWeight.Medium, maxLines = 2)
-                        if (w.error.isNotEmpty()) GText(w.error, size = 10f, sub = true)
+                        GText("Chờ gửi: ${w.title}", size = 13.5f, weight = FontWeight.Medium, maxLines = 2)
+                        if (w.error.isNotEmpty()) GText(w.error, size = 12f, sub = true)
                     }
-                    GBtn("Bỏ", { BugReports.discard(ctx, w.id) }, size = 10f, h = 9.dp, v = 4.dp)
+                    GBtn("Bỏ", { BugReports.discard(ctx, w.id) }, size = 12f, h = 9.dp, v = 4.dp)
                 }
             }
             if (state.connected && state.waiting.isNotEmpty()) Retry()
             for (s in state.sent) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GText("Đã gửi: ${s.title}", Modifier.weight(1f), size = 11.5f, maxLines = 2)
-                    GBtn("Xem", { open(ctx, web(s.url)) }, size = 10f, h = 9.dp, v = 4.dp)
+                    GText("Đã gửi: ${s.title}", Modifier.weight(1f), size = 13.5f, maxLines = 2)
+                    GBtn("Xem", { open(ctx, web(s.url)) }, size = 12f, h = 9.dp, v = 4.dp)
                 }
             }
             if (state.connected) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GText("Đang gửi vào kho riêng tư ${state.repo}.", Modifier.weight(1f), size = 10f, sub = true)
-                    GBtn("Ngắt kho", { BugReports.disconnect(ctx) }, size = 10f, h = 9.dp, v = 4.dp)
+                    GText("Đang gửi vào kho riêng tư ${state.repo}.", Modifier.weight(1f), size = 12f, sub = true)
+                    GBtn("Ngắt kho", { BugReports.disconnect(ctx) }, size = 12f, h = 9.dp, v = 4.dp)
                 }
             }
         }
@@ -97,14 +97,14 @@ private fun WriteCard(note: Note?, setNote: (Note?) -> Unit) {
     val logged by produceState<String?>(null, session) {
         value = withContext(Dispatchers.IO) { RunLog.latestOf(ctx, session)?.let { RunLog.load(ctx, it)?.label } }
     }
-    SCard("Báo lỗi hoặc góp ý") {
+    SCard("") {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OptionBtn("Lỗi", !d.idea, { BugReports.draft = d.copy(idea = false) }, Modifier.weight(1f))
             OptionBtn("Góp ý", d.idea, { BugReports.draft = d.copy(idea = true) }, Modifier.weight(1f))
         }
         GlassField(
             d.text, { BugReports.draft = BugReports.draft.copy(text = it.take(BugReports.MAX_TEXT)) },
-            if (d.idea) "Bạn muốn thêm hay đổi điều gì?" else "Bạn đang làm gì, thấy gì sai, và mong nó chạy thế nào?",
+            if (d.idea) "Bạn muốn thêm hay đổi điều gì?" else "Bạn đang làm gì, thấy gì sai?",
             Modifier.fillMaxWidth().heightIn(min = 92.dp), singleLine = false,
         )
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -115,13 +115,13 @@ private fun WriteCard(note: Note?, setNote: (Note?) -> Unit) {
                         val uris = PickActivity.source(ctx, Pick.IMAGES)
                         if (uris.isNotEmpty()) setNote(BugReports.addImages(ctx, uris)?.let { Note(it) })
                     }
-                }, enabled = !busy, size = 11f, h = 14.dp, v = 9.dp)
+                }, enabled = !busy, size = 13f, h = 14.dp, v = 9.dp)
             }
         }
-        GText("Che số tài khoản và mật khẩu trong ảnh trước khi gửi nhé.", size = 10f, sub = true)
-        logged?.let { label -> ToggleRow("Kèm nhật ký của việc gần nhất: $label", d.withLog) { BugReports.draft = d.copy(withLog = it) } }
+        GText("Nhớ che mật khẩu và số tài khoản trong ảnh.", size = 12f, sub = true)
+        logged?.let { label -> ToggleRow("Kèm nhật ký: $label", d.withLog) { BugReports.draft = d.copy(withLog = it) } }
         note?.let { Tell(it) }
-        GBtn(
+        MainBtn(
             if (busy) "Đang gửi..." else "Gửi",
             {
                 busy = true
@@ -137,7 +137,7 @@ private fun WriteCard(note: Note?, setNote: (Note?) -> Unit) {
                     busy = false
                 }
             },
-            Modifier.fillMaxWidth(), warm = true, enabled = !busy && d.text.isNotBlank(), size = 12f, weight = FontWeight.Bold, v = 9.dp,
+            enabled = !busy && d.text.isNotBlank(),
         )
     }
 }
@@ -151,15 +151,15 @@ private fun ConnectCard(onDone: () -> Unit) {
     var repo by remember { mutableStateOf(BugReports.REPO) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    SCard("Nối kho góp ý trên GitHub (làm một lần)") {
-        GText("Đã nối trên PC rồi thì chỉ cần bấm Đồng bộ API key ở trang Kết nối PC LAN, không phải làm lại các bước dưới đây.", size = 10.5f, sub = true)
+    SCard("") {
+        GText("Đã nối trên PC thì vào Thiết bị, bấm Lấy key từ PC là xong.", size = 12.5f, sub = true)
         Step("1. Tạo kho ${BugReports.REPO}, nhớ chọn Private để không ai khác xem được ảnh.", "Tạo kho") {
             open(ctx, web("https://github.com/new?name=${BugReports.REPO}&visibility=private"))
         }
         Step("2. Tạo mã truy cập: chọn Only select repositories và đúng kho vừa tạo, rồi thêm quyền Contents: Read and write.", "Tạo mã") {
             open(ctx, web("https://github.com/settings/personal-access-tokens/new"))
         }
-        GText("3. Dán mã vào đây. Mã chỉ nằm trên các máy của bạn.", size = 11f)
+        GText("3. Dán mã vào đây. Mã chỉ nằm trên các máy của bạn.", size = 13f)
         GlassField(token, { token = it; error = "" }, "github_pat_...", Modifier.fillMaxWidth(), password = true, mono = true)
         GlassField(repo, { repo = it; error = "" }, "Tên kho", Modifier.fillMaxWidth())
         if (error.isNotEmpty()) Tell(Note(error))
@@ -177,7 +177,7 @@ private fun ConnectCard(onDone: () -> Unit) {
                     busy = false
                 }
             },
-            Modifier.fillMaxWidth(), warm = true, enabled = !busy && token.isNotBlank(), size = 11.5f, weight = FontWeight.Bold, v = 8.dp,
+            Modifier.fillMaxWidth(), enabled = !busy && token.isNotBlank(), size = 13.5f, weight = FontWeight.Bold, v = 8.dp,
         )
     }
 }
@@ -185,8 +185,8 @@ private fun ConnectCard(onDone: () -> Unit) {
 @Composable
 private fun Step(text: String, button: String, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GText(text, Modifier.weight(1f), size = 11f)
-        GBtn(button, onClick, size = 10f, h = 9.dp, v = 5.dp)
+        GText(text, Modifier.weight(1f), size = 13f)
+        GBtn(button, onClick, size = 12f, h = 9.dp, v = 5.dp)
     }
 }
 
@@ -201,14 +201,14 @@ private fun Retry() {
             BugReports.flush(ctx)
             busy = false
         }
-    }, Modifier.fillMaxWidth(), enabled = !busy, size = 11f, v = 7.dp)
+    }, Modifier.fillMaxWidth(), enabled = !busy, size = 13f, v = 7.dp)
 }
 
 @Composable
 private fun Tell(note: Note) {
     val light = LocalGlass.current.light
     val color = if (note.ok) (if (light) Color(0xFF047857) else Color(0xFF6EE7B7)) else (if (light) Color(0xFFBE123C) else Color(0xFFFDA4AF))
-    GText(note.text, size = 11f, color = color, lineHeight = 16f)
+    GText(note.text, size = 13f, color = color, lineHeight = 16f)
 }
 
 @Composable
@@ -222,6 +222,6 @@ private fun Shot(file: File) {
         Box(
             Modifier.align(Alignment.TopEnd).padding(2.dp).size(20.dp).background(Color(0xB30F172A), CircleShape).clip(CircleShape).tap { BugReports.removeImage(file) },
             contentAlignment = Alignment.Center,
-        ) { GText("✕", size = 10f, color = Color.White, maxLines = 1) }
+        ) { CloseGlyph(size = 8.dp, color = Color.White, name = "Bỏ ảnh này") }
     }
 }

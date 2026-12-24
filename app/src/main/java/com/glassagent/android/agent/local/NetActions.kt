@@ -110,7 +110,7 @@ internal val netPlans: Map<String, LocalPlanner> = mapOf(
         else Plan("Ngắt kết nối và quên máy tính đã ghép. Muốn nối lại phải quét mã QR mới. Việc này không hoàn tác được.") {
             PcBridge.disconnect()
             AppState.lastPairing.set("")
-            LocalReply("Đã ngắt mọi kết nối. Muốn nối lại, bạn quét mã QR ở mục Kết nối PC.")
+            LocalReply("Đã ngắt mọi kết nối. Muốn nối lại, bạn quét mã QR ở mục Thiết bị.")
         }
     },
 )

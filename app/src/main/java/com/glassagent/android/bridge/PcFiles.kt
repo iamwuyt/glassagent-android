@@ -174,7 +174,7 @@ object PcFiles {
         if (!seen.add(id)) return
         if (!AppState.syncFiles.value) {
             AppState.log("PC", "$fromName muốn gửi ảnh, video nhưng đang tắt Chuyển video và tệp qua Wi-Fi")
-            scope.launch { report(ep, id, "error", "Điện thoại đang tắt \"Chuyển video và tệp qua Wi-Fi\" (tab Kết nối PC).") }
+            scope.launch { report(ep, id, "error", "Điện thoại đang tắt \"Chuyển video và tệp qua Wi-Fi\" (mục Thiết bị).") }
             return
         }
         val item = FileItem(id, false, FileTransferHttp.cleanName(p.optString("name", ""), mime), mime, size, peerName = fromName)

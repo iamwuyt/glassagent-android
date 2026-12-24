@@ -14,6 +14,7 @@ struct AssistantView: View {
         case .listening: return "Đang nghe…"
         case .thinking: return "Đang nghĩ…"
         case .working: return "Đang chờ máy kia"
+        case .ask: return "Chạm vào Lumi để trả lời: đúng rồi, hủy, hoặc hỏi AI"
         case .answer, .problem: return "Chạm vào Lumi để nói tiếp"
         }
     }
@@ -75,7 +76,7 @@ struct AssistantView: View {
         switch assistant.phase {
         case .listening: return .voice
         case .thinking, .working: return .think
-        case .problem: return .ask
+        case .problem, .ask: return .ask
         case .idle, .answer: return nil
         }
     }

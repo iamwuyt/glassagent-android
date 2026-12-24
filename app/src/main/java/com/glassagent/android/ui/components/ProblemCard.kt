@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,37 +45,30 @@ fun ProblemCard(sid: String, pending: PendingProblem) {
     val pr = pending.problem
     val needsKey = pr.kind == AiProblem.Kind.AUTH || pr.kind == AiProblem.Kind.NO_KEY
     var keyOpen by remember(pending) { mutableStateOf(needsKey) }
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp).glassPanel(RoundedCornerShape(18.dp)).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Lumi(56.dp, p.light, mood = if (pr.kind == AiProblem.Kind.NETWORK || pr.kind == AiProblem.Kind.BUSY) LumiMood.CURIOUS else LumiMood.ASK)
+    Column(Modifier.padding(vertical = 6.dp).askSurface(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Lumi(44.dp, p.light, mood = if (pr.kind == AiProblem.Kind.NETWORK || pr.kind == AiProblem.Kind.BUSY) LumiMood.CURIOUS else LumiMood.ASK)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                GText(pr.title, size = 13f, weight = FontWeight.Bold, lineHeight = 18f)
-                GText(pr.body, size = 11f, sub = true, lineHeight = 16.5f)
+                GText(pr.title, size = 16f, weight = FontWeight.SemiBold, lineHeight = 22f)
+                GText(pr.body, size = 14f, sub = true, lineHeight = 20f)
             }
         }
         if (pr.retryAt > 0) Fact("Có lượt mới lúc", clock(pr.retryAt))
         if (pending.autoAt > 0) Countdown(pending.autoAt)
         if (keyOpen) {
-            NewKey(pr.provider.ifEmpty { "groq" }, pending.again.takeIf { pending.retry != null }) { ChatController.retry(sid) }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (pr.kind == AiProblem.Kind.QUOTA) {
-                    GBtn("Thêm key khác", { keyOpen = true }, Modifier.weight(1f), warm = true, size = 11.5f, weight = FontWeight.Bold, v = 9.dp)
-                } else if (pending.retry != null) {
-                    GBtn(if (pending.autoAt > 0) "Thử lại ngay" else pending.again, { ChatController.retry(sid) }, Modifier.weight(1f), warm = true, size = 11.5f, weight = FontWeight.Bold, v = 9.dp)
-                }
-            }
+            NewKey(pr.provider.ifEmpty { "groq" }) { ChatController.retry(sid) }
+        } else if (pr.kind == AiProblem.Kind.QUOTA) {
+            MainBtn("Thêm key khác", { keyOpen = true })
+        } else if (pending.retry != null) {
+            MainBtn(if (pending.autoAt > 0) "Thử lại ngay" else pending.again, { ChatController.retry(sid) })
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth()) {
             if (pending.retry != null && (keyOpen || pr.kind == AiProblem.Kind.QUOTA)) {
-                GBtn(pending.again, { ChatController.retry(sid) }, Modifier.weight(1f), size = 11f, v = 7.dp)
+                QuietBtn(pending.again, { ChatController.retry(sid) }, Modifier.weight(1f))
             } else if (pr.kind == AiProblem.Kind.BUSY || pr.kind == AiProblem.Kind.OTHER) {
-                GBtn("Thêm key khác", { keyOpen = true }, Modifier.weight(1f), size = 11f, v = 7.dp)
+                QuietBtn("Thêm key khác", { keyOpen = true }, Modifier.weight(1f))
             }
-            GBtn("Để sau", { ChatController.dismissProblem(sid) }, Modifier.weight(1f), size = 11f, v = 7.dp)
+            QuietBtn("Để sau", { ChatController.dismissProblem(sid) }, Modifier.weight(1f))
         }
     }
 }
@@ -84,8 +76,8 @@ fun ProblemCard(sid: String, pending: PendingProblem) {
 @Composable
 private fun Fact(name: String, value: String) {
     Row(Modifier.fillMaxWidth()) {
-        GText(name, Modifier.weight(1f), size = 11f, sub = true, maxLines = 1)
-        GText(value, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
+        GText(name, Modifier.weight(1f), size = 14f, sub = true, maxLines = 1)
+        GText(value, size = 14f, weight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -103,7 +95,7 @@ private fun Countdown(at: Long) {
 
 /** Dán key mới, kiểm tra ngay tại chỗ, đạt thì lưu và làm tiếp việc đang dở. */
 @Composable
-private fun NewKey(provider: String, again: String?, onSaved: () -> Unit) {
+private fun NewKey(provider: String, onSaved: () -> Unit) {
     val scope = rememberCoroutineScope()
     var pick by remember { mutableStateOf(provider) }
     var key by remember { mutableStateOf("") }
@@ -112,14 +104,14 @@ private fun NewKey(provider: String, again: String?, onSaved: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             listOf("groq", "gemini", "deepseek", "anthropic").forEach { id ->
-                OptionBtn(ProviderRouter.providerLabel(id), pick == id, { pick = id; error = "" }, Modifier.weight(1f), size = 10f, v = 6.dp)
+                OptionBtn(ProviderRouter.providerLabel(id), pick == id, { pick = id; error = "" }, Modifier.weight(1f), size = 12f, v = 8.dp)
             }
         }
         GlassField(key, { key = it; error = ""; KeyHints.guess(it)?.let { g -> pick = g } }, "Dán key ${ProviderRouter.providerLabel(pick)} vào đây", Modifier.fillMaxWidth(), password = true, mono = true)
-        if (error.isNotEmpty()) GText(error, size = 10.5f, color = if (LocalGlass.current.light) androidx.compose.ui.graphics.Color(0xFFBE123C) else androidx.compose.ui.graphics.Color(0xFFFDA4AF), lineHeight = 15f)
+        if (error.isNotEmpty()) GText(error, size = 13f, color = if (LocalGlass.current.light) androidx.compose.ui.graphics.Color(0xFFBE123C) else androidx.compose.ui.graphics.Color(0xFFFDA4AF), lineHeight = 18.5f)
         val ready = key.isNotBlank() && !busy
-        GBtn(
-            if (busy) "Đang kiểm tra..." else if (again != null) "Kiểm tra key và ${again.replaceFirstChar { it.lowercase() }}" else "Kiểm tra và lưu key",
+        MainBtn(
+            if (busy) "Đang kiểm tra..." else "Dùng key này",
             {
                 busy = true
                 scope.launch {
@@ -132,7 +124,7 @@ private fun NewKey(provider: String, again: String?, onSaved: () -> Unit) {
                     } else error = r.error.ifBlank { "Key chưa dùng được." }
                 }
             },
-            Modifier.fillMaxWidth(), warm = true, enabled = ready, size = 11.5f, weight = FontWeight.Bold, v = 9.dp,
+            enabled = ready,
         )
     }
 }

@@ -22,6 +22,12 @@ class MiscPureTest {
         assertEquals("night", Greetings.slotOf(2))
     }
 
+    @Test fun greetingsFitOneLine() {
+        for (g in Greetings.morning + Greetings.afternoon + Greetings.evening + Greetings.night) {
+            assertTrue(g, "{name}" in g && g.replace("{name}", "Quýt").length <= 30)
+        }
+    }
+
     @Test fun greetingUsesName() {
         val g = Greetings.pick("Quýt", "morning", 0)
         assertFalse(g.contains("{name}"))

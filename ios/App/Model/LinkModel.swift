@@ -463,7 +463,7 @@ final class LinkModel {
         guard app.settings.acceptCommands else { return reply(.rejected, "iPhone đang tắt nhận lệnh từ máy khác.") }
         guard !prompt.isEmpty else { return reply(.rejected, "Lệnh trống.") }
         if local {
-            // Việc nhờ máy khác thì không nhận từ xa, nếu không hai máy sẽ gọi qua gọi lại.
+            // Việc nhờ máy khác thì không nhận từ xa, nếu không hai máy sẽ gọi qua gọi lại. Máy ra lệnh đã hỏi lại người dùng rồi nên không hỏi nữa.
             guard let m = app.local.actions?.match(prompt), !m.lan || m.op == "here" else { return reply(.rejected, "Máy này không có lệnh đó trong bộ lệnh tại máy.") }
             notice = "\(name): \(m.name)"
             Task {
@@ -475,7 +475,7 @@ final class LinkModel {
         reply(.running, "")
         notice = "\(name) ra lệnh: \(prompt)"
         Task {
-            let r = await app.assistant.perform(prompt, allowRemote: false)
+            let r = await app.assistant.perform(prompt, allowRemote: false) { reply(.approval, $0.text) }
             reply(r.ok ? .done : .error, r.text)
         }
     }

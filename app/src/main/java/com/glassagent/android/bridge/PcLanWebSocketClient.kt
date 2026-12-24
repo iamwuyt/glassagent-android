@@ -435,7 +435,7 @@ object PcBridge {
         val out = JSONObject().put("source", "android")
         val refuse = when {
             endpoint?.secure != true -> "Kết nối chưa mã hóa nên điện thoại không gửi API key. Hãy cập nhật GlassAgent trên PC rồi kết nối lại."
-            !AppState.syncKeys.value -> "Điện thoại đang tắt đồng bộ \"API Key và Model\" (tab Kết nối PC > Tùy chọn đồng bộ LAN)."
+            !AppState.syncKeys.value -> "Điện thoại đang tắt đồng bộ \"API Key và Model\" (mục Thiết bị > Tùy chọn đồng bộ LAN)."
             else -> null
         }
         if (refuse != null) {
@@ -464,7 +464,7 @@ object PcBridge {
         }
         if (!AppState.lanControl.value || !AppState.acceptAgent.value) {
             AppState.log("PC", "Bỏ qua lệnh Agent từ $name vì đang tắt Nhận lệnh Agent")
-            report?.invoke("rejected", "Điện thoại đang tắt Nhận lệnh Agent (tab Kết nối PC).")
+            report?.invoke("rejected", "Điện thoại đang tắt Nhận lệnh Agent (mục Thiết bị).")
             return
         }
         if (p.optBoolean("local", false)) {

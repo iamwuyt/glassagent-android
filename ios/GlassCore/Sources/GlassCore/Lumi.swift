@@ -200,45 +200,45 @@ public enum DaySlot: String, CaseIterable, Sendable {
     }
 }
 
-/// Câu chào ở màn hình chính, cùng danh sách với bản Android (data/Greetings.kt).
+/// 30 câu chào ngắn ở màn hình chính, giống hệt bản Android (data/Greetings.kt) và PC (lumi/looks.js).
 public enum Greetings {
     static let morning = [
-        "Chào buổi sáng {name}, hôm nay mình bắt đầu từ việc nào trước?",
-        "Sáng nay {name} muốn ưu tiên việc gì trước?",
-        "Chào sáng tốt lành {name}, mọi công cụ đã sẵn sàng",
-        "{name} ơi, mở đầu buổi sáng thật mượt nào",
-        "Một buổi sáng tràn năng lượng cùng {name}",
-        "Chào {name}, sáng nay có kế hoạch gì mới không?",
-        "Khởi động nhẹ nhàng rồi vào việc thôi {name}",
-        "Chào buổi sáng {name}, bắt đầu ngày mới thật gọn nhé",
+        "Chào buổi sáng, {name}",
+        "Sáng nay làm gì trước, {name}?",
+        "{name} ơi, vào việc thôi",
+        "Một ngày mới, {name}",
+        "Sáng nay có gì mới, {name}?",
+        "Chúc {name} buổi sáng vui",
+        "Lumi sẵn sàng rồi, {name}",
+        "Bắt đầu nhẹ nhàng nhé, {name}",
     ]
     static let afternoon = [
-        "Buổi chiều vui vẻ nhé {name}, Lumi luôn sẵn sàng khi bạn cần.",
-        "Chiều nay {name} cần mình phụ một tay việc gì?",
-        "Giữ nhịp thật tốt cho buổi chiều nhé {name}",
-        "Chào {name}, chiều nay tập trung hoàn thành mục tiêu nào?",
-        "{name} ơi, xử lý gọn nốt đầu việc chiều nay nhé",
-        "Một buổi chiều thật hiệu quả cùng {name}",
-        "Chào {name}, mọi ý tưởng chiều nay bắt đầu từ đây",
-        "Sẵn sàng tăng tốc buổi chiều cùng {name}",
+        "Chào buổi chiều, {name}",
+        "Chiều nay làm gì, {name}?",
+        "{name} ơi, làm tiếp nhé",
+        "Giữ nhịp tốt nhé, {name}",
+        "Lumi phụ gì được, {name}?",
+        "Chúc {name} buổi chiều vui",
+        "Còn việc nào nữa, {name}?",
+        "Làm gọn rồi nghỉ, {name}",
     ]
     static let evening = [
-        "Chào buổi tối {name}, cần Lumi phụ việc gì không?",
-        "Tối nay {name} muốn tổng kết hay lên lịch cho ngày mai?",
-        "Chào {name}, một buổi tối thật thư thái và gọn việc",
-        "{name} ơi, để Lumi phụ bạn nốt phần việc tối nay nhé",
-        "Chào buổi tối {name}, mình đang lắng nghe bạn đây",
-        "Tối nay {name} có ý tưởng nào muốn thử nhanh không?",
-        "Khép lại ngày thật êm và hiệu quả nhé {name}",
+        "Chào buổi tối, {name}",
+        "Tối nay làm gì, {name}?",
+        "{name} ơi, Lumi nghe đây",
+        "Buổi tối thư thái, {name}",
+        "Khép ngày thật êm, {name}",
+        "Mai có kế hoạch gì, {name}?",
+        "Còn gì cần xong, {name}?",
     ]
     static let night = [
-        "Khuya rồi {name}, cần Lumi phụ nốt việc gì không?",
-        "Chào {name}, không gian đêm yên tĩnh rất hợp lên ý tưởng",
-        "{name} ơi, việc lặp lại cứ giao Lumi chạy thay cho nhẹ",
-        "Đêm muộn rồi {name}, làm nhanh gọn rồi nghỉ ngơi nhé",
-        "Một phiên làm việc đêm thật êm cùng {name}",
-        "Chào {name}, cần ghi nhanh ý tưởng trước khi nghỉ không?",
-        "Luôn sẵn sàng đồng hành cùng {name} dù đã về khuya",
+        "Khuya rồi, {name}",
+        "Đêm yên tĩnh nhé, {name}",
+        "Để Lumi làm nốt, {name}",
+        "Làm nhanh rồi nghỉ, {name}",
+        "Ghi lại ý tưởng, {name}?",
+        "Lumi vẫn ở đây, {name}",
+        "Ngủ sớm nhé, {name}",
     ]
 
     public static func list(_ slot: DaySlot) -> [String] {
@@ -258,5 +258,19 @@ public enum Greetings {
 
     public static func fill(_ greeting: String, name: String) -> String {
         greeting.replacingOccurrences(of: "{name}", with: name.trimmed.isEmpty ? "Quýt" : name.trimmed)
+    }
+}
+
+/// Thời gian gọn trong danh sách phiên, cùng cách viết với PC và Android.
+public enum ShortTime {
+    public static func ago(_ then: Date, now: Date = Date()) -> String {
+        let min = Int(max(0, now.timeIntervalSince(then))) / 60
+        switch min {
+        case ..<1: return "Mới đây"
+        case ..<60: return "\(min) phút"
+        case ..<1440: return "\(min / 60) giờ"
+        case ..<2880: return "Hôm qua"
+        default: return "\(min / 1440) ngày"
+        }
     }
 }

@@ -198,6 +198,54 @@ public enum LumiScript {
         public let sfx, title, body, tip: String
     }
 
+    /// Một chuyên mục của Trung tâm Hướng dẫn.
+    public struct Section: Identifiable, Equatable, Sendable {
+        public struct Row: Equatable, Sendable {
+            public let key, text: String
+            /// Màu chấm tròn đứng trước, rỗng là không có.
+            public let tone: String
+        }
+
+        public struct Block: Equatable, Sendable {
+            public let title, text: String
+            /// Các bước làm lần lượt, đánh số thay vì in đậm từng ý.
+            public let steps: Bool
+            public let rows: [Row]
+            /// Câu mẫu để nói thử.
+            public let say: [String]
+        }
+
+        public struct Link: Equatable, Sendable { public let label, to: String }
+
+        public let id, title, lead: String
+        public let mood: LumiMood
+        public let blocks: [Block]
+        public let links: [Link]
+    }
+
+    /// Trung tâm Hướng dẫn, chỉ giữ phần dành cho iPhone.
+    public static func guide(json: Data) throws -> [Section] {
+        struct Item: Decodable {
+            struct Row: Decodable { let k, t: String; let tone: String?; let on: [String]? }
+            struct Block: Decodable { let title: String; let text: String?; let steps: Bool?; let rows: [Row]?; let say: [String]?; let on: [String]? }
+            struct Link: Decodable { let label: String; let ios: String? }
+            let id, mood, title, lead: String
+            let blocks: [Block]
+            let links: [Link]
+        }
+        func here(_ on: [String]?) -> Bool { on?.contains("ios") ?? true }
+        return try JSONDecoder().decode([Item].self, from: json).map { s in
+            let words = s.mood.components(separatedBy: "_") // red_lock là redLock
+            return Section(
+                id: s.id, title: s.title, lead: s.lead, mood: LumiMood(rawValue: words[0] + words.dropFirst().map(\.capitalized).joined()) ?? .happy,
+                blocks: s.blocks.filter { here($0.on) }.map { b in
+                    Section.Block(title: b.title, text: b.text ?? "", steps: b.steps ?? false, rows: (b.rows ?? []).filter { here($0.on) }.map { .init(key: $0.k, text: $0.t, tone: $0.tone ?? "") }, say: b.say ?? [])
+                },
+                links: s.links.compactMap { l in l.ios.map { .init(label: l.label, to: $0) } }
+            )
+        }
+    }
+
     public static func intros(json: Data) throws -> [Intro] { try JSONDecoder().decode([Intro].self, from: json) }
 
     public static func tour(json: Data) throws -> [Step] {

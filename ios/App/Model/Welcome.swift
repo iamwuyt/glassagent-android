@@ -5,6 +5,7 @@ import GlassCore
 enum Welcome {
     static let intros = read("intros").flatMap { try? LumiScript.intros(json: $0) } ?? []
     static let steps = read("tour").flatMap { try? LumiScript.tour(json: $0) } ?? []
+    static let guide = read("guide").flatMap { try? LumiScript.guide(json: $0) } ?? []
 
     /// Bước đầu tiên của hướng dẫn; chỉ khác 0 lúc CI chụp ảnh.
     @MainActor static var firstStep: Int {

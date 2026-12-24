@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.glassagent.android.MainActivity
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.SettingsPage
 import com.glassagent.android.data.GlassMode
 import com.glassagent.android.overlay.MiniBarView
 import com.glassagent.android.sound.Sounds
@@ -45,7 +46,7 @@ class AssistActivity : ComponentActivity() {
             this,
             onPartial = { Assistant.heard = it },
             onLevel = { Assistant.level = it },
-            onFinal = { submit(it) },
+            onFinal = { submit(it, spoken = true) },
             onFail = { Assistant.problem(it) },
         )
         setContent {
@@ -53,6 +54,7 @@ class AssistActivity : ComponentActivity() {
                 AssistPanel(onOrb = { onOrb() }, onSubmit = { submit(it) }, onFix = { openFix(it) }, onClose = { finish() })
             }
         }
+        Assistant.listen = { if (!isFinishing) listen() }
         begin()
     }
 
@@ -101,10 +103,10 @@ class AssistActivity : ComponentActivity() {
         }
     }
 
-    private fun submit(text: String) {
+    private fun submit(text: String, spoken: Boolean = false) {
         listener.stop()
         Speaker.stop()
-        Assistant.handle(this, text) { finish() }
+        Assistant.handle(this, text, spoken) { finish() }
     }
 
     private fun openFix(f: Assistant.Fix) {
@@ -114,8 +116,7 @@ class AssistActivity : ComponentActivity() {
             Assistant.Fix.ACCESSIBILITY -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             Assistant.Fix.OVERLAY -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)
             Assistant.Fix.KEY -> {
-                AppState.settingsTab = 0
-                AppState.settingsOpen = true
+                AppState.openSettings(SettingsPage.KEYS)
                 Intent(this, MainActivity::class.java)
             }
         }
@@ -141,6 +142,7 @@ class AssistActivity : ComponentActivity() {
 
     override fun onDestroy() {
         listener.stop()
+        Assistant.listen = null
         // Hệ thống tự đóng khung (không qua finish): vẫn phải cho Agent đang tạm dừng chạy tiếp.
         if (!isFinishing) Assistant.onClose()
         super.onDestroy()

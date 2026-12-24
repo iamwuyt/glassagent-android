@@ -100,15 +100,17 @@ jobs:
           path: ios/out
           if-no-files-found: error
 
-  # Chụp hết mất gần một giờ nên chia cho hai máy, mỗi máy một nửa số màn hình.
+  # Máy ảo của GitHub có hôm chậm gấp đôi, chụp hết mất hơn hai giờ nên chia cho ba máy.
   screens:
-    name: Màn hình iPhone (${{ matrix.part }}/2)
+    name: Màn hình iPhone (${{ matrix.part }}/3)
+    # Ảnh đã chụp và soát ở PR. Trên main không chụp lại để bản cài ra sớm.
+    if: github.event_name != 'push'
     runs-on: macos-26-intel
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - run: bash ios/scripts/install_xcodegen.sh
@@ -118,17 +120,19 @@ jobs:
         working-directory: ios
         env:
           SHOTS: ${{ inputs.shots }}
-          PART: ${{ matrix.part }}/2
+          PART: ${{ matrix.part }}/3
         run: |
           set -o pipefail
+          # Máy ảo mới bật có khi chưa nạp xong iPhone ảo, dựng ngay thì báo không có thiết bị.
+          for _ in $(seq 40); do xcrun simctl list devices available | grep "iPhone 17 (" >/dev/null && break; sleep 15; done
           xcodebuild -project GlassAgent.xcodeproj -scheme GlassAgent -configuration Debug -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build-sim build | grep -E "error|BUILD" | sort -u
+            -destination 'platform=iOS Simulator,name=iPhone 17' -destination-timeout 300 -derivedDataPath build-sim build | grep -E "error|BUILD" | sort -u
           bash scripts/screenshots.sh build-sim/Build/Products/Debug-iphonesimulator/GlassAgent.app "$SHOTS"
 
   release:
     name: Phát hành latest-ios
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [core, app, screens]
+    needs: [core, app]
     runs-on: ubuntu-latest
     permissions:
       contents: write

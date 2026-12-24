@@ -12,6 +12,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.glassagent.android.agent.local.Clips
 import com.glassagent.android.agent.local.LocalActionExecutor
 import com.glassagent.android.agent.local.LocalActionRegistry
+import com.glassagent.android.agent.local.Choice
 import com.glassagent.android.agent.local.LocalAsk
 import com.glassagent.android.agent.local.LocalTimers
 import com.glassagent.android.agent.local.PickActivity
@@ -62,6 +63,7 @@ abstract class LocalDevice {
         LocalTimers.cancel(ctx) { true }
         Undo.clear()
         Clips.forget()
+        AppState.habits.clear()
         Calm.view = null
         File(ctx.filesDir, "so-tay.json").delete()
         AppState.riskOrange.set(true)
@@ -96,9 +98,9 @@ abstract class LocalDevice {
         assertNotNull(said, m)
         val job = CoroutineScope(Dispatchers.IO).async { LocalActionExecutor.run(ctx, m!!, said, "s1") }
         until(said) {
-            LocalAsk.text?.let {
+            LocalAsk.now?.text?.let {
                 if (answer == null) throw AssertionError("$said: hỏi ngoài ý muốn: $it")
-                LocalAsk.reply(answer)
+                LocalAsk.reply(if (answer) Choice.RUN else Choice.NO)
             }
             job.isCompleted
         }

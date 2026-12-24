@@ -140,8 +140,6 @@ data class GlassPalette(
 
 private fun v(vararg c: Long): Brush = Brush.linearGradient(c.map { Color(it) })
 
-/** Bong bóng của người dùng: cam nhấn ở độ đậm 85% như maket; nền sáng dùng chữ tối, nền tối dùng chữ trắng. */
-private val UserOrange = SolidColor(Color(0xD9F97316))
 private val UserInk = Color(0xFF0F172A)
 
 /** [wpLight]: hình nền sáng hay tối. */
@@ -161,7 +159,7 @@ private fun basePalette(mode: GlassMode, wpLight: Boolean): GlassPalette {
             fill = v(0x6BFFFFFF, 0x2EFFFFFF, 0x57FFFFFF), border = Color(0xD9FFFFFF),
             text = Color(0xFF0B1220), sub = Color(0xB30B1220), light = true, liquid = true,
             chip = Color(0x14000000), menuFill = Color(0xE6FFFFFF),
-            userFill = UserOrange, userBorder = Color.Transparent, userText = UserInk,
+            userFill = SolidColor(Color(0xC7FFFFFF)), userBorder = Color.Transparent, userText = UserInk,
             btnFill = v(0xADFFFFFF, 0x5CFFFFFF), btnBorder = Color(0xF0FFFFFF), btnText = Color(0xFF0B1220),
             warmFill = v(0xD6FFEDD5, 0xA6FDBA74), warmBorder = Color(0xFFFFFFFF), warmText = Color(0xFF0B1220),
             whisperFill = v(0x7AFFFFFF, 0x33FFFFFF), whisperBorder = Color(0xE0FFFFFF),
@@ -175,7 +173,7 @@ private fun basePalette(mode: GlassMode, wpLight: Boolean): GlassPalette {
             fill = v(0x3DFFFFFF, 0x14FFFFFF, 0x2BFFFFFF), border = Color(0x70FFFFFF),
             text = white, sub = white.copy(alpha = 0.74f), light = false, liquid = true,
             chip = Color(0x24FFFFFF), menuFill = Color(0xC70A101E),
-            userFill = UserOrange, userBorder = Color.Transparent, userText = white,
+            userFill = SolidColor(Color(0x52FFFFFF)), userBorder = Color.Transparent, userText = white,
             btnFill = v(0x52FFFFFF, 0x1FFFFFFF, 0x38FFFFFF), btnBorder = Color(0x8FFFFFFF), btnText = white,
             warmFill = v(0x5CFFEDD5, 0x4DF97316, 0x3DFB923C), warmBorder = Color(0xB8FED7AA), warmText = white,
             whisperFill = v(0x42FFFFFF, 0x14FFFFFF), whisperBorder = Color(0x75FFFFFF),
@@ -189,7 +187,7 @@ private fun basePalette(mode: GlassMode, wpLight: Boolean): GlassPalette {
             fill = SolidColor(white), border = Color(0x1F0F172A),
             text = Color(0xFF0F172A), sub = Color(0xFF475569), light = true, liquid = false,
             chip = Color(0x0F0F172A), menuFill = white,
-            userFill = UserOrange, userBorder = Color.Transparent, userText = UserInk,
+            userFill = SolidColor(Color(0xFFF1F3F6)), userBorder = Color.Transparent, userText = UserInk,
             btnFill = SolidColor(white), btnBorder = Color(0x240F172A), btnText = Color(0xFF0F172A),
             warmFill = SolidColor(Color(0xFFFFF1E6)), warmBorder = Color(0x73EA580C), warmText = Color(0xFF9A3412),
             whisperFill = SolidColor(Color.Transparent), whisperBorder = Color.Transparent,
@@ -204,7 +202,7 @@ private fun basePalette(mode: GlassMode, wpLight: Boolean): GlassPalette {
             fill = SolidColor(Color(0xFF0B0F17)), border = Color(0x24FFFFFF),
             text = Color(0xFFF8FAFC), sub = Color(0xFFCBD5E1), light = false, liquid = false,
             chip = Color(0x1AFFFFFF), menuFill = Color(0xFF0B0F17),
-            userFill = UserOrange, userBorder = Color.Transparent, userText = white,
+            userFill = SolidColor(Color(0xFF23272F)), userBorder = Color.Transparent, userText = white,
             btnFill = SolidColor(Color(0xFF161C28)), btnBorder = Color(0x33FFFFFF), btnText = Color(0xFFF8FAFC),
             warmFill = SolidColor(Color(0xFF3A1D0D)), warmBorder = Color(0x8FFB923C), warmText = Color(0xFFFFEDD5),
             whisperFill = SolidColor(Color.Transparent), whisperBorder = Color.Transparent,

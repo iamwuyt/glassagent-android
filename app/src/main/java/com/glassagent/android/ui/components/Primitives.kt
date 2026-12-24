@@ -23,7 +23,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -48,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.glassagent.android.ui.lumi.OrangeDeep
 import com.glassagent.android.ui.theme.Inter
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
@@ -154,6 +158,33 @@ fun GlassButton(
     GBtn(text, onClick, modifier, warm = primary, enabled = enabled, size = fontSize, v = 7.dp)
 }
 
+/** Nút chính của trang: viên thuốc cam đặc, mỗi trang chỉ một nút. */
+@Composable
+fun MainBtn(text: String, onClick: () -> Unit, enabled: Boolean = true) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.4f).clip(shape).background(OrangeDeep, shape).tap { if (enabled) onClick() }.padding(vertical = 13.dp),
+        contentAlignment = Alignment.Center,
+    ) { GText(text, size = 15f, weight = FontWeight.SemiBold, color = Color.White, maxLines = 1) }
+}
+
+/** Nút phụ đi cùng [MainBtn]: chỉ có chữ, không khung. */
+@Composable
+fun QuietBtn(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Box(modifier.alpha(if (enabled) 1f else 0.4f).clip(RoundedCornerShape(50)).tap { if (enabled) onClick() }.padding(horizontal = 8.dp, vertical = 11.dp), contentAlignment = Alignment.Center) {
+        GText(text, size = 14f, sub = true, weight = FontWeight.Medium, maxLines = 1, align = TextAlign.Center)
+    }
+}
+
+/** Nền của thẻ hỏi và thẻ lỗi: một khung duy nhất, viền mảnh. */
+@Composable
+fun Modifier.askSurface(): Modifier {
+    val light = LocalGlass.current.light
+    val shape = RoundedCornerShape(24.dp)
+    return fillMaxWidth().clip(shape).background(if (light) Color(0xFCFFFFFF) else Color(0xF7101726)).border(1.dp, if (light) Color(0x1A0F172A) else Color(0x24FFFFFF), shape)
+        .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 8.dp)
+}
+
 /** Nút lựa chọn: đang chọn = nút cam, chưa chọn = viền mờ (.border bg-white/8). */
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
@@ -200,7 +231,7 @@ fun GSwitch(checked: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        GText(label, modifier = Modifier.weight(1f).padding(end = 10.dp), size = 11.5f, weight = FontWeight.Medium, maxLines = 2)
+        GText(label, modifier = Modifier.weight(1f).padding(end = 10.dp), size = 13.5f, maxLines = 2)
         GSwitch(checked, onChange)
     }
 }
@@ -209,7 +240,7 @@ fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, trailing: (@Composable () -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        GText(label, modifier = Modifier.weight(1f).padding(end = 10.dp), size = 11.5f, weight = FontWeight.Medium, maxLines = 2)
+        GText(label, modifier = Modifier.weight(1f).padding(end = 10.dp), size = 13.5f, maxLines = 2)
         if (trailing != null) trailing()
         GSwitch(checked, onChange)
     }
@@ -225,9 +256,9 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun Stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        GText(label, modifier = Modifier.weight(1f), size = 11f, weight = FontWeight.Medium, maxLines = 1)
+        GText(label, modifier = Modifier.weight(1f), size = 13.5f, maxLines = 1)
         SmallRound("−", onMinus)
-        GText(value, modifier = Modifier.width(56.dp), size = 11f, weight = FontWeight.SemiBold, align = TextAlign.Center, maxLines = 1)
+        GText(value, modifier = Modifier.width(62.dp), size = 13f, weight = FontWeight.SemiBold, align = TextAlign.Center, maxLines = 1)
         SmallRound("+", onPlus)
     }
 }
@@ -236,12 +267,12 @@ fun Stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Uni
 fun SmallRound(symbol: String, onClick: () -> Unit) {
     val p = LocalGlass.current
     Box(
-        Modifier.size(24.dp).clip(CircleShape).background(p.unselFill).border(1.dp, p.unselBorder, CircleShape).tap(onClick),
+        Modifier.size(28.dp).clip(CircleShape).background(p.unselFill).border(1.dp, p.unselBorder, CircleShape).tap(onClick),
         contentAlignment = Alignment.Center,
     ) { GText(symbol, size = 13f, weight = FontWeight.Bold, color = p.unselText, maxLines = 1) }
 }
 
-/** Ô nhập .glass-field: bo 11, đệm 6.5/9, chữ 11. */
+/** Ô nhập một dòng hoặc nhiều dòng. */
 @Composable
 fun GlassField(
     value: String,
@@ -256,17 +287,17 @@ fun GlassField(
     val p = LocalGlass.current
     val shape = RoundedCornerShape(11.dp)
     Box(
-        modifier.clip(shape).background(p.fieldFill, shape).border(1.dp, p.fieldBorder, shape).padding(horizontal = 9.dp, vertical = 7.dp),
+        modifier.clip(shape).background(p.fieldFill, shape).border(1.dp, p.fieldBorder, shape).padding(horizontal = 11.dp, vertical = 9.dp),
         contentAlignment = if (singleLine) Alignment.CenterStart else Alignment.TopStart,
     ) {
-        if (value.isEmpty()) GText(hint, size = 11f, color = p.text.copy(alpha = 0.5f), maxLines = if (singleLine) 1 else Int.MAX_VALUE)
+        if (value.isEmpty()) GText(hint, size = 13f, color = p.text.copy(alpha = 0.5f), maxLines = if (singleLine) 1 else Int.MAX_VALUE)
         BasicTextField(
             value = value,
             onValueChange = onChange,
             singleLine = singleLine,
             keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
             textStyle = TextStyle(
-                color = p.text, fontSize = 11.sp,
+                color = p.text, fontSize = 13.sp,
                 fontFamily = if (mono) FontFamily.Monospace else Inter,
             ),
             cursorBrush = SolidColor(Orange),
@@ -287,16 +318,28 @@ fun GlassCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** Thẻ có tiêu đề (chữ hoa cam) và phần bên phải tùy chọn. */
+/** Một nhóm trong trang Cài đặt: tên nhóm nhỏ và phần bên phải tùy chọn, không đóng khung. [title] rỗng thì không có tên. */
 @Composable
 fun SCard(title: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
-    val p = LocalGlass.current
-    GlassCard(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GText(title.uppercase(), modifier = Modifier.weight(1f), size = 10f, weight = FontWeight.Bold, color = p.label, maxLines = 1, spacing = 0.05f)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (title.isNotEmpty() || trailing != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            GText(title, modifier = Modifier.weight(1f), size = 12.5f, weight = FontWeight.SemiBold, sub = true, maxLines = 1)
             if (trailing != null) trailing()
         }
         content()
+    }
+}
+
+/** Phần ít dùng, gập lại sau một dòng. */
+@Composable
+fun Fold(title: String, content: @Composable () -> Unit) {
+    var open by rememberSaveable(title) { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth().tap { open = !open }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            GText(title, Modifier.weight(1f), size = 13.5f, weight = FontWeight.Medium, maxLines = 1)
+            FoldGlyph(open)
+        }
+        if (open) content()
     }
 }
 

@@ -61,6 +61,7 @@ fun AssistPanel(onOrb: () -> Unit, onSubmit: (String) -> Unit, onFix: (Assistant
                 when (Assistant.phase) {
                     Assistant.Phase.LISTENING -> "Đang nghe..."
                     Assistant.Phase.THINKING -> "Đang hiểu yêu cầu..."
+                    Assistant.Phase.ASK -> "Lumi hỏi lại cho chắc"
                     Assistant.Phase.ANSWER -> "Chạm vào Lumi để nói tiếp"
                     Assistant.Phase.PROBLEM -> "Chưa thực hiện được"
                 },
@@ -113,7 +114,7 @@ private fun Orb(onTap: () -> Unit) {
     val mood = when (phase) {
         Assistant.Phase.LISTENING -> LumiMood.VOICE
         Assistant.Phase.THINKING -> LumiMood.THINK
-        Assistant.Phase.PROBLEM -> LumiMood.ASK
+        Assistant.Phase.PROBLEM, Assistant.Phase.ASK -> LumiMood.ASK
         Assistant.Phase.ANSWER -> null
     }
     Column(Modifier.semantics { contentDescription = label }.tap(onTap), horizontalAlignment = Alignment.CenterHorizontally) {

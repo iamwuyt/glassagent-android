@@ -31,15 +31,14 @@ fun UpdateTab() {
     LaunchedEffect(Unit) {
         if (AppUpdater.phase == Phase.Idle) AppUpdater.check()
     }
-    SCard("Cập nhật từ GitHub") {
+    SCard("") {
         val sha = AppUpdater.currentSha.take(7)
         GText(
-            "Bản đang chạy: #${AppUpdater.currentRun}" + (if (sha.isNotBlank()) " · $sha" else " · bản build tại máy"),
-            size = 12f, weight = FontWeight.SemiBold, maxLines = 1,
+            "Bản đang dùng: #${AppUpdater.currentRun}" + (if (sha.isNotBlank()) " · $sha" else ""),
+            size = 14f, weight = FontWeight.SemiBold, maxLines = 1,
         )
         AppUpdater.remote?.let { r ->
-            GText("Bản mới nhất trên GitHub: #${r.run} · ${r.sha.take(7)}", size = 11f, alpha = 0.8f, maxLines = 1)
-            if (r.message.isNotBlank()) GText("Thay đổi: ${r.message}", size = 10.5f, alpha = 0.75f, maxLines = 3)
+            if (r.message.isNotBlank()) GText("Thay đổi: ${r.message}", size = 12.5f, alpha = 0.75f, maxLines = 3)
         }
         if (AppUpdater.message.isNotBlank()) {
             val color = when (ph) {
@@ -47,7 +46,7 @@ fun UpdateTab() {
                 Phase.Done, Phase.UpToDate -> Color(0xFF34D399)
                 else -> null
             }
-            GText(AppUpdater.message, size = 11f, color = color, sub = color == null)
+            GText(AppUpdater.message, size = 13f, color = color, sub = color == null)
         }
         if (ph == Phase.Downloading) {
             val s = RoundedCornerShape(50)
@@ -55,21 +54,8 @@ fun UpdateTab() {
                 Box(Modifier.fillMaxWidth(AppUpdater.percent.coerceIn(3, 100) / 100f).fillMaxHeight().background(Color(0xFF7DD3FC)))
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GBtn("Kiểm tra", { scope.launch { AppUpdater.check() } }, Modifier.weight(1f), enabled = !busy, size = 10.5f, v = 7.dp)
-            GBtn(
-                if (busy) "Đang cập nhật…" else "Cập nhật ngay",
-                { scope.launch { AppUpdater.update(ctx) } },
-                Modifier.weight(1f), warm = true,
-                enabled = !busy && (ph == Phase.Available || ph == Phase.NeedPermission || ph == Phase.Error),
-                size = 10.5f, v = 7.dp,
-            )
-        }
-        Divider()
-        GText(
-            "Bấm Cập nhật ngay: app tải APK mới nhất (GitHub tự build mỗi khi có thay đổi), Android hỏi xác nhận, bấm Cập nhật. " +
-                "Cài xong sẽ có thông báo; mở lại app là chạy bản mới. Key API, Kĩ Năng, lịch và cài đặt được giữ nguyên.",
-            size = 10f, alpha = 0.65f,
-        )
+        if (busy || ph == Phase.Available || ph == Phase.NeedPermission) {
+            MainBtn(if (busy) "Đang làm..." else "Cập nhật ngay", { scope.launch { AppUpdater.update(ctx) } }, enabled = !busy)
+        } else GBtn("Kiểm tra lại", { scope.launch { AppUpdater.check() } }, Modifier.fillMaxWidth(), size = 14f, shape = RoundedCornerShape(50), v = 11.dp)
     }
 }

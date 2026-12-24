@@ -4,6 +4,7 @@ import com.glassagent.android.agent.local.LocalMath.fold
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.Normalizer
+import java.time.LocalDateTime
 import java.util.Locale
 import java.util.regex.Pattern
 
@@ -13,6 +14,10 @@ data class LocalMatch(
     val data: Map<String, String> = emptyMap(),
     /** Việc nhờ máy khác trong mạng LAN làm. */
     val lan: Boolean = false,
+    /** Câu mẫu đã điền thông số, để Lumi hỏi lại. {time} còn để trống vì tùy lúc đó là mấy giờ, xem [LocalGuesser.label]. */
+    val eg: String = "",
+    /** Lý do nên hỏi lại dù câu nói rõ ràng: state (đổi trạng thái máy), wipe (dọn, xóa), lan (điều khiển máy khác). */
+    val risk: String = "",
 ) {
     /** Hàm sẽ chạy: tác vụ có sẵn mà luật trỏ tới, một hàm dùng chung, hoặc hàm riêng của tác vụ. */
     val act: String
@@ -32,6 +37,7 @@ data class LocalMatch(
 class LocalActionRouter(json: String, private val platform: String = "android") {
     private class Rule(
         val id: String, val name: String, val tier: String, val lan: Boolean, val op: String, val fixed: Map<String, String>, val data: Map<String, String>, re: Pattern,
+        val eg: String, val risk: String,
     ) {
         val pattern: Pattern = re
         val groups: List<String> = GROUP.findAll(re.pattern()).map { it.groupValues[1] }.toList()
@@ -74,7 +80,7 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
         val rules: List<Rule> = objects(data.getJSONArray("actions")).filter { here(it) }.flatMap { a ->
             objects(a.getJSONArray("rules")).filter { !it.has("on") || here(it) }.map { r ->
                 val (kept, fixed) = split(a, r)
-                Rule(a.getString("id"), a.getString("name"), a.getString("tier"), a.optBoolean("lan"), r.optString("op"), fixed, kept, compile(r.getString("re"), plain))
+                Rule(a.getString("id"), a.getString("name"), a.getString("tier"), a.optBoolean("lan"), r.optString("op"), fixed, kept, compile(r.getString("re"), plain), r.getString("eg"), r.optString("risk"))
             }
         }
     }
@@ -123,37 +129,70 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
         return Pattern.compile(if (plain) fold(p) else p, Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE)
     }
 
+    private val guesser by lazy { LocalGuesser(this) }
+
+    /** Từ khiến một câu lạ không được đoán (đừng, không, và...), và từ của những lệnh không được đoán bừa (tắt, xóa...). */
+    internal val guard: List<String> = list(data.getJSONArray("guard"))
+    internal val heavy: List<String> = list(data.getJSONArray("heavy"))
+    private val gaps = listOf(false, true).associateWith { plain -> lazy { objects(data.getJSONArray("missing")).map { compile(it.getString("re"), plain) to list(it.getJSONArray("try")) } } }
+    private val answers = listOf(false, true).associateWith { plain -> lazy { data.getJSONObject("answers").let { o -> listOf("ai", "no", "yes").map { it to compile(o.getString(it), plain) } } } }
+
+    internal fun missing(plain: Boolean) = gaps.getValue(plain).value
+
+    /** (tác vụ, op, câu mẫu) của các luật không cần thông số. */
+    internal fun examples(): List<Triple<String, String, String>> = marked.rules.filter { '{' !in it.eg }.map { Triple(it.id, it.op, it.eg) }
+
+    internal fun elsewhere(said: String, plain: Boolean) = book(plain).other.matcher(said).find()
+
+    /** Bỏ mọi lời đưa đẩy ở đầu và cuối câu. */
+    internal fun bare(said: String, plain: Boolean): String = generateSequence(said) { shorter(it, book(plain)) }.last()
+
+    /** Bỏ một lượt lời đưa đẩy, null khi không còn gì để bỏ. */
+    private fun shorter(said: String, book: Book): String? =
+        book.after.matcher(book.before.matcher(said).replaceAll("")).replaceAll("").takeIf { it != said }
+
+    private fun book(plain: Boolean) = if (plain) unmarked else marked
+
+    /** Như [match] nhưng kèm độ tin cậy và tối đa hai lệnh gần nghĩa. [near]: đoán cả câu chưa luật nào khớp trọn. */
+    fun guess(text: String, now: LocalDateTime = LocalDateTime.now(), near: Boolean = true, habits: PersonalHabits? = null): LocalGuess? =
+        guesser.guess(text, now, near, habits)
+
+    /** Câu trả lời bằng lời cho câu hỏi của Lumi: "yes", "no", "ai", hoặc rỗng khi không rõ. */
+    fun answer(text: String): String {
+        val said = clean(text)
+        val plain = unmarked(said)
+        return generateSequence(said) { shorter(it, book(plain)) }.filter { it.isNotEmpty() }
+            .firstNotNullOfOrNull { s -> answers.getValue(plain).value.firstOrNull { it.second.matcher(s).matches() }?.first }.orEmpty()
+    }
+
     /** Tác vụ tại máy khớp với câu này, hoặc null để chuyển cho AI. */
-    fun match(text: String): LocalMatch? {
+    fun match(text: String): LocalMatch? = matches(text, 1).firstOrNull()
+
+    /** Mọi tác vụ có luật khớp trọn câu, theo thứ tự ưu tiên. */
+    internal fun matches(text: String, most: Int = Int.MAX_VALUE): List<LocalMatch> {
         // Xét trước khi bỏ dấu câu, vì đường dẫn có dấu ? và dấu chấm.
         val raw = Normalizer.normalize(text, Normalizer.Form.NFC).trim()
-        url.matchEntire(raw)?.let { return fixed("59", "url", mapOf("url" to it.groupValues[1])) }
-        site(raw.trimEnd('?', '!', '.', ' '))?.let { return fixed("138", "", mapOf("site" to it)) }
+        url.matchEntire(raw)?.let { return listOf(fixed("59", "url", mapOf("url" to it.groupValues[1]), "mở " + it.groupValues[1])) }
+        site(raw.trimEnd('?', '!', '.', ' '))?.let { return listOf(fixed("138", "", mapOf("site" to it), "kiểm tra trang $it còn sống không")) }
         // [clean] bỏ dấu chấm và hai chấm nên cất link, địa chỉ email đi trước.
         val link = LINK.find(raw)?.value
         val short = if (link == null) text else text.replace(link, if ('@' in link && "://" !in link) MAIL_MARK else LINK_MARK)
-        if (short.length > MAX_LENGTH || '\n' in short.trim()) return null
-        var said = clean(short)
-        val book = if (fold(said) == said.lowercase(Locale.ROOT)) unmarked else marked
-        // Thử cả câu gốc trước, vì "giúp", "cho tôi" đôi khi thuộc về nội dung cần nhắc.
-        while (said.isNotEmpty()) {
-            find(said, book)?.let { m ->
-                val full = if (link == null) m else m.copy(args = m.args.mapValues { it.value.replace(MAIL_MARK, link).replace(LINK_MARK, link) })
-                return withCommas(full, raw)
-            }
-            val shorter = book.after.matcher(book.before.matcher(said).replaceAll("")).replaceAll("")
-            if (shorter == said) return null
-            said = shorter
-        }
-        return null
+        if (short.length > MAX_LENGTH || '\n' in short.trim()) return emptyList()
+        val said = clean(short)
+        fun back(s: String) = if (link == null) s else s.replace(MAIL_MARK, link).replace(LINK_MARK, link)
+        return tried(said, unmarked(said), most).map { m -> withCommas(m.copy(args = m.args.mapValues { back(it.value) }, eg = back(m.eg)), raw) }
     }
 
-    private fun fixed(id: String, op: String, args: Map<String, String>) = LocalMatch(id, names.getValue(id), tiers.getValue(id), op, args)
+    /** Thử cả câu gốc trước, vì "giúp", "cho tôi" đôi khi thuộc về nội dung cần nhắc. */
+    internal fun tried(said: String, plain: Boolean, most: Int = Int.MAX_VALUE): List<LocalMatch> =
+        generateSequence(said) { shorter(it, book(plain)) }.filter { it.isNotEmpty() }.map { find(it, book(plain), most) }.firstOrNull { it.isNotEmpty() }.orEmpty()
+
+    private fun fixed(id: String, op: String, args: Map<String, String>, eg: String) = LocalMatch(id, names.getValue(id), tiers.getValue(id), op, args, eg = eg)
 
     /** Tên miền trong câu "kiểm tra trang a.vn có sống không", null nếu câu nói việc khác. */
     private fun site(raw: String): String? {
         if (raw.length > MAX_LENGTH) return null
-        val book = if (fold(raw) == raw.lowercase(Locale.ROOT)) unmarked else marked
+        val book = book(unmarked(raw))
         return book.site.firstNotNullOfOrNull { p -> p.matcher(raw).takeIf { it.matches() }?.group(1)?.lowercase(Locale.ROOT)?.takeIf { DOMAIN.containsMatchIn(it) } }
     }
 
@@ -170,17 +209,30 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
         return m.copy(args = m.args + ("text" to spoken))
     }
 
-    private fun find(said: String, book: Book): LocalMatch? {
+    private fun find(said: String, book: Book, most: Int): List<LocalMatch> {
+        val out = ArrayList<LocalMatch>()
         for (rule in book.rules) {
             val m = rule.pattern.matcher(said)
             if (!m.matches()) continue
             val g = rule.groups.mapNotNull { k -> m.group(k)?.takeIf { it.isNotEmpty() }?.let { k to it } }.toMap()
             // Câu nhắc tới máy khác thì không làm trên máy này, trừ khi chữ đó nằm trong nội dung cần nhắc.
-            if (!rule.lan && "here" !in rule.data && book.other.matcher(g["text"]?.let { said.replace(it, " ") } ?: said).find()) return null
+            if (!rule.lan && "here" !in rule.data && book.other.matcher(g["text"]?.let { said.replace(it, " ") } ?: said).find()) return out
             val args = args(rule, g, book) ?: continue
-            return LocalMatch(rule.id, rule.name, rule.tier, rule.op, rule.fixed - "sure" + args, rule.data, rule.lan)
+            out += LocalMatch(rule.id, rule.name, rule.tier, rule.op, rule.fixed - "sure" + args, rule.data, rule.lan, told(rule.eg, g, args), rule.risk)
+            if (out.size == most) break
         }
-        return null
+        return out
+    }
+
+    /** Điền thông số đã hiểu vào câu mẫu. */
+    private fun told(eg: String, g: Map<String, String>, args: Map<String, String>): String = MACRO.replace(eg) { m ->
+        when (val k = m.groupValues[1]) {
+            "time" -> m.value
+            "clock" -> args["time"].orEmpty()
+            "len" -> args["sec"]?.let { LocalClock.spokenLength(it.toInt()) }.orEmpty()
+            "text", "app" -> args[k] ?: g[k].orEmpty()
+            else -> g[k].orEmpty()
+        }
     }
 
     private fun lookup(name: String, table: Map<String, List<String>>): Pair<String, String>? {
@@ -283,6 +335,9 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
         private val TONES = listOf("oà òa oá óa oả ỏa oã õa oạ ọa", "oè òe oé óe oẻ ỏe oẽ õe oẹ ọe", "uỳ ùy uý úy uỷ ủy uỹ ũy uỵ ụy")
             .flatMap { it.split(" ").chunked(2) }.associate { it[0] to it[1] }
         private val TONE = Regex("(?<![qQ])(?:" + TONES.keys.joinToString("|") + ")(?!\\p{L})")
+
+        /** Câu gõ không dấu. */
+        internal fun unmarked(said: String) = fold(said) == said.lowercase(Locale.ROOT)
 
         private fun tones(text: String) = text.replace(TONE) { TONES.getValue(it.value) }
 

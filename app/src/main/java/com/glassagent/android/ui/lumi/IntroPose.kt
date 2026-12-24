@@ -123,6 +123,26 @@ object LumiScript {
         Step(if (o.isNull("target")) null else o.getString("target"), mood(o), o.getString("sfx"), o.getString("title"), o.getString("body"), o.getString("tip"))
     }
 
+    /** Một ý trong hướng dẫn: [k] là phần in đậm, [tone] là màu chấm tròn đứng trước (rỗng: không có). */
+    data class Row(val k: String, val text: String, val tone: String)
+    data class Block(val title: String, val text: String, val steps: Boolean, val rows: List<Row>, val say: List<String>)
+    data class Section(val id: String, val mood: LumiMood, val title: String, val lead: String, val blocks: List<Block>, val links: List<Pair<String, String>>)
+
+    /** Trung tâm Hướng dẫn, chỉ giữ phần dành cho Android. [Section.links]: tên nút và trang Cài đặt, xem GuideLinks. */
+    fun guide(json: String): List<Section> {
+        fun JSONObject.here() = !has("on") || "android" in getJSONArray("on").strings()
+        return JSONArray(json).objects().map { s ->
+            Section(
+                s.getString("id"), mood(s), s.getString("title"), s.getString("lead"),
+                s.getJSONArray("blocks").objects().filter { it.here() }.map { b ->
+                    val rows = b.optJSONArray("rows")?.objects().orEmpty().filter { it.here() }
+                    Block(b.getString("title"), b.optString("text"), b.optBoolean("steps"), rows.map { Row(it.getString("k"), it.getString("t"), it.optString("tone")) }, b.optJSONArray("say")?.strings().orEmpty())
+                },
+                s.getJSONArray("links").objects().filter { it.has("android") }.map { it.getString("label") to it.getString("android") },
+            )
+        }
+    }
+
     /** Chọn ngẫu nhiên một đoạn, không lặp lại đoạn vừa xem lần trước. */
     fun pick(all: List<Intro>, last: String, random: Double = Math.random()): Intro {
         val pool = all.filter { it.id != last }
@@ -131,4 +151,5 @@ object LumiScript {
 
     private fun mood(o: JSONObject) = LumiMood.valueOf(o.getString("mood").uppercase())
     private fun JSONArray.objects() = List(length()) { getJSONObject(it) }
+    private fun JSONArray.strings() = List(length()) { getString(it) }
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.glassagent.android.agent.local.Question
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.FrameLayout
 import com.glassagent.android.data.GlassMode
@@ -47,6 +48,7 @@ import com.glassagent.android.ai.SubAgentSlot
 import com.glassagent.android.assist.AssistPanel
 import com.glassagent.android.assist.Assistant
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.SettingsPage
 import com.glassagent.android.data.Attached
 import com.glassagent.android.data.Mode
 import com.glassagent.android.data.Msg
@@ -75,7 +77,8 @@ import com.glassagent.android.ui.screens.ImageWorkspace
 import com.glassagent.android.ui.theme.GlassTheme
 import com.glassagent.android.ui.theme.StaticBackground
 import com.glassagent.android.bug.BugReports
-import com.glassagent.android.ui.components.BUG_PAGE
+import com.glassagent.android.agent.local.Habit
+import com.glassagent.android.agent.local.PersonalHabits
 import com.glassagent.android.ui.components.ApartCard
 import com.glassagent.android.ui.components.LocalAskCard
 
@@ -110,18 +113,17 @@ object PreviewData {
     }
 
     /** Đặt trạng thái giao diện + một phiên chat mẫu cho mỗi chế độ. */
-    fun apply(mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false, keyMode: Boolean = false, home: Boolean = false, look: Pair<String, String> = "light" to "white") {
+    fun apply(mode: Mode, settingsPage: SettingsPage? = null, drawer: Boolean = false, modeMenu: Boolean = false, keyMode: Boolean = false, home: Boolean = false, look: Pair<String, String> = "light" to "white") {
         AppState.glassMode.set(look.first)
         AppState.theme.set(look.second)
         AppState.greetSeed.set(0)
         AppState.composerDraft = ""
         AppState.mode = mode
-        AppState.settingsOpen = settingsTab != null
-        AppState.settingsTab = settingsTab ?: 0
+        AppState.settingsOpen = settingsPage != null
+        AppState.settingsPage = settingsPage ?: SettingsPage.LIST
         AppState.drawerOpen = drawer
         AppState.modeMenuOpen = modeMenu
         AppState.plusMenuOpen = false
-        AppState.modelSub = if (keyMode) 1 else 0
         if (keyMode) demoKeyMode()
         AppState.problems.clear()
         AppState.busySessions = emptySet()
@@ -151,7 +153,7 @@ object PreviewData {
         AppState.sessions = demo
         PcFiles.items.clear()
         PcBridge.preview(emptyList(), emptyList())
-        if (settingsTab == 2) {
+        if (settingsPage == SettingsPage.DEVICES) {
             val caps = setOf("agent", "files", "keys", "clipboard")
             PcBridge.preview(
                 listOf(
@@ -180,15 +182,15 @@ object PreviewData {
 /** Màn hình đầy đủ như trong app (thanh trên, vùng làm việc, menu chế độ, ngăn Lịch sử, tờ Cài đặt). */
 @Composable
 fun GlassPreviewScreen(
-    mode: Mode, settingsTab: Int? = null, drawer: Boolean = false, modeMenu: Boolean = false, keyMode: Boolean = false,
+    mode: Mode, settingsPage: SettingsPage? = null, drawer: Boolean = false, modeMenu: Boolean = false, keyMode: Boolean = false,
     home: Boolean = false, look: Pair<String, String> = "light" to "white",
     /** Đặt thêm trạng thái riêng của màn hình cần xem, sau dữ liệu mẫu chung. */
     extra: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
-    remember(mode, settingsTab, drawer, modeMenu, keyMode, home, look) {
+    remember(mode, settingsPage, drawer, modeMenu, keyMode, home, look) {
         PreviewData.ensureInit(ctx)
-        PreviewData.apply(mode, settingsTab, drawer, modeMenu, keyMode, home, look)
+        PreviewData.apply(mode, settingsPage, drawer, modeMenu, keyMode, home, look)
         extra()
         true
     }
@@ -241,39 +243,65 @@ fun PreviewDrawer() = GlassPreviewScreen(Mode.CHAT, drawer = true)
 
 @Preview(name = "7 Cài đặt · Model", device = PHONE)
 @Composable
-fun PreviewSettingsModel() = GlassPreviewScreen(Mode.CHAT, settingsTab = 0)
+fun PreviewSettingsModel() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.MODEL)
 
 @Preview(name = "8 Cài đặt · Kĩ Năng", device = PHONE)
 @Composable
-fun PreviewSettingsSkills() = GlassPreviewScreen(Mode.CHAT, settingsTab = 1)
+fun PreviewSettingsSkills() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.SKILLS)
 
 @Preview(name = "9 Cài đặt · Kết nối PC", device = PHONE)
 @Composable
-fun PreviewSettingsPc() = GlassPreviewScreen(Mode.CHAT, settingsTab = 2)
+fun PreviewSettingsPc() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.DEVICES)
 
 @Preview(name = "10 Cài đặt · Giao diện", device = PHONE)
 @Composable
-fun PreviewSettingsLook() = GlassPreviewScreen(Mode.CHAT, settingsTab = 3)
+fun PreviewSettingsLook() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.LOOK)
 
 @Preview(name = "11 Cài đặt · Nhật ký", device = PHONE)
 @Composable
-fun PreviewSettingsLog() = GlassPreviewScreen(Mode.CHAT, settingsTab = 4)
+fun PreviewSettingsLog() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.LOG)
 
 @Preview(name = "12 Cài đặt · Quyền", device = PHONE)
 @Composable
-fun PreviewSettingsPerm() = GlassPreviewScreen(Mode.CHAT, settingsTab = 5)
+fun PreviewSettingsPerm() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.ACCESS)
 
 @Preview(name = "13 Cài đặt · Chế độ Key API", widthDp = 393, heightDp = 1500)
 @Composable
-fun PreviewSettingsKeyMode() = GlassPreviewScreen(Mode.CHAT, settingsTab = 0, keyMode = true)
+fun PreviewSettingsKeyMode() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.ROLES, keyMode = true)
 
 @Preview(name = "14 Cài đặt · Trợ lý", device = PHONE)
 @Composable
-fun PreviewSettingsAssist() = GlassPreviewScreen(Mode.CHAT, settingsTab = 7)
+fun PreviewSettingsAssist() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.ASSIST)
+
+/** Thẻ thói quen câu lệnh, [look] là màu giao diện. */
+@Composable
+fun PreviewHabits(look: Pair<String, String>) = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.HABITS, look = look) {
+    AppState.habits.clear()
+    AppState.habits.restore(Habit("tat wifi", "05", "off", count = 6, last = 3))
+    AppState.habits.restore(Habit("hẹn giờ", "41", say = "hẹn giờ 10 phút", count = 3, last = 2))
+    AppState.habits.restore(Habit("khóa máy tính", PersonalHabits.AI, last = 1))
+    AppState.settingsSpot = "habits"
+}
+
+/** Trung tâm Hướng dẫn. */
+@Composable
+fun PreviewGuide(look: Pair<String, String>) = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.GUIDE, look = look)
 
 @Preview(name = "17 Màn hình chính", device = PHONE)
 @Composable
 fun PreviewHome() = GlassPreviewScreen(Mode.CHAT, home = true)
+
+/** Lần mở đầu tiên: có thêm dòng nhắc giữ nút để nói. */
+@Composable
+fun PreviewHomeFirst() = GlassPreviewScreen(Mode.CHAT, home = true) { AppState.appOpened() }
+
+/** Bảng dấu + của một chế độ. */
+@Composable
+fun PreviewPlus(mode: Mode) = GlassPreviewScreen(mode, home = true) { AppState.plusMenuOpen = true }
+
+/** Đang nối với PC: chấm xanh cạnh tên chế độ. */
+@Composable
+fun PreviewLinked() = GlassPreviewScreen(Mode.AGENT) { PcBridge.preview(listOf(Peer("pc", "MAY-TINH-NHA", "pc", setOf("agent"), 2, true)), emptyList()) }
 
 @Preview(name = "18 Màn hình chính · Kính lỏng", device = PHONE)
 @Composable
@@ -336,7 +364,7 @@ fun PreviewIntro(id: String) {
 }
 
 @Composable
-fun PreviewPin() = GlassPreviewScreen(Mode.CHAT, settingsTab = 2) { PcBridge.preview(emptyList(), emptyList()) }
+fun PreviewPin() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.DEVICES) { PcBridge.preview(emptyList(), emptyList()) }
 
 /** Hướng dẫn ở bước [step], tính từ 0. */
 @Composable
@@ -441,7 +469,7 @@ fun PreviewMiniBar(mode: GlassMode, light: Boolean) {
 fun PreviewWidgets(glass: String) {
     val ctx = LocalContext.current
     remember {
-        PreviewData.apply(Mode.CHAT, 2)
+        PreviewData.apply(Mode.CHAT, SettingsPage.DEVICES)
         AppState.settingsOpen = false
         AppState.glassMode.set(glass)
         AppState.schedules.clear()
@@ -488,11 +516,11 @@ fun PreviewAttach() {
 }
 
 @Composable
-fun PreviewSettingsUpdate() = GlassPreviewScreen(Mode.CHAT, settingsTab = 6)
+fun PreviewSettingsUpdate() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.UPDATE)
 
 /** Báo lỗi: chưa nối kho, và khi đã có báo lỗi gửi rồi lẫn đang chờ. */
 @Composable
-fun PreviewBugReport(connected: Boolean) = GlassPreviewScreen(Mode.CHAT, settingsTab = BUG_PAGE, look = if (connected) "dark" to "black" else "light" to "white") {
+fun PreviewBugReport(connected: Boolean) = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.BUGS, look = if (connected) "dark" to "black" else "light" to "white") {
     BugReports.draft = if (connected) BugReports.Draft(text = "Nút gửi bị lệch khi xoay ngang màn hình") else BugReports.Draft()
     BugReports.state.value = if (!connected) BugReports.State() else BugReports.State(
         "quyt/glassagent-gop-y",
@@ -505,7 +533,14 @@ fun PreviewBugReport(connected: Boolean) = GlassPreviewScreen(Mode.CHAT, setting
 @Composable
 fun PreviewLocalAsk() = Box {
     GlassPreviewScreen(Mode.CHAT, home = true)
-    GlassTheme { LocalAskCard(Modifier.align(Alignment.BottomCenter).padding(12.dp), "Chuyển 14 tệp ở thư mục Tải xuống vào các thư mục Ảnh, Tài liệu, Video") }
+    GlassTheme { LocalAskCard(Modifier.align(Alignment.BottomCenter).padding(12.dp), Question("Chuyển 14 tệp ở thư mục Tải xuống vào các thư mục Ảnh, Tài liệu, Video")) }
+}
+
+/** Lumi hỏi lại một câu dễ nhầm, kèm hai lệnh gần nghĩa. */
+@Composable
+fun PreviewLumiAsk(look: String) = Box {
+    GlassPreviewScreen(Mode.CHAT, home = true, look = look to if (look == "light") "white" else "black")
+    GlassTheme { LocalAskCard(Modifier.align(Alignment.BottomCenter).padding(12.dp), Question("Ý bạn là đặt báo thức 06:00 ngày mai phải không?", listOf("đặt báo thức 18:00 hôm nay", "tắt báo thức"))) }
 }
 
 /** Đang nối PC trên nền có chi tiết: thấy độ trễ ở ô nhập và mép kính bẻ cong hình phía sau. */
@@ -528,7 +563,7 @@ fun PreviewLanMeet(others: List<String>, at: Double, light: Boolean) {
 
 /** Màn Kết nối PC khi ba máy đang nối chéo. */
 @Composable
-fun PreviewPcTab() = GlassPreviewScreen(Mode.CHAT, settingsTab = 2) {
+fun PreviewPcTab() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.DEVICES) {
     PcBridge.preview(listOf(Peer("pc", "MAY-TINH-NHA", "pc", emptySet(), 2, true), Peer("ip", "iPhone 17", "ios", emptySet(), 2, true)), emptyList(), latency = 6)
 }
 
@@ -559,3 +594,12 @@ fun PreviewFaces(light: Boolean) {
         }
     }
 }
+
+/** Danh sách Cài đặt, lúc đang nối với PC. */
+@Composable
+fun PreviewSettingsList(look: Pair<String, String> = "light" to "white") = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.LIST, look = look) {
+    PcBridge.preview(listOf(Peer("pc", "MAY-TINH-NHA", "pc", setOf("agent", "files", "keys", "clipboard"), 2, true)), emptyList())
+}
+
+@Composable
+fun PreviewSettingsPage(page: SettingsPage, look: Pair<String, String> = "light" to "white") = GlassPreviewScreen(Mode.CHAT, settingsPage = page, look = look)

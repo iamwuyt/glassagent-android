@@ -40,7 +40,7 @@ extension LocalRunner {
             guard active else { throw Stop(Self.wake) }
             app.showAssistant = false
             app.showSound += 1
-            return Reply(text: "Đã mở phần nghe thử tiếng và nhạc của Lumi trong Cài đặt, mục Âm thanh.")
+            return Reply(text: "Đã mở phần nghe thử tiếng và nhạc của Lumi trong Cài đặt, mục Giao diện.")
         case "494": return flip(m, \.lumiGaze, m.op == "on", m.op == "on" ? "Mắt Lumi sẽ nhìn theo ngón tay bạn." : "Mắt Lumi thôi nhìn theo ngón tay.")
         case "495":
             guard let eyes = LumiEyes(rawValue: q) else { throw Stop("Lumi có mắt trắng, mắt đen hoặc tự đổi theo màu nền.") }

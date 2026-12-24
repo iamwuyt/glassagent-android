@@ -152,7 +152,7 @@ private fun selfCheck(ctx: Context): LocalReply {
     val bad = rows.count { !it.first }
     return LocalReply(
         (if (bad == 0) "Mọi quyền đều đã bật:" else "Có $bad quyền chưa bật, chỉ cần khi bạn dùng tới:") + "\n" + rows.joinToString("\n") { (ok, name) -> "${if (ok) "Được" else "Chưa"}: $name" } +
-            if (bad == 0) "" else "\nBạn bật trong Cài đặt, mục Quyền hệ thống.",
+            if (bad == 0) "" else "\nBạn bật trong Cài đặt, mục Quyền.",
     )
 }
 

@@ -253,21 +253,96 @@ struct GlassGroup<Content: View>: View {
     }
 }
 
-/// Mặt kính của mục đang chọn trong một hàng nút; đổi mục thì mặt kính trượt sang chỗ mới.
-private struct ChosenGlass<S: Shape>: ViewModifier {
+/// Nền của các danh sách: trơn một màu, còn màu Kính lỏng thì hình nền hiện mờ phía sau.
+private struct GlassList: ViewModifier {
     @Environment(\.look) private var look
-    let on: Bool
-    let shape: S
-    let space: Namespace.ID
+    @Environment(AppModel.self) private var app
 
     func body(content: Content) -> some View {
-        if #available(iOS 26, *), look == .liquid, on {
-            content.glassEffect(.regular.tint(Color.lumiOrange.opacity(0.22)).interactive(), in: shape).glassMorph("chosen", in: space)
-        } else {
-            content
-                .background(on ? Color.lumiOrange.opacity(0.12) : Color(uiColor: .secondarySystemGroupedBackground).opacity(look == .liquid ? 0.55 : 1), in: shape)
-                .overlay(shape.stroke(on ? Color.lumiOrange.opacity(0.6) : Color.clear, lineWidth: 1))
+        content.scrollContentBackground(.hidden).background {
+            Group {
+                if look == .liquid { WallpaperArt(theme: app.wallpaper).overlay(.regularMaterial) } else { Color(uiColor: .systemBackground) }
+            }
+            .ignoresSafeArea()
         }
+    }
+}
+
+/// `List` của các trang trong Cài đặt: dòng nằm thẳng trên nền, không khung, không đường kẻ.
+struct SettingsList<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        List { Group { content }.plainRows() }
+            .listStyle(.insetGrouped).contentMargins(.horizontal, 4, for: .scrollContent)
+            .environment(\.defaultMinListRowHeight, 50)
+            .glassList()
+    }
+}
+
+/// Phần ít dùng trong một trang: gập sẵn, chạm để mở.
+struct Fold<Content: View>: View {
+    let title: String
+    let value: String
+    let content: Content
+
+    init(_ title: String, value: String = "", @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.value = value
+        self.content = content()
+    }
+
+    var body: some View {
+        DisclosureGroup { Group { content }.plainRows() } label: {
+            HStack {
+                Text(title).foregroundStyle(Color.primary)
+                Spacer(minLength: 12)
+                Text(value).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+    }
+}
+
+/// Nút chính của một trang, mỗi trang chỉ có một.
+struct MainButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { Text(title).fontWeight(.semibold).frame(maxWidth: .infinity) }
+            .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large).tint(.lumiDeep)
+    }
+}
+
+/// Nút ba chấm ở cuối một dòng.
+struct MoreMenu<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Menu { content } label: { Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 36, height: 36).contentShape(Rectangle()) }
+            .buttonStyle(.borderless).accessibilityLabel("Thêm")
+    }
+}
+
+struct StatusDot: View {
+    let color: Color
+    var body: some View { Circle().fill(color).frame(width: 8, height: 8) }
+}
+
+/// Thanh trên của màn hình chính: viên kính nổi khi dùng Kính lỏng, liền với nền khi dùng màu Sáng hoặc Tối.
+private struct BarSurface: ViewModifier {
+    @Environment(\.look) private var look
+
+    func body(content: Content) -> some View {
+        switch look {
+        case .liquid: content.glass(Capsule(), interactive: true).padding(.horizontal, 10).padding(.bottom, 4)
+        case .light: solid(content, .white)
+        case .dark: solid(content, .black)
+        }
+    }
+
+    private func solid(_ content: Content, _ fill: Color) -> some View {
+        content.background { fill.ignoresSafeArea(edges: .top) }
     }
 }
 
@@ -285,9 +360,43 @@ private struct ReplySurface<S: Shape>: ViewModifier {
     }
 }
 
+/// Bong bóng câu hỏi của người dùng: xám nhạt, không viền.
+private struct AskSurface<S: Shape>: ViewModifier {
+    @Environment(\.look) private var look
+    @Environment(\.colorScheme) private var scheme
+    let shape: S
+
+    private var fill: Color {
+        switch look {
+        case .light: return Color(hex: 0xF1F3F6)
+        case .dark: return Color(hex: 0x23272F)
+        case .liquid: return .white.opacity(scheme == .light ? 0.78 : 0.32)
+        }
+    }
+
+    func body(content: Content) -> some View { content.foregroundStyle(Color.primary).background(fill, in: shape) }
+}
+
+/// Phần phụ của câu trả lời: gập sẵn, mũi tên nhỏ ngay cạnh tên, chạm để mở.
+struct FoldStyle: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.snappy) { configuration.isExpanded.toggle() } } label: {
+                HStack(spacing: 5) {
+                    configuration.label
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).rotationEffect(.degrees(configuration.isExpanded ? 180 : 0))
+                }
+                .font(.footnote).foregroundStyle(.secondary).padding(.vertical, 4).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityValue(configuration.isExpanded ? "Đang mở" : "Đang gập")
+            if configuration.isExpanded { configuration.content.font(.footnote).foregroundStyle(.secondary) }
+        }
+    }
+}
+
 extension View {
+    func askSurface<S: Shape>(_ shape: S) -> some View { modifier(AskSurface(shape: shape)) }
     func glass<S: Shape>(_ shape: S, interactive: Bool = false) -> some View { modifier(Surface(shape: shape, interactive: interactive)) }
-    func chosenGlass<S: Shape>(_ on: Bool, _ shape: S, in space: Namespace.ID) -> some View { modifier(ChosenGlass(on: on, shape: shape, space: space)) }
 
     /// Hai mặt kính cùng `id` trong một `GlassGroup` biến hình sang nhau thay vì mờ đi rồi hiện lại.
     @ViewBuilder
@@ -295,7 +404,36 @@ extension View {
         if #available(iOS 26, *) { glassEffectID(id, in: space).glassEffectTransition(.matchedGeometry) } else { self }
     }
 
+    /// Thẻ hỏi và thẻ lỗi: một mặt kính duy nhất, bên trong không có khung nào nữa.
+    func askCard() -> some View {
+        padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 8).frame(maxWidth: .infinity, alignment: .leading).glass(RoundedRectangle(cornerRadius: 24))
+    }
+
+    func glassList() -> some View { modifier(GlassList()) }
+    fileprivate func plainRows() -> some View { listRowBackground(Color.clear).listRowSeparator(.hidden).textCase(nil) }
+    func barSurface() -> some View { modifier(BarSurface()) }
     func replySurface<S: Shape>(_ shape: S) -> some View { modifier(ReplySurface(shape: shape)) }
+}
+
+/// Nút chính của một thẻ: viên thuốc cam đặc, mỗi thẻ một nút.
+struct MainPill: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.body.weight(.semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.85)
+            .padding(.horizontal, 12).frame(maxWidth: .infinity).frame(height: 48)
+            .background(Color.lumiDeep, in: Capsule()).contentShape(Capsule())
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
+    }
+}
+
+/// Nút phụ đi cùng `MainPill`: chỉ có chữ, không khung.
+struct QuietPill: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.subheadline.weight(.medium)).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.center)
+            .padding(.horizontal, 8).frame(maxWidth: .infinity).frame(minHeight: 44).contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.5 : 1)
+    }
 }
 
 struct RoundButton: View {

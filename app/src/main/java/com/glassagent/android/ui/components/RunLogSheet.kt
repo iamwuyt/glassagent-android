@@ -132,7 +132,7 @@ internal fun RunLogContent(run: RunLog.Run, live: RunUi?) {
             Box(
                 Modifier.size(28.dp).background(p.whisperFill, CircleShape).border(1.dp, p.whisperBorder, CircleShape).clip(CircleShape).tap { AppState.logRunId = null },
                 contentAlignment = Alignment.Center,
-            ) { GText("✕", size = 11f, maxLines = 1) }
+            ) { CloseGlyph() }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GBtn("Xuất .JSON", { Pickers.exportText(run.id + ".json", RunLog.export(run), "application/json") }, Modifier.weight(1f), size = 11f, v = 7.dp)
@@ -223,23 +223,24 @@ private fun TierPill(e: RunLog.Entry) {
 @Composable
 private fun LiveBar(s: RunUi) {
     val p = LocalGlass.current
-    val shape = RoundedCornerShape(16.dp)
     val ask = s.approvalText
-    Column(Modifier.fillMaxWidth().background(p.cardFill, shape).border(1.dp, p.cardBorder, shape).padding(11.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Lumi(32.dp, p.light, mood = if (ask != null) LumiMood.ASK else if (s.paused) LumiMood.PAUSE else LumiMood.THINK)
+    val step = s.approvalKind == "step"
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Lumi(36.dp, p.light, mood = if (ask != null) LumiMood.ASK else if (s.paused) LumiMood.PAUSE else LumiMood.THINK)
             Column(Modifier.weight(1f)) {
-                GText(if (ask != null) "Chờ bạn duyệt · ${s.title}" else if (s.paused) "Đang tạm dừng · ${s.title}" else "Đang chạy · ${s.title}", size = 11.5f, weight = FontWeight.Bold, maxLines = 1)
-                GText(ask ?: s.desc, size = 10f, sub = true, maxLines = 2, lineHeight = 14f)
+                GText(if (ask != null) "Lumi xin phép" else if (s.paused) "Đang tạm dừng" else "Đang chạy", size = 12.5f, sub = true, maxLines = 1)
+                // Câu xin phép phải đọc được trọn vẹn, không cắt.
+                GText(ask ?: s.desc.ifBlank { s.title }, size = 14.5f, weight = FontWeight.SemiBold, maxLines = if (ask != null) Int.MAX_VALUE else 2, lineHeight = 20f)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (ask != null) {
-                GBtn(if (s.approvalKind == "step") "Tiếp" else "Cho phép", { AgentRuntime.resolveApproval(true) }, Modifier.weight(1f), warm = true, size = 11f, weight = FontWeight.Bold, v = 8.dp)
-                GBtn(if (s.approvalKind == "step") "Dừng" else "Từ chối", { AgentRuntime.resolveApproval(false) }, Modifier.weight(1f), size = 11f, v = 8.dp)
-            } else {
-                GBtn(if (s.paused) "Tiếp tục" else "Tạm dừng", { AgentRuntime.togglePause() }, Modifier.weight(1f), warm = s.paused, size = 11f, weight = FontWeight.Bold, v = 8.dp)
-                GBtn("Dừng hẳn", { AgentRuntime.stop() }, Modifier.weight(1f), size = 11f, v = 8.dp)
+        if (ask != null) {
+            MainBtn(if (step) "Tiếp" else "Cho phép", { AgentRuntime.resolveApproval(true) })
+            QuietBtn(if (step) "Dừng" else "Từ chối", { AgentRuntime.resolveApproval(false) }, Modifier.fillMaxWidth())
+        } else {
+            Row(Modifier.fillMaxWidth()) {
+                QuietBtn(if (s.paused) "Tiếp tục" else "Tạm dừng", { AgentRuntime.togglePause() }, Modifier.weight(1f))
+                QuietBtn("Dừng hẳn", { AgentRuntime.stop() }, Modifier.weight(1f))
             }
         }
     }

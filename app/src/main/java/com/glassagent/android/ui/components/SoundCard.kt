@@ -21,8 +21,8 @@ import com.glassagent.android.sound.Sounds
 @Composable
 fun SoundCard() {
     var browsing by remember { mutableStateOf(false) }
-    SCard("Âm thanh của Lumi") {
-        ToggleRow("Phát âm thanh khi thao tác", AppState.soundOn.value) {
+    SCard("Âm thanh", Modifier.spot("sound")) {
+        ToggleRow("Tiếng khi thao tác", AppState.soundOn.value) {
             AppState.soundOn.set(it)
             if (it) Sounds.sfx("boot") else Sounds.stop()
         }
@@ -32,15 +32,14 @@ fun SoundCard() {
                 OptionBtn(l, AppState.soundTimbre.value == k, { AppState.soundTimbre.set(k); Sounds.sfx("done") }, Modifier.weight(1f), v = 8.dp)
             }
         }
-        VolumeRow("Âm lượng hiệu ứng", AppState.soundVolume) { Sounds.sfx("done") }
-        VolumeRow("Âm lượng nhạc theo tác vụ", AppState.musicVolume) { Sounds.track("sunset") }
-        GText("Máy đang để im lặng hoặc rung thì Lumi cũng im.", size = 10f, alpha = 0.65f)
+        VolumeRow("Hiệu ứng", AppState.soundVolume) { Sounds.sfx("done") }
+        VolumeRow("Nhạc", AppState.musicVolume) { Sounds.track("sunset") }
         GBtn(
-            if (browsing) "Ẩn danh sách" else "Nghe thử ${Sounds.sfxList.size} hiệu ứng và ${Sounds.trackList.size} bản nhạc",
-            { browsing = !browsing; Sounds.stop() }, Modifier.fillMaxWidth(), size = 10.5f, v = 7.dp,
+            if (browsing) "Ẩn danh sách" else "Nghe thử",
+            { browsing = !browsing; Sounds.stop() }, Modifier.fillMaxWidth(), size = 12.5f, v = 7.dp,
         )
         if (!browsing) return@SCard
-        SectionLabel("Nhạc theo tác vụ, phát một lần")
+        SectionLabel("Nhạc")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Sounds.trackList.forEach { t -> Chip("${t.name}, ${t.sec} giây", false, { Sounds.track(t.id) }) }
         }

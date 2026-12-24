@@ -88,9 +88,14 @@ class TroubleTest {
 
     @Test fun ago() {
         assertEquals("Mới đây", SessionList.ago(10_000, 0))
-        assertEquals("14 phút trước", SessionList.ago(0, 14 * 60_000))
+        assertEquals("14 phút", SessionList.ago(0, 14 * 60_000))
         assertEquals("Hôm qua", SessionList.ago(0, 30 * 3_600_000L))
-        assertEquals("3 ngày trước", SessionList.ago(0, 3 * 86_400_000L))
+        assertEquals("3 ngày", SessionList.ago(0, 3 * 86_400_000L))
+    }
+
+    @Test fun onlyStatusesThatNeedTheUserAreWritten() {
+        val written = SessionStatus.Tone.entries.filter { SessionStatus("", it).needsWords }
+        assertEquals(listOf(SessionStatus.Tone.ASK, SessionStatus.Tone.PAUSE, SessionStatus.Tone.BAD), written)
     }
 
     @Test fun statusFollowsTheRunOfThatSessionOnly() {

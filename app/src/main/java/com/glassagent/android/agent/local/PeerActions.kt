@@ -74,7 +74,7 @@ private fun linkState(): LocalReply {
     if (!PcBridge.connected) {
         return LocalReply(
             if (PcBridge.connecting || PcBridge.wanted) "Đang nối lại với máy tính. ${PcBridge.statusMsg}".trim()
-            else "Điện thoại chưa nối với máy tính. Mở Cài đặt, mục Kết nối PC để quét mã QR nhé.",
+            else "Điện thoại chưa nối với máy tính. Mở Cài đặt, mục Thiết bị để quét mã QR nhé.",
         )
     }
     val lock = if (PcBridge.secure) "Kết nối được mã hóa." else "Kết nối chưa mã hóa vì máy tính dùng bản cũ."

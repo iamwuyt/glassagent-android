@@ -44,7 +44,50 @@ final class LocalRunner {
 
     typealias Back = @MainActor () async -> Void
 
-    init(app: AppModel) { self.app = app }
+    init(app: AppModel) {
+        self.app = app
+        Task.detached(priority: .utility) { [actions] in actions?.warmUp() }
+    }
+
+    /// Có đoán cả câu chưa luật nào khớp trọn không. Người dùng chọn chạy ngay thì câu lạ để AI hiểu.
+    var guesses: Bool { app.settings.localConfirm != .off }
+
+    /// Điều làm tiếp sau khi hiểu một câu.
+    enum Next {
+        case run(LocalMatch), ai
+        /// Người dùng bấm Hủy, hoặc không trả lời.
+        case stop(Reply)
+    }
+
+    /// Lumi hỏi lại khi câu dễ nhầm (theo cài đặt), rồi mới quyết định chạy lệnh nào, và nhớ lựa chọn cho lần sau.
+    /// `learns`: false ở phiên tạm. `onAsk` được gọi khi thẻ hỏi vừa hiện.
+    func decide(_ g: LocalGuess, _ said: String, learns: Bool = true, onAsk: (LocalAsk.Question) -> Void = { _ in }) async -> Next {
+        guard g.mustAsk(app.settings.localConfirm) else {
+            if g.learned { app.habits.used(said) }
+            return .run(g.best)
+        }
+        func learn(_ m: LocalMatch?) {
+            if learns, let actions { app.habits.learn(said, m, actions) }
+        }
+        let q = LocalAsk.Question(text: g.question(), others: g.others.map { LocalGuess.label($0) })
+        sounds.sfx("curious")
+        onAsk(q)
+        switch await ask.choose(q) {
+        case .run:
+            // Câu rõ ràng mà bấm "Chạy ngay" thì không có gì để học.
+            if g.learned || g.mustAsk(.auto) { learn(g.best) }
+            return .run(g.best)
+        case .other(let i):
+            learn(g.others[i])
+            return .run(g.others[i])
+        case .ai:
+            learn(nil)
+            return .ai
+        case .no:
+            sounds.sfx("reject_cancel")
+            return .stop(.fail("Mình dừng ở đây, chưa làm gì cả."))
+        }
+    }
 
     /// Chạy một tác vụ và nhớ cách hoàn tác.
     func run(_ m: LocalMatch) async -> Reply {
@@ -379,7 +422,7 @@ final class LocalRunner {
         switch m.args["what"] {
         case "ring":
             let ours = sounds.stopRing()
-            if ours { ask.answer(true) }
+            if ours { ask.answer(.run) }
             return Reply(text: LocalTimers.silence() || ours ? "Đã tắt chuông." : "Không có chuông nào của GlassAgent đang kêu.")
         case "timer":
             let n = LocalTimers.cancel { [.timer, .focus, .rest].contains($0.kind) }

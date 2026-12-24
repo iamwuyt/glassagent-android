@@ -10,7 +10,7 @@ public enum VoiceIntent: Equatable, Sendable {
     case event(title: String, start: Date, end: Date, place: String)
     case answer(String)
     /// Làm ngay trên iPhone, không gọi AI.
-    case local(LocalMatch)
+    case local(LocalGuess)
 }
 
 public enum RemoteTarget: Equatable, Sendable { case pc, android }
@@ -34,19 +34,21 @@ public enum VoiceRouter {
         replace(replace(s.precomposedStringWithCanonicalMapping.lowercased(), #"[.,!?;:"“”]+"#, " "), #"\s+"#, " ").trimmed
     }
 
-    /// Việc iPhone làm được ngay, không gọi AI. Ứng dụng lạ thì để AI hiểu lại câu nói.
-    public static func instant(_ heard: String, _ actions: LocalActions?) -> LocalMatch? {
-        guard let m = actions?.match(heard), m.id != "171" || AppLink.named(m.args["app"] ?? "") != nil else { return nil }
-        return m
+    /// Việc iPhone làm được ngay, không gọi AI. Ứng dụng lạ thì để AI hiểu lại câu nói. `near`: đoán cả câu chưa luật nào khớp trọn.
+    public static func instant(_ heard: String, _ actions: LocalActions?, near: Bool = false, habits: PersonalHabits? = nil) -> LocalGuess? {
+        func known(_ m: LocalMatch) -> Bool { m.id != "171" || AppLink.named(m.args["app"] ?? "") != nil }
+        guard var g = actions?.guess(heard, near: near, habits: habits), known(g.best) else { return nil }
+        g.others = g.others.filter(known)
+        return g
     }
 
     /// Phân loại không cần mạng; nil = cần hỏi AI. `actions` là bảng tác vụ tại máy, xét sau lệnh dừng và lệnh cho máy khác.
-    public static func local(_ heard: String, actions: LocalActions? = nil) -> VoiceIntent? {
+    public static func local(_ heard: String, actions: LocalActions? = nil, near: Bool = false, habits: PersonalHabits? = nil) -> VoiceIntent? {
         let low = clean(heard)
         if stopWords.contains(low) { return .stop }
         // Việc liên máy có lệnh sẵn: làm từ đây, không nhờ AI của máy kia.
-        let mine = instant(heard, actions)
-        if let mine, mine.lan { return .local(mine) }
+        let guess = instant(heard, actions, near: near, habits: habits), mine = guess?.exact == true ? guess : nil
+        if let mine, mine.best.lan { return .local(mine) }
         // Giữ nguyên chữ hoa và dấu câu của lệnh gửi sang máy khác.
         let original = replace(heard.precomposedStringWithCanonicalMapping, #"\s+"#, " ").trimmed.trimmingCharacters(in: CharacterSet(charactersIn: ".!?"))
         for (pattern, target) in [(android, RemoteTarget.android), (pc, .pc)] {
@@ -58,9 +60,13 @@ public enum VoiceRouter {
         let t = replace(replace(low, polite), tail).trimmed
         if stopWords.contains(t) { return .stop }
         if let mine { return .local(mine) }
+        // Người dùng đã chọn để AI lo câu này.
+        if habits?.find(heard)?.ai == true { return nil }
         if t.range(of: openHead, options: .regularExpression) != nil, let app = AppLink.named(replace(t, openHead)) {
             return .openApp(app, query: "")
         }
+        // Lệnh chỉ đoán thì nhường mọi cách hiểu chắc chắn hơn.
+        if let guess { return .local(guess) }
         return nil
     }
 

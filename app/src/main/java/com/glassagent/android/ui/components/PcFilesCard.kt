@@ -55,7 +55,7 @@ private fun stateText(f: FileItem): String = when (f.state) {
     FileState.CANCELED -> f.error.ifEmpty { "Đã hủy" }
 }
 
-/** Gửi ảnh, video cho PC hoặc điện thoại khác, và danh sách tệp đang chuyển (tab Kết nối PC). */
+/** Gửi ảnh, video cho PC hoặc điện thoại khác, và danh sách tệp đang chuyển (mục Thiết bị). */
 @Composable
 fun PcFilesCard() {
     val ctx = LocalContext.current
@@ -69,39 +69,37 @@ fun PcFilesCard() {
         Peer.ALL -> "mọi máy"
         else -> PcBridge.peers.first { it.id == to }.name
     }
-    SCard("Chuyển ảnh, video", trailing = {
+    SCard("Ảnh và video", trailing = {
         if (PcFiles.items.any { !it.active }) {
-            GText("Xóa danh sách", modifier = Modifier.tap { PcFiles.clearFinished() }, size = 10f, weight = FontWeight.SemiBold, maxLines = 1)
+            GText("Xóa", modifier = Modifier.tap { PcFiles.clearFinished() }, size = 12f, weight = FontWeight.SemiBold, maxLines = 1)
         }
     }) {
-        GText("Gửi qua Wi-Fi, giữ nguyên chất lượng gốc. Ảnh, video máy khác gửi tới tự lưu vào Thư viện, thư mục GlassAgent.", size = 10f, alpha = 0.7f)
         if (options.size > 1) SelectBox(to, options, { picked = it }, Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             GBtn(
-                if (to == Peer.PC) "Gửi ảnh, video lên PC" else "Gửi ảnh, video",
+                "Gửi",
                 { Pickers.pickMedia { uris -> PcFiles.send(ctx, uris, to, toName) } },
-                Modifier.weight(1.25f), enabled = PcBridge.connected, warm = true, size = 10.5f, v = 7.dp,
+                Modifier.weight(1f), enabled = PcBridge.connected, size = 12.5f, v = 7.dp,
             )
             GBtn(
-                "Chọn tới ${PcFiles.MAX_SEND} tệp",
+                "Gửi cả album",
                 { Pickers.pickManyMedia { uris -> PcFiles.send(ctx, uris, to, toName) } },
-                Modifier.weight(1f), enabled = PcBridge.connected, size = 10.5f, v = 7.dp,
+                Modifier.weight(1f), enabled = PcBridge.connected, size = 12.5f, v = 7.dp,
             )
         }
-        GText("Lưới ảnh của Android chỉ cho chọn khoảng 100 tệp. Muốn gửi nhiều hơn thì dùng nút bên phải, mở album rồi bấm Chọn tất cả.", size = 9.5f, alpha = 0.6f)
-        if (PcFiles.notice.isNotEmpty()) GText(PcFiles.notice, size = 10.5f, sub = true)
+        if (PcFiles.notice.isNotEmpty()) GText(PcFiles.notice, size = 12.5f, sub = true)
         if (MediaSaver.needsPermission(ctx)) {
-            GBtn("Cấp quyền lưu ảnh", { Perms.ask?.invoke(Manifest.permission.WRITE_EXTERNAL_STORAGE) {} }, Modifier.fillMaxWidth(), size = 10.5f, v = 7.dp)
+            GBtn("Cấp quyền lưu ảnh", { Perms.ask?.invoke(Manifest.permission.WRITE_EXTERNAL_STORAGE) {} }, Modifier.fillMaxWidth(), size = 12.5f, v = 7.dp)
         }
         val left = PcFiles.items.count { it.active }
         if (left > 1) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                GText("Còn $left tệp đang chuyển", modifier = Modifier.weight(1f), size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
-                GBtn("Hủy tất cả", { PcFiles.cancelAll() }, size = 10f, h = 10.dp, v = 4.dp)
+                GText("Còn $left tệp đang chuyển", modifier = Modifier.weight(1f), size = 13f, weight = FontWeight.SemiBold, maxLines = 1)
+                GBtn("Hủy tất cả", { PcFiles.cancelAll() }, size = 12f, h = 10.dp, v = 4.dp)
             }
         }
         displayOrder(PcFiles.items).take(SHOWN).forEach { FileRow(it) }
-        if (PcFiles.items.size > SHOWN) GText("và ${PcFiles.items.size - SHOWN} tệp khác", size = 9.5f, alpha = 0.6f)
+        if (PcFiles.items.size > SHOWN) GText("và ${PcFiles.items.size - SHOWN} tệp khác", size = 11.5f, alpha = 0.6f)
     }
 }
 
@@ -112,14 +110,14 @@ private fun FileRow(f: FileItem) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
-                GText((if (f.outgoing) "↑ " else "↓ ") + f.name, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
-                GText(stateText(f), size = 9.5f, alpha = 0.8f, color = if (f.state == FileState.ERROR) RoseC else null, maxLines = 2)
+                GText((if (f.outgoing) "↑ " else "↓ ") + f.name, size = 13f, weight = FontWeight.SemiBold, maxLines = 1)
+                GText(stateText(f), size = 11.5f, alpha = 0.8f, color = if (f.state == FileState.ERROR) RoseC else null, maxLines = 2)
             }
             when {
-                f.active -> GBtn("Hủy", { PcFiles.cancel(f) }, size = 10f, h = 10.dp, v = 4.dp)
+                f.active -> GBtn("Hủy", { PcFiles.cancel(f) }, size = 12f, h = 10.dp, v = 4.dp)
                 f.outgoing && f.state != FileState.DONE ->
-                    GBtn("Gửi lại", { PcFiles.resend(ctx, f) }, enabled = PcBridge.connected, size = 10f, h = 10.dp, v = 4.dp)
-                !f.outgoing && f.uri != null -> GBtn("Xem", { PcFiles.view(ctx, f) }, size = 10f, h = 10.dp, v = 4.dp)
+                    GBtn("Gửi lại", { PcFiles.resend(ctx, f) }, enabled = PcBridge.connected, size = 12f, h = 10.dp, v = 4.dp)
+                !f.outgoing && f.uri != null -> GBtn("Xem", { PcFiles.view(ctx, f) }, size = 12f, h = 10.dp, v = 4.dp)
             }
         }
         if (f.state == FileState.RUNNING && f.size > 0) {

@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateListOf
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.Halted
 import com.glassagent.android.agent.local.LocalActionExecutor
+import com.glassagent.android.agent.local.LocalActionExecutor.Decision
+import com.glassagent.android.agent.local.LocalGuess
 import com.glassagent.android.ai.AiProblem
 import com.glassagent.android.ai.ChatTurn
 import com.glassagent.android.ai.ContextPacker
@@ -170,22 +172,26 @@ object ChatController {
         again()
     }
 
-    /** Bấm một gợi ý: làm ngay, không gọi AI. */
+    /** Bấm một gợi ý: làm ngay, chỉ gọi AI khi người dùng chọn "Để AI xử lý" trên thẻ hỏi lại. */
     fun runChip(ctx: Context, say: String) {
         val sid = AppState.currentSessionId
         val modeKey = AppState.mode.key
         AppState.addMsg(Msg("user", say), sid, modeKey)
-        local(ctx, say, sid, modeKey) {}
+        local(ctx, say, sid, modeKey) { if (modeKey == "agent") startAgent(ctx, say, sid) else askChat(say, emptyList(), sid) }
     }
 
     /** Câu làm được ngay tại máy thì làm luôn, 0 token; không được thì [ask] nhờ AI. Tin của người dùng đã nằm trong phiên. */
     private fun local(ctx: Context, text: String, sid: String, modeKey: String, ask: () -> Unit) {
-        val m = VoiceRouter.instant(text, AppState.skills.toList() + DailySkills.all) ?: return ask()
+        val g = VoiceRouter.instant(text, AppState.skills.toList() + DailySkills.all, near = AppState.localConfirm.value != LocalGuess.OFF, habits = AppState.habits) ?: return ask()
         clearProblem(sid)
         scope.launch {
-            val r = LocalActionExecutor.run(ctx, m, text, sid) ?: return@launch ask()
+            val r = when (val next = LocalActionExecutor.decide(ctx, g, text, sid)) {
+                is Decision.Run -> LocalActionExecutor.run(ctx, next.m, text, sid) ?: return@launch ask()
+                is Decision.Stop -> next.out
+                Decision.ToAi -> return@launch ask()
+            }
             AppState.addMsg(r.msg, sid, modeKey)
-            Sounds.sfx(if (r.ok) "done" else "confused_tilt")
+            Sounds.sfx(if (r.ok) "done" else if (r.stopped) "reject_cancel" else "confused_tilt")
         }
     }
 

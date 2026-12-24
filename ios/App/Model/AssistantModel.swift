@@ -7,7 +7,8 @@ import UIKit
 @MainActor
 @Observable
 final class AssistantModel {
-    enum Phase: Equatable { case idle, listening, thinking, working, answer, problem }
+    /// `ask`: Lumi hỏi lại trước khi chạy một lệnh dễ nhầm, trả lời bằng nút trên thẻ hoặc bằng lời.
+    enum Phase: Equatable { case idle, listening, thinking, working, ask, answer, problem }
 
     struct Outcome {
         var ok = true
@@ -18,6 +19,8 @@ final class AssistantModel {
         var image: String?
         /// Cách trả lại việc vừa làm.
         var undo: LocalRunner.Back?
+        /// Người dùng bấm Hủy khi Lumi hỏi lại, đã có tiếng riêng.
+        var stopped = false
     }
 
     private(set) var phase = Phase.idle
@@ -37,16 +40,24 @@ final class AssistantModel {
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var waiting: String?
     @ObservationIgnored private var log: UUID?
+    /// Câu lệnh Lumi đang hỏi lại, nil khi không hỏi gì.
+    @ObservationIgnored private var asked: String?
+    /// Lượt nghe câu trả lời, tách khỏi `job` vì `job` đang chờ chính câu trả lời đó.
+    @ObservationIgnored private var ear: Task<Void, Never>?
+    @ObservationIgnored private var byVoice = false
 
     init(app: AppModel) { self.app = app }
 
     // MARK: Khung trợ lý
 
     func listen() {
-        job?.cancel()
+        ear?.cancel()
+        if asked == nil {
+            job?.cancel()
+            picture = nil
+        }
         speaker.stop()
         heard = ""
-        picture = nil
         needsPermission = false
         phase = .listening
         // Micro chỉ phục vụ được một nơi.
@@ -54,7 +65,7 @@ final class AssistantModel {
         app.talk.cancel()
         sounds.stopMusic()
         sounds.sfx("voice")
-        job = Task {
+        ear = Task {
             do {
                 try await listener.start(
                     partial: { [weak self] in self?.heard = $0 }, level: { [weak self] in self?.level = $0 },
@@ -62,7 +73,10 @@ final class AssistantModel {
                         guard let self else { return }
                         level = 0
                         sounds.sfx("voice_stop")
-                        if text.isEmpty { phase = .idle } else { handle(text) }
+                        if !text.isEmpty { return handle(text, spoken: true) }
+                        // Không nghe thấy gì trong lúc hỏi lại thì vẫn chờ, người dùng có thể bấm nút trên thẻ.
+                        if let asked { heard = asked }
+                        phase = asked == nil ? .idle : .ask
                     }
                 )
             } catch is CancellationError {
@@ -72,6 +86,10 @@ final class AssistantModel {
                 let p = error as? Listener.Problem
                 needsPermission = p == .denied
                 fail((p ?? .unavailable).text)
+                if let asked {
+                    heard = asked
+                    phase = .ask
+                }
             }
         }
     }
@@ -83,13 +101,19 @@ final class AssistantModel {
         listener.stop()
         speaker.stop()
         level = 0
-        job?.cancel()
-        waiting = nil
+        ear?.cancel()
+        if asked == nil {
+            job?.cancel()
+            waiting = nil
+        }
         handle(text)
     }
 
     func close() {
         job?.cancel()
+        ear?.cancel()
+        if asked != nil { app.local.ask.answer(.no) }
+        asked = nil
         listener.stop()
         speaker.stop()
         phase = .idle
@@ -105,13 +129,59 @@ final class AssistantModel {
         phase = .problem
     }
 
-    func handle(_ text: String) {
+    /// Lumi vừa hiện thẻ hỏi lại: đọc câu hỏi, rồi nghe tiếp nếu người dùng đang ra lệnh bằng giọng nói.
+    private func askAloud(_ q: LocalAsk.Question, about text: String) {
+        guard app.showAssistant else { return }
+        asked = text
+        phase = .ask
+        let answer = { [weak self] in
+            guard let self, byVoice, phase == .ask else { return }
+            listen()
+        }
+        if app.settings.speakReplies { return speaker.speak(q.text, done: answer) }
+        // Không đọc thành tiếng thì chờ đủ lâu để người dùng đọc câu hỏi.
+        ear = Task {
+            try? await Task.sleep(for: .seconds(1.5))
+            if !Task.isCancelled { answer() }
+        }
+    }
+
+    /// Thẻ hỏi lại đã có câu trả lời.
+    private func answered() {
+        guard asked != nil else { return }
+        ear?.cancel()
+        listener.stop()
+        speaker.stop()
+        level = 0
+        heard = asked ?? ""
+        reply = ""
+        asked = nil
+        phase = .thinking
+    }
+
+    /// "Đúng rồi", "hủy" hoặc "hỏi AI". Nói câu khác thì vẫn chờ, không đoán bừa.
+    private func replyAloud(_ text: String) {
+        switch app.local.actions?.answer(text) {
+        case .yes: app.local.ask.answer(.run)
+        case .no: app.local.ask.answer(.no)
+        case .ai: app.local.ask.answer(.ai)
+        case nil:
+            sounds.sfx("confused_tilt")
+            heard = asked ?? ""
+            reply = "Mình chưa rõ. Bạn nói \"đúng rồi\", \"hủy\", \"hỏi AI\" hoặc bấm nút trên thẻ nhé."
+            phase = .ask
+        }
+    }
+
+    func handle(_ text: String, spoken: Bool = false) {
+        if asked != nil { return replyAloud(text) }
+        byVoice = spoken
         heard = text
         reply = ""
         picture = nil
         phase = .thinking
         job = Task {
-            let o = await perform(text, allowRemote: true)
+            let o = await perform(text, allowRemote: true) { [weak self] in self?.askAloud($0, about: text) }
             guard !Task.isCancelled else { return }
             if let c = o.command, o.ok {
                 // Kết quả có thể đã về trước khi tới đây.
@@ -125,9 +195,9 @@ final class AssistantModel {
             } else if o.text.isEmpty {
                 app.showAssistant = false
             } else {
-                if !o.ok { sounds.sfx("confused_tilt") } else if !app.settings.speakReplies { sounds.sfx(o.text.trimmed.hasSuffix("?") ? "curious" : "done") }
+                if o.stopped {} else if !o.ok { sounds.sfx("confused_tilt") } else if !app.settings.speakReplies { sounds.sfx(o.text.trimmed.hasSuffix("?") ? "curious" : "done") }
                 picture = o.image
-                show(o.text, ok: o.ok)
+                show(o.text, ok: o.ok || o.stopped)
             }
         }
     }
@@ -172,13 +242,26 @@ final class AssistantModel {
     // MARK: Hiểu và làm
 
     /// Dùng chung cho khung trợ lý, Siri và lệnh từ máy khác. `allowRemote` = false để lệnh không chạy vòng giữa các máy.
-    func perform(_ text: String, allowRemote: Bool) async -> Outcome {
+    /// `onAsk` được gọi khi Lumi hiện thẻ hỏi lại; nil là nơi gọi không hiện được thẻ (Siri), lúc đó câu dễ nhầm được hỏi lại bằng lời.
+    func perform(_ text: String, allowRemote: Bool, onAsk: ((LocalAsk.Question) -> Void)? = nil) async -> Outcome {
         let turns = history.suffix(6) + [ChatTurn(.user, text)]
         let outcome: Outcome
         var tier: String?
         do {
+            var quick = VoiceRouter.local(text, actions: app.local.actions, near: allowRemote && app.local.guesses, habits: app.habits)
+            if case .local(let g) = quick {
+                tier = g.best.tier
+                switch await settle(g, text, onAsk) {
+                case .run(let m): (quick, tier) = (.local(LocalGuess(m)), m.tier)
+                case .ai: (quick, tier) = (nil, nil)
+                case .stop(let r):
+                    record(Message(fromUser: true, text: text))
+                    remember(assistant: r.text, failed: !r.ok, tier: tier)
+                    return Outcome(ok: r.ok, text: r.text, stopped: true)
+                }
+            }
             let intent: VoiceIntent
-            if let quick = VoiceRouter.local(text, actions: app.local.actions) {
+            if let quick {
                 intent = quick
             } else {
                 let link = app.link
@@ -187,7 +270,6 @@ final class AssistantModel {
                 intent = VoiceRouter.parse(r.text)
             }
             try Task.checkCancellation()
-            if case .local(let m) = intent { tier = m.tier }
             outcome = await act(intent, allowRemote: allowRemote)
         } catch {
             outcome = Outcome(ok: false, text: friendly(error))
@@ -222,17 +304,30 @@ final class AssistantModel {
 
     private var android: Peer? { app.link.targets.first { $0.platform == "android" } }
 
+    /// Hỏi lại nếu câu dễ nhầm.
+    private func settle(_ g: LocalGuess, _ said: String, _ onAsk: ((LocalAsk.Question) -> Void)?) async -> LocalRunner.Next {
+        if let onAsk {
+            defer { answered() }
+            return await app.local.decide(g, said, onAsk: onAsk)
+        }
+        guard g.mustAsk(app.settings.localConfirm) else {
+            if g.learned { app.habits.used(said) }
+            return .run(g.best)
+        }
+        return .stop(.init(text: g.question() + " Bạn nói lại rõ hơn, hoặc mở GlassAgent để chọn nhé."))
+    }
+
     private func act(_ intent: VoiceIntent, allowRemote: Bool) async -> Outcome {
         switch intent {
         case .stop: return Outcome(text: "")
         case .answer(let t): return Outcome(text: t)
-        case .local(let m):
-            guard allowRemote || !m.lan || m.op == "here" else { return Outcome(ok: false, text: "iPhone không chuyển tiếp lệnh nhận từ máy khác.") }
-            let r = await app.local.run(m)
+        case .local(let g):
+            guard allowRemote || !g.best.lan || g.best.op == "here" else { return Outcome(ok: false, text: "iPhone không chuyển tiếp lệnh nhận từ máy khác.") }
+            let r = await app.local.run(g.best)
             return Outcome(ok: r.ok, text: r.text, image: r.image)
         case .remote(let target, let command):
             guard allowRemote else { return Outcome(ok: false, text: "iPhone không chuyển tiếp lệnh nhận từ máy khác.") }
-            guard app.link.online else { return Outcome(ok: false, text: "Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối PC LAN.") }
+            guard app.link.online else { return Outcome(ok: false, text: "Chưa kết nối với máy tính. Mở Cài đặt, mục Thiết bị.") }
             guard let id = target == .pc ? "pc" : android?.id else { return Outcome(ok: false, text: "Điện thoại Android chưa kết nối với máy tính.") }
             return Outcome(text: "Đã giao cho \(app.link.name(of: id)): \(command)", command: app.link.command(command, to: id))
         case .openApp(let link, let query):

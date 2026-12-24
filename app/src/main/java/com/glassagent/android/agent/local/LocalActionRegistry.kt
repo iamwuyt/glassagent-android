@@ -55,8 +55,8 @@ object LocalActionRegistry {
     /** Dựng sẵn bộ luật để câu lệnh đầu tiên không bị khựng. */
     fun warmUp() {
         Thread {
-            router.match("tắt tiếng")
-            router.match("tat tieng")
+            router.guess("tắt tiếng")
+            router.guess("tat tieng")
         }.start()
     }
 
