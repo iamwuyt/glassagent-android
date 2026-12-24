@@ -918,10 +918,11 @@ final class AppModel {
             let system = WebPage.system + (page.map { "\n\nTrang hiện tại, hãy sửa trên trang này:\n```html\n\($0)\n```" } ?? "")
             r = try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: q.turns, system: system, web: s.web, think: s.think, kind: .deep))
         default:
+            let kind = ModelQuota.chatKind(q.turns.filter { $0.role == .user }.map(\.text), think: s.think)
             r = try await McpTalk.answer(Self.chatSystem, q.turns, tools: await mcp.hub.tools, run: { [self] call in
                 try await McpTalk.run(call, on: mcp.hub) { await self.allowTool($0, in: id) }
             }, ask: { [gateway] system, turns in
-                try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: turns, system: system, web: s.web, think: s.think, fit: true))
+                try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: turns, system: system, web: s.web, think: s.think, fit: true, kind: kind))
             })
         }
         var answer = Message(id: answerId, fromUser: false, text: r.text)

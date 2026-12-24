@@ -143,6 +143,12 @@ class ModelQuotaTest {
     }
 
     @Test fun errorsAndMidnightMatchPc() {
+        val chats = shared.getJSONArray("chat")
+        for (i in 0 until chats.length()) {
+            val c = chats.getJSONObject(i)
+            val said = c.getJSONArray("said").toList().map { it.toString() }
+            assertEquals(said.lastOrNull()?.take(60), c.getString("want"), ModelQuota.chatKind(said, c.getBoolean("think")))
+        }
         val errors = shared.getJSONArray("errors")
         for (i in 0 until errors.length()) {
             val e = errors.getJSONObject(i)

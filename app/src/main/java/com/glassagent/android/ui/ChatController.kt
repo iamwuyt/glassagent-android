@@ -214,9 +214,10 @@ object ChatController {
 
     private fun askChat(ask: String, images: List<String>, sid: String) {
         val turns = turns(sid, ask, images)
+        val kind = ModelQuota.chatKind(turns.filter { it.role == "user" }.map { it.text }, AppState.thinking.value)
         launch(sid, "chat") {
             val r = McpTalk.answer(ContextPacker.chatSystem(AppState.userName.value), turns, { LocalAsk.allowed(AppState.app, it) }) { system, talk ->
-                LlmGateway.complete(AppState.roleChat.value, talk, system, AppState.webSearch.value, AppState.thinking.value, fit = true)
+                LlmGateway.complete(AppState.roleChat.value, talk, system, AppState.webSearch.value, AppState.thinking.value, fit = true, kind = kind)
             }
             Msg("ai", r.text, thinking = r.thinking, sources = r.sources)
         }

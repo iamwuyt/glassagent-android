@@ -40,6 +40,15 @@ final class ModelQuotaTests: XCTestCase {
         }
     }
 
+    func testChatDifficultyMatchesPc() throws {
+        let cases = shared.list("chat")
+        XCTAssertGreaterThan(cases.count, 12)
+        for c in cases {
+            let said = try XCTUnwrap(c["said"] as? [String])
+            XCTAssertEqual(ModelQuota.chatKind(said, think: c.bool("think")).rawValue, c.str("want"), String((said.last ?? "").prefix(60)))
+        }
+    }
+
     func testErrorsAndMidnightMatchPc() throws {
         for e in shared.list("errors") {
             let body = e.str("body")
