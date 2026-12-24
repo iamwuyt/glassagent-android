@@ -121,8 +121,10 @@ jobs:
           PART: ${{ matrix.part }}/3
         run: |
           set -o pipefail
+          # Máy ảo mới bật có khi chưa nạp xong iPhone ảo, dựng ngay thì báo không có thiết bị.
+          for _ in $(seq 40); do xcrun simctl list devices available | grep "iPhone 17 (" >/dev/null && break; sleep 15; done
           xcodebuild -project GlassAgent.xcodeproj -scheme GlassAgent -configuration Debug -sdk iphonesimulator \
-            -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build-sim build | grep -E "error|BUILD" | sort -u
+            -destination 'platform=iOS Simulator,name=iPhone 17' -destination-timeout 300 -derivedDataPath build-sim build | grep -E "error|BUILD" | sort -u
           bash scripts/screenshots.sh build-sim/Build/Products/Debug-iphonesimulator/GlassAgent.app "$SHOTS"
 
   release:
