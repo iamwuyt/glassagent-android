@@ -21,6 +21,8 @@ import com.glassagent.android.agent.skills.SkillCompiler
 import com.glassagent.android.agent.skills.SkillHealer
 import com.glassagent.android.agent.skills.SkillPhrase
 import com.glassagent.android.data.AppState
+import com.glassagent.android.mcp.McpHub
+import com.glassagent.android.mcp.McpTalk
 import com.glassagent.android.data.MemoryItem
 import com.glassagent.android.data.Msg
 import com.glassagent.android.data.PendingProblem
@@ -135,6 +137,8 @@ data class AgentAction(
     val reason: String = "",
     /** Thao tác cuối: làm xong thì kết thúc, không hỏi AI thêm (vì có thể vừa mất mạng). */
     val last: Boolean = false,
+    /** Lượt gọi công cụ MCP: server, tool, arguments. */
+    val mcp: JSONObject? = null,
 )
 
 class RunStop(val summary: String, val success: Boolean, val question: String? = null, val end: RunEnd? = null) : Exception(summary)
@@ -924,6 +928,7 @@ object AgentRuntime {
         "home" -> "Về màn hình chính"
         "notifications" -> "Mở bảng thông báo"
         "quick_settings" -> "Mở bảng cài đặt nhanh"
+        "mcp" -> "Dùng công cụ ${a.mcp?.optString("tool").orEmpty()}"
         else -> "Chờ màn hình"
     }
 
@@ -1232,6 +1237,7 @@ object AgentRuntime {
                 dir = o.optString("dir", ""),
                 reason = o.optString("reason", ""),
                 last = o.optBoolean("last", false),
+                mcp = o.takeIf { it.optString("action", "").equals("mcp", true) },
             )
         } catch (e: Exception) {
             null
@@ -1258,6 +1264,7 @@ object AgentRuntime {
             val b64 = if (needVision) VisionFallbackEngine.screenshotBase64() else null
             val prompt = AgentPrompt.build(
                 goal, svc.currentPackage(), w, h, AppState.memories.takeLast(5).map { it.text }, history, if (b64 != null) null else nodes,
+                McpTalk.list(McpHub.tools(), goal),
             )
             setStep("Agent suy nghĩ", "Bước $step")
 
@@ -1290,6 +1297,15 @@ object AgentRuntime {
                 "done" -> return if (act.text.isNotBlank()) act.text.take(if (guided) 600 else 200) else "Đã hoàn thành mục tiêu"
                 "ask" -> throw RunStop("Cần bạn trả lời: " + act.text.take(160), false, act.text.take(300).ifBlank { null })
                 "wait" -> delay(1500)
+                "mcp" -> {
+                    val result = McpTalk.run(act.mcp!!) { what ->
+                        gate(RiskTier.ORANGE, what)
+                        true
+                    }
+                    history.add("Kết quả công cụ ${act.mcp.optString("tool")}: ${result.take(1500)}")
+                    // Kĩ Năng tự học chỉ chạy lại thao tác trên màn hình.
+                    synchronized(trace) { trace.add(made) }
+                }
                 "back" -> svc.back()
                 "home" -> svc.home()
                 "notifications" -> svc.openNotifications()

@@ -48,6 +48,7 @@ import com.glassagent.android.data.ScheduleRepository
 import com.glassagent.android.data.SettingsPage
 import com.glassagent.android.data.Skill
 import com.glassagent.android.data.SkillRepository
+import com.glassagent.android.mcp.McpHub
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.lumi.LanSceneView
@@ -155,6 +156,7 @@ fun SkillsTab() {
         PageRow(SettingsPage.DAILY, "${DailySkills.all.size}")
         PageRow(SettingsPage.SCHEDULES, if (AppState.schedules.isEmpty()) "" else "${AppState.schedules.size}")
         PageRow(SettingsPage.RUN)
+        PageRow(SettingsPage.MCP, McpHub.servers.size.let { if (it == 0) "" else "$it" })
     }
     if (AppState.skills.isNotEmpty()) SCard("Của bạn") {
         AppState.skills.toList().forEach { s -> SkillRow(s) { msg = it } }

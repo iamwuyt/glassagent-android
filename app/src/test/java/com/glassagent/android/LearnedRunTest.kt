@@ -17,6 +17,7 @@ import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.MemoryKeySource
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Skill
+import com.glassagent.android.mcp.McpHub
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -204,6 +205,17 @@ class LearnedRunTest : LocalDevice() {
         assertTrue("loa kéo" in asked[1])
         assertTrue(lastWords(), "Shopee đang bảo trì" in lastWords())
         assertEquals("giữ nguyên bước cũ", s.steps.map { it.targetText }, AppState.findSkill(s.id)!!.steps.map { it.targetText })
+    }
+
+    @Test fun agentUsesMcpToolsButDoesNotLearnThem() {
+        McpHub.onPcList(JSONObject("""{"servers":[{"name":"Notion","state":"on","tools":[{"name":"search","description":"Tìm","args":["query"],"tier":"green"}]}]}"""))
+        until("có công cụ") { McpHub.tools().isNotEmpty() }
+        say("""{"action":"mcp","server":"Notion","tool":"search","arguments":{"query":"tai nghe"}}""", *byHand)
+        ask("Tìm tai nghe trên Shopee rồi thêm vào giỏ")
+        McpHub.onPcGone()
+        assertTrue("Notion | search(query)" in asked[0])
+        assertTrue("Kết quả công cụ search: Chưa làm được: Chưa kết nối với máy tính." in asked[1])
+        assertNull(AppState.skillOffers[sid])
     }
 
     @Test fun payingButtonNeverPressed() {

@@ -108,6 +108,7 @@ private fun Pages() {
                 SettingsPage.DAILY -> DailySkillsTab()
                 SettingsPage.SCHEDULES -> ScheduleTab()
                 SettingsPage.RUN -> RunTab()
+                SettingsPage.MCP -> McpTab()
                 SettingsPage.HABITS -> HabitsCard()
                 SettingsPage.LOG -> LogTab()
                 SettingsPage.GUIDE -> GuideTab()

@@ -85,7 +85,7 @@ object SkillCompiler {
             if (s.type == "input" && last?.type == "input" && last.resourceId == s.resourceId && last.xRatio == s.xRatio && last.yRatio == s.yRatio) steps.removeAt(steps.lastIndex)
             steps += s
         }
-        if (steps.size < MIN_STEPS || steps.any(::red)) return null
+        if (steps.size < MIN_STEPS || steps.any { it.type == "mcp" || red(it) }) return null
         val slots = Slots(asked)
         for (s in steps) if (s.type == "input" && !slots.add(s.text, s.targetText + " " + s.resourceId) && s.text.length > LONG_TEXT) return null
         // Lúc đó màn hình cần thao tác đã mở sẵn, lần sau phải tự mở.

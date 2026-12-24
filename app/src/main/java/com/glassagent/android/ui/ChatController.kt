@@ -22,6 +22,8 @@ import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bridge.Peer
 import com.glassagent.android.data.AppKeySource
 import com.glassagent.android.data.AppState
+import com.glassagent.android.mcp.McpTalk
+import com.glassagent.android.agent.local.LocalAsk
 import com.glassagent.android.data.AttachReader
 import com.glassagent.android.data.Attached
 import com.glassagent.android.data.DailySkills
@@ -210,7 +212,9 @@ object ChatController {
     private fun askChat(ask: String, images: List<String>, sid: String) {
         val turns = turns(sid, ask, images)
         launch(sid, "chat") {
-            val r = LlmGateway.complete(AppState.roleChat.value, turns, ContextPacker.chatSystem(AppState.userName.value), AppState.webSearch.value, AppState.thinking.value, fit = true)
+            val r = McpTalk.answer(ContextPacker.chatSystem(AppState.userName.value), turns, { LocalAsk.allowed(AppState.app, it) }) { system, talk ->
+                LlmGateway.complete(AppState.roleChat.value, talk, system, AppState.webSearch.value, AppState.thinking.value, fit = true)
+            }
             Msg("ai", r.text, thinking = r.thinking, sources = r.sources)
         }
     }

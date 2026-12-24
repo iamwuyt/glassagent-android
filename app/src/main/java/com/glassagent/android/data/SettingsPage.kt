@@ -5,7 +5,7 @@ enum class SettingsPage(val title: String, private val up: String? = "LIST") {
     LIST("Cài đặt", null),
     MODEL("Model"), KEYS("API Key"), ROLES("Chế độ Key API", "KEYS"),
     DEVICES("Thiết bị"), ACCESS("Quyền"), SAFETY("An toàn"), ASSIST("Trợ lý giọng nói"),
-    LOOK("Giao diện"), SKILLS("Kĩ Năng"), DAILY("Quy trình có sẵn", "SKILLS"), SCHEDULES("Lịch chạy", "SKILLS"), RUN("Cách chạy", "SKILLS"),
+    LOOK("Giao diện"), SKILLS("Kĩ Năng"), DAILY("Quy trình có sẵn", "SKILLS"), SCHEDULES("Lịch chạy", "SKILLS"), RUN("Cách chạy", "SKILLS"), MCP("Cổng kết nối MCP", "SKILLS"),
     HABITS("Lumi đã học"), LOG("Nhật ký"),
     GUIDE("Hướng dẫn"), BUGS("Báo lỗi"), UPDATE("Cập nhật");
 
