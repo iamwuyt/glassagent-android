@@ -103,6 +103,8 @@ jobs:
   # Máy ảo của GitHub có hôm chậm gấp đôi, chụp hết mất hơn hai giờ nên chia cho ba máy.
   screens:
     name: Màn hình iPhone (${{ matrix.part }}/3)
+    # Ảnh đã chụp và soát ở PR. Trên main không chụp lại để bản cài ra sớm.
+    if: github.event_name != 'push'
     runs-on: macos-26-intel
     timeout-minutes: 75
     strategy:
@@ -130,7 +132,7 @@ jobs:
   release:
     name: Phát hành latest-ios
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [core, app, screens]
+    needs: [core, app]
     runs-on: ubuntu-latest
     permissions:
       contents: write
