@@ -111,6 +111,12 @@ enum Demo {
             ])
             app.demo(keys: ["gemini": ["mau-gemini-0001"], "groq": ["mau-groq-0002"]])
         case "settings-keys": app.demo(keys: ["gemini": ["mau-gemini-0001", "mau-gemini-0003"], "groq": ["mau-groq-0002"]])
+        case "settings-mcp":
+            app.mcp.demo([
+                McpServer(name: "Notion", onPc: false, state: "on", tools: ["search", "create_page"].map { McpTool(server: "Notion", name: $0, description: "", args: [], tier: McpSafety.tier(of: ["name": $0])) }),
+                McpServer(name: "GitHub", onPc: true, state: "idle", tools: ["list_issues"].map { McpTool(server: "GitHub", name: $0, description: "", args: [], tier: McpSafety.green) }),
+            ])
+        case "ask-tool": app.local.ask.demo(.init(text: "Dùng công cụ create_page của Notion\ntitle: Họp thứ sáu"))
         case "video": app.settings.wallpaperAuto = .off
         case "talk": app.draft = "Mở Chrome trên máy tính tìm giá vàng"; app.talk.demo()
         case "sound": Task { try? await Task.sleep(for: .seconds(1)); sounds.sfx("done"); sounds.track("sunset") }

@@ -16,6 +16,11 @@ public enum Json {
 
     public static func string(_ o: JSONObject) -> String { String(decoding: data(o), as: UTF8.self) }
 
+    /// Một giá trị bất kỳ viết thành chữ: chuỗi giữ nguyên, còn lại theo cách viết của JSON.
+    public static func text(_ value: Any) -> String {
+        value as? String ?? String(string(["v": value]).dropFirst(5).dropLast())
+    }
+
     /// Lấy đối tượng JSON đầu tiên nằm lẫn trong câu trả lời của AI (có thể kèm ```json hoặc lời dẫn).
     public static func embedded(in text: String) -> JSONObject? {
         guard let a = text.firstIndex(of: "{"), let b = text.lastIndex(of: "}"), a < b else { return nil }

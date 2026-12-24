@@ -71,6 +71,8 @@ object UiTreeParser {
     private const val MAX_TEXT = 200
     private const val MAX_INNER = 40
 
+    fun one(node: AccessibilityNodeInfo): UiNode? = AccessibilityTree(node).read()
+
     fun flatten(root: AccessibilityNodeInfo?): List<UiNode> = if (root == null) emptyList() else collect(AccessibilityTree(root))
 
     /**

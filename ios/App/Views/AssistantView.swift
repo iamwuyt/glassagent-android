@@ -11,7 +11,7 @@ struct AssistantView: View {
     private var status: String {
         switch assistant.phase {
         case .idle: return "Chạm vào Lumi để nói"
-        case .listening: return "Đang nghe…"
+        case .listening: return assistant.forPc ? "Đang nghe lệnh cho máy tính…" : "Đang nghe…"
         case .thinking: return "Đang nghĩ…"
         case .working: return "Đang chờ máy kia"
         case .ask: return "Chạm vào Lumi để trả lời: đúng rồi, hủy, hoặc hỏi AI"

@@ -117,6 +117,28 @@
         </service>
 
         <service
+            android:name=".assist.PcTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_pc"
+            android:label="Điều khiển PC"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name=".assist.StopTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_bar_stop"
+            android:label="Dừng nhanh"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <service
             android:name=".agent.GlassAccessibilityService"
             android:exported="true"
             android:label="GlassAgent"

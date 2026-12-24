@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.Base64
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.writeSafely
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
@@ -125,7 +126,7 @@ object RunLog {
         // Phiên tạm không để lại dấu vết trên máy.
         if (r.sessionId.isNotEmpty() && r.sessionId == AppState.tempSession) return
         try {
-            File(dir(ctx), r.id + ".json").writeText(toJson(r).toString())
+            File(dir(ctx), r.id + ".json").writeSafely(toJson(r).toString())
             dir(ctx).listFiles().orEmpty().groupBy { it.name.endsWith("$LOCAL.json") }.values
                 .forEach { files -> files.sortedByDescending { it.name }.drop(KEEP).forEach { it.delete() } }
         } catch (_: Exception) {

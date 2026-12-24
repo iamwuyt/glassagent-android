@@ -52,6 +52,8 @@ object GuideLinks {
             "access" -> SettingsPage.ACCESS
             "assist" -> SettingsPage.ASSIST
             "habits" -> SettingsPage.HABITS
+            "skills" -> SettingsPage.SKILLS
+            "mcp" -> SettingsPage.MCP
             "bugs" -> SettingsPage.BUGS
             else -> error("Không có trang $target")
         }
@@ -72,7 +74,7 @@ private val DOTS = mapOf(
 )
 private val PRISM = Brush.sweepGradient(listOf(Color(0xFF38BDF8), Color(0xFFA78BFA), Color(0xFFF472B6), Color(0xFFFB923C), Color(0xFF38BDF8)))
 
-/** Trung tâm Hướng dẫn: 6 chuyên mục, mở từng mục một, mục nào cũng có nút đi tắt tới đúng trang Cài đặt. */
+/** Trung tâm Hướng dẫn: 8 chuyên mục, mở từng mục một, mục nào cũng có nút đi tắt tới đúng trang Cài đặt. */
 @Composable
 fun GuideTab() {
     val ctx = LocalContext.current

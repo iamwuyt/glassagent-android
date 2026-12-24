@@ -1,7 +1,7 @@
 import GlassCore
 import SwiftUI
 
-/// Trung tâm Hướng dẫn: 6 chuyên mục, mục nào cũng có nút đi tắt tới đúng trang Cài đặt.
+/// Trung tâm Hướng dẫn: 8 chuyên mục, mục nào cũng có nút đi tắt tới đúng trang Cài đặt.
 struct GuideList: View {
     @Environment(AppModel.self) private var app
 

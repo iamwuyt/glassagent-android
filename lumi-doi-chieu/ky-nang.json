@@ -1,0 +1,156 @@
+{
+ "read": [
+  {
+   "phrase": "Tìm {{từ khóa}} trên Shopee",
+   "said": "tìm tai nghe trên shopee",
+   "values": {
+    "từ khóa": "tai nghe"
+   }
+  },
+  {
+   "phrase": "Tìm {{từ khóa}} trên Shopee",
+   "said": "Lumi ơi, tìm loa kéo trên Shopee giúp mình với!",
+   "values": {
+    "từ khóa": "loa kéo"
+   }
+  },
+  {
+   "phrase": "Tìm {{từ khóa}} trên Shopee",
+   "said": "tim ban phim tren shopee",
+   "values": {
+    "từ khóa": "ban phim"
+   }
+  },
+  {
+   "phrase": "Tìm {{từ khóa}} trên Shopee",
+   "said": "tìm tren shopee",
+   "values": null
+  },
+  {
+   "phrase": "Tìm {{từ khóa}} trên Shopee",
+   "said": "mở tai nghe trên shopee",
+   "values": null
+  },
+  {
+   "phrase": "Tìm {{từ khóa}} trên Shopee",
+   "said": "tìm trên shopee",
+   "values": null
+  },
+  {
+   "phrase": "Nhắn {{nội dung}} cho Lan qua Zalo",
+   "said": "nhắn Chúc ngủ ngon! cho Lan qua Zalo",
+   "values": {
+    "nội dung": "Chúc ngủ ngon!"
+   }
+  },
+  {
+   "phrase": "Nhắn {{nội dung}} cho Lan qua Zalo",
+   "said": "Nhắn: 7:30 họp, nhớ mang máy cho Lan qua zalo",
+   "values": {
+    "nội dung": "7:30 họp, nhớ mang máy"
+   }
+  },
+  {
+   "phrase": "Nhắn {{nội dung}} cho Lan qua Zalo",
+   "said": "nhắn hộ mình cho lan qua zalo",
+   "values": {
+    "nội dung": "hộ mình"
+   }
+  },
+  {
+   "phrase": "Mở Zalo rồi gửi cho mẹ câu {{nội dung}}",
+   "said": "mở zalo rồi gửi cho mẹ câu Con về muộn nhé!",
+   "values": {
+    "nội dung": "Con về muộn nhé!"
+   }
+  },
+  {
+   "phrase": "Mở Zalo rồi gửi cho mẹ câu {{nội dung}}",
+   "said": "Mở Zalo rồi gửi cho mẹ câu Mai con về ạ…",
+   "values": {
+    "nội dung": "Mai con về ạ…"
+   }
+  },
+  {
+   "phrase": "Mở Zalo rồi gửi cho mẹ câu {{nội dung}}",
+   "said": "mở zalo rồi gửi cho mẹ câu",
+   "values": null
+  },
+  {
+   "phrase": "Tìm {{từ khóa}} ở {{nội dung}} rồi lọc giá",
+   "said": "tìm áo khoác ở Tiki rồi lọc giá",
+   "values": {
+    "từ khóa": "áo khoác",
+    "nội dung": "Tiki"
+   }
+  },
+  {
+   "phrase": "Tìm {{từ khóa}} ở {{nội dung}} rồi lọc giá",
+   "said": "tìm áo ở nhà ở lazada rồi lọc giá",
+   "values": {
+    "từ khóa": "áo",
+    "nội dung": "nhà ở lazada"
+   }
+  },
+  {
+   "phrase": "Xem điểm danh hôm nay trên lớp học",
+   "said": "xem điểm danh hôm nay trên lớp học",
+   "values": {}
+  },
+  {
+   "phrase": "Xem điểm danh hôm nay trên lớp học",
+   "said": "Bạn xem điểm danh hôm nay trên lớp học nhé",
+   "values": {}
+  },
+  {
+   "phrase": "Xem điểm danh hôm nay trên lớp học",
+   "said": "xem điểm danh hôm qua trên lớp học",
+   "values": null
+  }
+ ],
+ "plain": [
+  {
+   "text": "Lumi ơi, tìm tai nghe trên Shopee giúp mình với!",
+   "out": "tìm tai nghe trên Shopee"
+  },
+  {
+   "text": "Nhờ bạn mở Zalo rồi xem tin mới nhé.",
+   "out": "mở Zalo rồi xem tin mới"
+  },
+  {
+   "text": "cho mình xem lịch chiếu phim tối nay",
+   "out": "xem lịch chiếu phim tối nay"
+  },
+  {
+   "text": "giúp",
+   "out": "giúp"
+  }
+ ],
+ "words": [
+  {
+   "phrase": "Tìm {{từ khóa}} trên Shopee",
+   "n": 3,
+   "skeleton": "tìm|trên shopee"
+  },
+  {
+   "phrase": "Nhắn {{nội dung}} cho Lan qua Zalo",
+   "n": 5,
+   "skeleton": "nhắn|cho lan qua zalo"
+  },
+  {
+   "phrase": "Mở Zalo rồi gửi cho mẹ câu {{nội dung}}",
+   "n": 7,
+   "skeleton": "mở zalo rồi gửi cho mẹ câu|"
+  },
+  {
+   "phrase": "Tìm {{từ khóa}} ở {{nội dung}} rồi lọc giá",
+   "n": 5,
+   "skeleton": "tìm|ở|rồi lọc giá"
+  },
+  {
+   "phrase": "Xem điểm danh hôm nay trên lớp học",
+   "n": 8,
+   "skeleton": "xem điểm danh hôm nay trên lớp học"
+  }
+ ]
+}

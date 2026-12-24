@@ -3,12 +3,16 @@ package com.glassagent.android
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
+import com.glassagent.android.data.Msg
 import com.glassagent.android.data.SettingsPage
+import com.glassagent.android.data.Skill
+import com.glassagent.android.data.SkillStep
 import com.glassagent.android.ui.lumi.Welcome
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -73,6 +77,17 @@ class OpenAppTest {
         for (m in Mode.entries) { rule.runOnUiThread { AppState.mode = m }; run() }
         rule.runOnUiThread { AppState.drawerOpen = true }; run()
         rule.runOnUiThread { AppState.drawerOpen = false }; run()
+        // Kĩ Năng tự học: thẻ đề nghị lưu ở khung trò chuyện, rồi dòng mở ra ở trang Kĩ Năng.
+        val learned = Skill("sk_thu", "Tìm tai nghe trên Shopee", steps = listOf(SkillStep(1, "home"), SkillStep(2, "tap", targetText = "Tìm")), phrase = "Tìm {{từ khóa}} trên Shopee", params = listOf("từ khóa" to "tai nghe"), tokens = 900)
+        rule.runOnUiThread { AppState.mode = Mode.AGENT; AppState.addMsg(Msg("user", "nhờ việc"), AppState.currentSessionId, "agent"); AppState.skillOffers[AppState.currentSessionId] = learned }; run()
+        rule.onNodeWithText("Lưu 2 bước này thành Kĩ Năng?").assertExists()
+        press("Lưu")
+        rule.runOnUiThread { AppState.openSettings(SettingsPage.SKILLS) }; run()
+        rule.onNodeWithText(learned.name).performScrollTo()
+        press(learned.name)
+        rule.onNodeWithText("2 bước, 0 lần, đỡ tốn 0 token").assertExists()
+        rule.onNodeWithText(learned.phrase).assertExists()
+        rule.runOnUiThread { AppState.removeSkill(learned.id) }; run()
         for (p in SettingsPage.entries) { rule.runOnUiThread { AppState.openSettings(p) }; run() }
         rule.runOnUiThread { AppState.settingsOpen = false; AppState.plusMenuOpen = true }; run()
     }

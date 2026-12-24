@@ -6,6 +6,7 @@ import com.glassagent.android.agent.local.LocalActionRegistry
 import com.glassagent.android.agent.local.LocalActionRouter
 import com.glassagent.android.agent.local.LocalGuess
 import com.glassagent.android.agent.local.PersonalHabits
+import com.glassagent.android.agent.skills.SkillPhrase
 import com.glassagent.android.data.Skill
 import org.json.JSONObject
 import java.text.Normalizer
@@ -19,8 +20,11 @@ sealed class VoiceIntent {
     /** Nhờ PC làm (câu có "trên máy tính", "trên PC"). */
     data class Pc(val command: String) : VoiceIntent()
 
-    /** Chạy đúng 1 lượt một Kĩ Năng đã cài. [detail] là phần thông tin nói kèm, chỉ có với quy trình viết bằng lời. */
-    data class RunSkill(val skillId: String, val detail: String = "") : VoiceIntent()
+    /**
+     * Chạy đúng 1 lượt một Kĩ Năng đã cài. [detail] là phần thông tin nói kèm, chỉ có với quy trình viết bằng lời;
+     * [values] là chỗ thay đổi trong câu gọi của Kĩ Năng Lumi tự học.
+     */
+    data class RunSkill(val skillId: String, val detail: String = "", val values: Map<String, String> = emptyMap()) : VoiceIntent()
 
     /** Chỉ mở một ứng dụng, không cần hỏi AI. */
     data class OpenApp(val name: String) : VoiceIntent()
@@ -62,6 +66,7 @@ object VoiceRouter {
             val cmd = pc.replace(" $t", " ").replace(Regex("\\s+"), " ").trim()
             if (cmd.isNotEmpty()) return VoiceIntent.Pc(cmd)
         }
+        SkillPhrase.match(heard, skills)?.let { (s, values) -> return VoiceIntent.RunSkill(s.id, values = values) }
         matchSkill(t, skills)?.let { return VoiceIntent.RunSkill(it.id) }
         matchWithDetail(t, heard, skills)?.let { return it }
         val app = openHead.find(t)?.groupValues?.get(1)?.trim()
@@ -126,7 +131,8 @@ object VoiceRouter {
     /** Kĩ Năng của người dùng, cộng vài quy trình có sẵn gần với câu nói nhất, để lời gọi AI không dài. */
     fun shortlist(heard: String, skills: List<Skill>): List<Skill> {
         val words = RiskGuard.normalize(clean(heard)).split(" ").filter { it.length >= 2 }.toSet()
-        val (library, own) = skills.filter { it.enabled }.partition { it.guide.isNotEmpty() }
+        // Kĩ Năng tự học có chỗ thay đổi thì chỉ gọi bằng đúng câu của nó, AI chọn hộ sẽ chạy nhầm nội dung cũ.
+        val (library, own) = skills.filter { it.enabled && it.params.isEmpty() }.partition { it.guide.isNotEmpty() }
         val texts = library.associateWith { s -> RiskGuard.normalize(clean(s.name + " " + s.trigger)).split(" ").toSet() }
         // Từ hiếm ("mưa") đáng giá hơn từ gặp ở nhiều quy trình ("có", "không").
         val weight = words.associateWith { w -> texts.values.count { w in it }.let { if (it == 0) 0.0 else 1.0 / it } }

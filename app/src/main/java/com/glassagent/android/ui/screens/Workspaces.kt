@@ -94,6 +94,7 @@ import com.glassagent.android.ui.components.LocalChips
 import com.glassagent.android.ui.components.OptionBtn
 import com.glassagent.android.ui.components.ProblemCard
 import com.glassagent.android.ui.components.RunLogPill
+import com.glassagent.android.ui.components.SkillOfferCard
 import com.glassagent.android.ui.components.SpringCurve
 import com.glassagent.android.ui.components.SuggestChip
 import com.glassagent.android.ui.components.glassPanel
@@ -235,7 +236,8 @@ private fun MessageList(modifier: Modifier = Modifier, itemContent: @Composable 
     val sid = AppState.currentSessionId
     val problem = AppState.problems[sid]
     val halted = AgentRuntime.halted.collectAsState().value?.takeIf { AppState.mode == Mode.AGENT }
-    LaunchedEffect(msgs.size, AppState.busy, problem, halted) {
+    val offer = AppState.skillOffers[sid]
+    LaunchedEffect(msgs.size, AppState.busy, problem, halted, offer) {
         val n = msgs.size + listOf(AppState.busy, problem != null, halted != null).count { it }
         if (n > 0) state.animateScrollToItem(n - 1)
     }
@@ -244,6 +246,7 @@ private fun MessageList(modifier: Modifier = Modifier, itemContent: @Composable 
         if (AppState.busy) item { TypingRow() }
         if (problem != null) item { ProblemCard(sid, problem) }
         if (halted != null) item { HaltedCard(halted) }
+        if (offer != null) item { SkillOfferCard(sid, offer) }
     }
 }
 

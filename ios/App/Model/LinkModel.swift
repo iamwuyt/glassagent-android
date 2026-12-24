@@ -208,6 +208,7 @@ final class LinkModel {
                 if keyAsked != nil { keyNote = "Mất kết nối giữa chừng."; keyAsked = nil }
                 for i in runs.indices { runs[i].pending = false }
                 senses.stopAll()
+                Task { await app.mcp.hub.pcGone() }
             }
         case .pairing(let p):
             pairing = p
@@ -221,6 +222,7 @@ final class LinkModel {
         switch m {
         case .peers(let list):
             peers = list
+            Task { await app.mcp.hub.askPc() }
             for p in list where p.caps.contains("skills") && skills[p.id] == nil { Task { await link.send("skill_list_request", to: p.id) } }
         case .playbooks(let list): playbooks = list
         case .skills(let from, let list): skills[from] = list
@@ -250,6 +252,8 @@ final class LinkModel {
         case .fileCancel(let id): cancel(id, tellPC: false)
         case .fileStatus(let id, let to, let state, let message):
             edit(id) { $0.state = state == "done" ? .done : state == "canceled" ? .canceled : .failed("\(to): \(message)") }
+        case .mcpList(let list): Task { await app.mcp.hub.pcList(list) }
+        case .mcpResult(let r): Task { await app.mcp.hub.pcResult(r) }
         case .ping, .pong, .ignored: break
         }
     }
@@ -478,6 +482,23 @@ final class LinkModel {
             let r = await app.assistant.perform(prompt, allowRemote: false) { reply(.approval, $0.text) }
             reply(r.ok ? .done : .error, r.text)
         }
+    }
+
+    /// Gói MCP cho PC; false nếu PC chưa nối hoặc là bản chưa có MCP.
+    func sendMcp(_ type: String, _ payload: JSONObject) async -> Bool {
+        guard peers.contains(where: { $0.id == "pc" && $0.caps.contains("mcp") }) else { return false }
+        return await link.send(type, to: "pc", payload)
+    }
+
+    /// Dừng mọi lệnh iPhone đã giao. Có thể được gọi lúc iOS vừa đánh thức app nên chờ nối lại trước. False nếu chưa gửi được.
+    func stopRuns() async -> Bool {
+        let live = runs.filter { !$0.state.finished }
+        if live.isEmpty { return true }
+        await link.wake()
+        guard await waitOnline(seconds: 8) else { return false }
+        var ok = true
+        for r in live { ok = await send(r.id, .stop, r.ask) && ok }
+        return ok
     }
 
     // MARK: Clipboard và key

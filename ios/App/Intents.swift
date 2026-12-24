@@ -1,19 +1,6 @@
 import AppIntents
 import GlassCore
 
-/// Mở khung trợ lý và nghe ngay. Gán được cho nút Tác vụ, Chạm mặt sau, Phím tắt.
-struct OpenAssistantIntent: AppIntent {
-    static let title: LocalizedStringResource = "Mở trợ lý GlassAgent"
-    static let description = IntentDescription("Mở GlassAgent và nghe yêu cầu của bạn ngay.")
-    static let openAppWhenRun = true
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        AppModel.shared.showAssistant = true
-        return .result()
-    }
-}
-
 /// Hỏi hoặc nhờ việc ngay trong Siri, không mở app.
 struct AskIntent: AppIntent {
     static let title: LocalizedStringResource = "Hỏi GlassAgent"
@@ -68,6 +55,31 @@ struct ShowLumiIntent: AppIntent {
     }
 }
 
+/// Gửi nội dung vừa sao chép sang máy tính. iOS chỉ cho đọc clipboard khi app đang mở, nên phải mở app.
+struct SendClipboardToPcIntent: AppIntent {
+    static let title: LocalizedStringResource = "Gửi clipboard sang máy tính"
+    static let description = IntentDescription("Gửi nội dung vừa sao chép trên iPhone sang máy tính.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        AppModel.shared.sendClipboardToPc()
+        return .result()
+    }
+}
+
+/// Bật đèn pin nếu đang tắt, tắt nếu đang bật.
+struct ToggleTorchIntent: AppIntent {
+    static let title: LocalizedStringResource = "Bật hoặc tắt đèn pin"
+    static let description = IntentDescription("Đảo trạng thái đèn pin của iPhone.")
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let text = AppModel.shared.local.flipTorch().text
+        return .result(dialog: "\(text)")
+    }
+}
+
 /// Siri chỉ chờ khoảng 30 giây, nên việc dài thì báo đang làm và xem kết quả trong app.
 @MainActor
 private func finalText(_ o: AssistantModel.Outcome) async -> String {
@@ -92,6 +104,26 @@ struct GlassShortcuts: AppShortcutsProvider {
             intent: SendToPCIntent(),
             phrases: ["Bảo máy tính bằng \(.applicationName)", "Ra lệnh máy tính bằng \(.applicationName)", "Control my PC with \(.applicationName)"],
             shortTitle: "Bảo máy tính làm", systemImageName: "desktopcomputer"
+        )
+        AppShortcut(
+            intent: PcCommandIntent(),
+            phrases: ["Điều khiển máy tính bằng \(.applicationName)", "\(.applicationName) máy tính"],
+            shortTitle: "Điều khiển PC", systemImageName: "display"
+        )
+        AppShortcut(
+            intent: StopLumiIntent(),
+            phrases: ["Dừng \(.applicationName)", "\(.applicationName) dừng lại", "Stop \(.applicationName)"],
+            shortTitle: "Dừng nhanh", systemImageName: "stop.fill"
+        )
+        AppShortcut(
+            intent: SendClipboardToPcIntent(),
+            phrases: ["Gửi clipboard bằng \(.applicationName)", "\(.applicationName) gửi máy tính"],
+            shortTitle: "Gửi clipboard", systemImageName: "doc.on.clipboard"
+        )
+        AppShortcut(
+            intent: ToggleTorchIntent(),
+            phrases: ["Đèn pin bằng \(.applicationName)", "\(.applicationName) đèn pin"],
+            shortTitle: "Đèn pin", systemImageName: "flashlight.on.fill"
         )
     }
 }

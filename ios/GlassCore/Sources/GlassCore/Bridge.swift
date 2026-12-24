@@ -67,6 +67,8 @@ public struct Playbook: Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
     public let steps: [String]
+    /// Kĩ Năng máy tính tự học, chạy lại không tốn AI.
+    public var learned: Bool { id.hasPrefix("skill:") }
 }
 
 public struct RemoteSkill: Identifiable, Equatable, Sendable {
@@ -105,6 +107,9 @@ public enum BridgeMessage: Equatable, Sendable {
     case filePush(FilePush)
     case fileCancel(id: String)
     case fileStatus(id: String, toName: String, state: String, message: String)
+    /// Công cụ MCP đang nối trên PC, và kết quả một lượt gọi nhờ PC.
+    case mcpList([McpServer])
+    case mcpResult(McpPcReply)
     case ignored(String)
 
     public struct KeyPair: Equatable, Sendable {
@@ -143,6 +148,8 @@ public enum BridgeMessage: Equatable, Sendable {
             return .filePush(FilePush(id: p.str("id"), name: p.str("name"), size: (p["size"] as? NSNumber)?.int64Value ?? 0, mime: p.str("mime"), from: name))
         case "file_cancel": return .fileCancel(id: p.str("id"))
         case "file_status": return .fileStatus(id: p.str("id"), toName: p.str("toName"), state: p.str("state"), message: p.str("message"))
+        case "mcp_list": return .mcpList(p.list("servers").map(McpServer.init(pc:)).filter { !$0.name.isEmpty })
+        case "mcp_result": return .mcpResult(McpPcReply(id: p.str("id"), state: p.str("state"), text: p.str("text"), ask: p.str("ask")))
         default: return .ignored(o.str("type"))
         }
     }

@@ -13,14 +13,15 @@ import androidx.core.app.NotificationCompat
 object Notifier {
     private const val CHANNEL = "glass_alert"
 
-    fun alert(ctx: Context, title: String, text: String) {
+    /** [open]: màn hình mở ra khi bấm, mặc định là trang Trợ năng. */
+    fun alert(ctx: Context, title: String, text: String, open: Intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS), id: Int = 4242) {
         try {
             val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= 26) {
                 nm.createNotificationChannel(NotificationChannel(CHANNEL, "GlassAgent cảnh báo", NotificationManager.IMPORTANCE_HIGH))
             }
             val pi = PendingIntent.getActivity(
-                ctx, 7, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                ctx, id, open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             val n = NotificationCompat.Builder(ctx, CHANNEL)
@@ -31,8 +32,10 @@ object Notifier {
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .build()
-            nm.notify(4242, n)
+            nm.notify(id, n)
         } catch (_: Exception) {
         }
     }
+
+    fun clear(ctx: Context, id: Int) = (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(id)
 }

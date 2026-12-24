@@ -16,6 +16,7 @@ import com.glassagent.android.ai.Http
 import com.glassagent.android.ai.ProviderRouter
 import com.glassagent.android.bug.BugReports
 import com.glassagent.android.data.AppState
+import com.glassagent.android.mcp.McpHub
 import com.glassagent.android.data.PcPlaybook
 import com.glassagent.android.data.SkillRepository
 import com.glassagent.android.overlay.AppForeground
@@ -249,6 +250,7 @@ object PcBridge {
             peers = emptyList()
         }
         finishKeySync("Mất kết nối PC giữa chừng")
+        McpHub.onPcGone()
     }
 
     private fun startPing() {
@@ -346,6 +348,11 @@ object PcBridge {
         if (n > 0) AppState.log("PC", "Đã nhờ $n máy: $phrase")
         return n
     }
+
+    /** Lệnh điện thoại này đã gửi cho PC mà PC chưa làm xong. */
+    fun running(): List<RemoteCommand> = commands.filter { it.peerId == Peer.PC && !it.final }
+
+    fun stopCommands() = running().forEach { send("cmd_control", JSONObject().put("cmdId", it.cmdId).put("action", "stop")) }
 
     fun clearCommands() = AppState.onMain { commands = commands.filter { !it.final && it.state != RemoteCommand.SENT } }
 
@@ -512,7 +519,7 @@ object PcBridge {
                 "ping" -> send("pong", JSONObject().put("ts", p.optLong("ts", System.currentTimeMillis())))
                 "peer_list" -> {
                     val list = Peer.parse(p)
-                    AppState.onMain { if (online) peers = list }
+                    AppState.onMain { if (online) { peers = list; McpHub.onPeers() } }
                 }
                 "cmd_status" -> updateCommand(p.optString("cmdId", ""), from, p.optString("state", ""), p.optString("message", ""), p.optString("ask", ""), p.optString("image", ""))
                 "route_error" -> onRouteError(p)
@@ -546,6 +553,8 @@ object PcBridge {
                     val list = RemoteSkill.parse(p)
                     AppState.onMain { remoteSkills = remoteSkills + (from to list) }
                 }
+                "mcp_list" -> McpHub.onPcList(p)
+                "mcp_result" -> McpHub.onPcResult(p)
                 "playbook_list" -> {
                     val list = SkillRepository.parsePlaybookList(p)
                     AppState.onMain {

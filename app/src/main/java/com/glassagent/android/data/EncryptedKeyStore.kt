@@ -94,6 +94,11 @@ class EncryptedKeyStore(ctx: Context) {
         prefs.edit().putInt("active_$provider", index).apply()
     }
 
+    /** Máy chủ MCP nối thẳng từ điện thoại, kèm mã truy cập (xem mcp/McpHub). */
+    var mcpServers: String
+        get() = prefs.getString("mcp_servers", null) ?: "{}"
+        set(v) = prefs.edit().putString("mcp_servers", v).apply()
+
     /** Mã truy cập GitHub và tên kho riêng tư để gửi báo lỗi. */
     var bugAccount: Pair<String, String>?
         get() {
