@@ -140,7 +140,8 @@ class LearnedRunTest : LocalDevice() {
 
     private fun ask(text: String) {
         AgentRuntime.startAsk(ctx, text, sid)
-        until("chạy xong: $text") { !AgentRuntime.ui.value.running }
+        // Lời kết được ghi vào cuộc trò chuyện ngay sau khi lượt chạy đổi sang "đã xong".
+        until("chạy xong: $text") { !AgentRuntime.ui.value.running && !lastWords().startsWith("Bắt đầu") }
         idle()
     }
 
