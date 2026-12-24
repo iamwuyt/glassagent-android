@@ -27,6 +27,10 @@ class LumiOrbView(ctx: Context) : View(ctx) {
     var backed = false
         set(v) { field = v; invalidate() }
 
+    /** Nút gửi của ô chat: mũi tên nằm giữa vòng, không có mắt, giống nút gửi của thanh nhập trong app. */
+    var arrow = false
+        set(v) { field = v; invalidate() }
+
     private val still = Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     private val renderer = LumiRenderer()
     private var motion: LumiMotion? = null
@@ -48,7 +52,8 @@ class LumiOrbView(ctx: Context) : View(ctx) {
             canvas.drawCircle(size / 2, size / 2, size * 0.33f, fill)
         }
         val frame = if (still) LumiFrame(mood) else m.frame
-        renderer.draw(canvas, size, if (still) 0f else (ms % 3_600_000L) / 1000f, frame, light, symbols = true, eyes = true)
+        renderer.draw(canvas, size, if (still) 0f else (ms % 3_600_000L) / 1000f, frame, light, symbols = !arrow, eyes = !arrow)
+        if (arrow) drawArrow(canvas)
         if (number.isNotEmpty()) {
             digits.color = if (light) 0xFF0B0F19.toInt() else Color.WHITE
             digits.textSize = size * 0.19f
@@ -63,6 +68,22 @@ class LumiOrbView(ctx: Context) : View(ctx) {
             canvas.drawText(number, size / 2, y - (digits.descent() + digits.ascent()) / 2, digits)
         }
         if (!still) postInvalidateDelayed(33) // 30 hình mỗi giây là đủ mượt cho vòng nhỏ, đỡ tốn pin
+    }
+
+    /** Cùng số đo với arrowUp trong CapsuleComposer. */
+    private fun drawArrow(canvas: Canvas) {
+        val dp = resources.displayMetrics.density
+        val box = 11 * dp
+        val x = width / 2f
+        val y = width / 2f - box / 2
+        val wing = box * 0.36f
+        val top = y + box * 0.08f
+        edge.color = if (light) 0xFF0B0F19.toInt() else 0xFFF8FAFC.toInt()
+        edge.strokeWidth = 1.7f * dp
+        edge.strokeCap = Paint.Cap.ROUND
+        canvas.drawLine(x, y + box * 0.94f, x, top, edge)
+        canvas.drawLine(x - wing, top + wing, x, top, edge)
+        canvas.drawLine(x + wing, top + wing, x, top, edge)
     }
 
     companion object {

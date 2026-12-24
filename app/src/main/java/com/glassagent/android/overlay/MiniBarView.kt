@@ -61,7 +61,11 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
     private val deny = answer { on.deny() }
     private val write = LinearLayout(ctx)
     private val field = Field(ctx)
-    private val send = icon(R.drawable.ic_bar_send, "Gửi") { submit() }
+    private val send = LumiOrbView(ctx).apply {
+        arrow = true
+        contentDescription = "Gửi"
+        setOnClickListener { submit() }
+    }
     private var asking = false
     private var last: RunUi? = null
     private var canRead = false
@@ -126,10 +130,11 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         ask.addView(row)
         addView(ask, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
 
-        write.gravity = Gravity.BOTTOM
+        // Một viên thuốc viền mảnh, mũi tên giữa vòng Lumi nằm bên trong, như thanh nhập của app.
+        write.gravity = Gravity.CENTER_VERTICAL
+        write.setPadding(0, dp(1), dp(4), dp(1))
         write.addView(field, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        send.setPadding(dp(9), dp(9), dp(9), dp(9))
-        write.addView(send, LayoutParams(dp(38), dp(38)).apply { leftMargin = dp(6) })
+        write.addView(send, LayoutParams(dp(44), dp(44)))
         addView(write, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         layoutParts()
     }
@@ -267,9 +272,8 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         }
         field.setTextColor(main)
         field.setHintTextColor(sub)
-        field.background = round(soft, 19)
-        send.background = round(0xFFD4470C.toInt(), 99)
-        send.imageTintList = ColorStateList.valueOf(Color.WHITE)
+        write.background = round(if (mode == GlassMode.LIQUID) soft else if (light) Color.WHITE else 0xF219191B.toInt(), 23, if (light) 0x290F172A else 0x3DFFFFFF)
+        send.light = light
         allow.setTextColor(Color.WHITE)
         allow.background = round(0xFFD4470C.toInt(), 99)
         always.setTextColor(sub)
@@ -299,12 +303,12 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
 
         init {
             hint = "Nhắn thêm cho Lumi"
-            textSize = 14f
+            textSize = 13f
+            typeface = resources.getFont(R.font.inter_regular)
+            background = null
             includeFontPadding = false
-            minHeight = dp(38)
-            minimumHeight = dp(38)
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(16), dp(8), dp(6), dp(8))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
             // Câu dài xuống dòng nhưng phím Enter vẫn là Gửi.
