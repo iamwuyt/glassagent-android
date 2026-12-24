@@ -119,7 +119,9 @@ class ModelQuota(private val clock: () -> Long) {
     fun hitLimit(key: String, model: String, body: String): Long {
         val provider = providerOf(key)
         val low = body.lowercase()
-        val rest = (((retrySec(body) ?: 60.0).coerceAtLeast(1.0) + 0.5) * 1000).toLong().coerceAtMost(86_400_000L)
+        // Hết lượt trong ngày mà hãng không nói bao giờ có lại thì một giờ sau mới hỏi lại.
+        val wait = retrySec(body) ?: if (isDaily(body)) 3600.0 else 60.0
+        val rest = ((wait.coerceAtLeast(1.0) + 0.5) * 1000).toLong().coerceAtMost(86_400_000L)
         when {
             provider == "gemini" && isDaily(body) -> blockUntilTomorrow(key, model)
             provider == "openrouter" && "free-models-per-" in low -> {

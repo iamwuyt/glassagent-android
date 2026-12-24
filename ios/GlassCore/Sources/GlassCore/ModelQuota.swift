@@ -242,7 +242,9 @@ public struct ModelQuota: Sendable {
     /// Hãng báo 429: ghi model nào phải nghỉ và nghỉ bao lâu.
     mutating func hitLimit(_ key: String, _ model: String, _ body: String, _ now: Double) {
         let provider = Self.provider(of: key), low = body.lowercased()
-        var rest = min(max(Self.retrySec(body) ?? 60, 1) + 0.5, 86_400)
+        // Hết lượt trong ngày mà hãng không nói bao giờ có lại thì một giờ sau mới hỏi lại.
+        let wait = Self.retrySec(body) ?? (Self.isDaily(body) ? 3600 : 60)
+        var rest = min(max(wait, 1) + 0.5, 86_400)
         if provider == "gemini" && Self.isDaily(body) {
             blockUntilTomorrow(key, model, now)
         } else if provider == "openrouter" && low.contains("free-models-per-") {

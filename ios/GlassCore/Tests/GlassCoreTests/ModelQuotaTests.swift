@@ -55,7 +55,7 @@ final class ModelQuotaTests: XCTestCase {
     }
 
     func testWhoRestsAfterA429MatchesPc() {
-        XCTAssertEqual(shared.list("hits").count, 10)
+        XCTAssertEqual(shared.list("hits").count, 11)
         for h in shared.list("hits") {
             var q = ModelQuota()
             let now = Self.at(h.str("now")), key = h.str("key")
