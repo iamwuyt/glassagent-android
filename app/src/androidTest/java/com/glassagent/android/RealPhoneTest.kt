@@ -156,11 +156,10 @@ class RealPhoneTest {
 
     /** Bấm rải khắp màn hình, trừ thanh trạng thái, thanh điều hướng và chính Mini-Bar. */
     private fun grid(tap: (Int, Int) -> Unit) {
-        val bar = OverlayZones.miniBar
         for (r in 2..8) for (c in 1..3) {
             val x = w * c / 4
             val y = h * r / 10
-            if (bar?.contains(x.toFloat(), y.toFloat()) != true) tap(x, y)
+            if (OverlayZones.miniBar?.contains(x.toFloat(), y.toFloat()) != true) tap(x, y)
         }
     }
 

@@ -143,6 +143,7 @@ class MiniBarService : Service() {
         }
         window = null
         root = null
+        main.removeCallbacks(publish)
         OverlayZones.miniBar = null
         OverlayZones.hider = null
         setShake(false)
@@ -236,7 +237,11 @@ class MiniBarService : Service() {
         root = box
         window = FloatWindow(this, box) { applyTheme() }.also { it.show(lp) }
         applyTheme()
-        box.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> publishZone() }
+        box.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            publishZone()
+            main.removeCallbacks(publish)
+            main.postDelayed(publish, 120)
+        }
         OverlayZones.hider = { hide -> main.post { setHidden(hide) } }
     }
 
@@ -250,14 +255,23 @@ class MiniBarService : Service() {
             window?.update(lp)
         } catch (_: Exception) {
         }
-        publishZone()
+        // Hệ thống dời cửa sổ xong mới biết chỗ thật.
+        main.removeCallbacks(publish)
+        main.postDelayed(publish, 120)
     }
 
-    /** Báo khung Mini-Bar cho Agent để không chạm nhầm vào nó. */
+    private val publish = Runnable { publishZone() }
+
+    /**
+     * Báo khung Mini-Bar cho Agent để không chạm nhầm vào nó. Hỏi chỗ thật trên màn hình, vì lp.y tính từ dưới
+     * thanh trạng thái còn cử chỉ tính từ mép trên cùng.
+     */
     private fun publishZone() {
         val v = root ?: return
-        val w = if (v.width > 0) v.width else return
-        OverlayZones.miniBar = Zone(lp.x, lp.y, lp.x + w, lp.y + v.height, "Mini-Bar")
+        if (v.width <= 0) return
+        val at = IntArray(2)
+        v.getLocationOnScreen(at)
+        OverlayZones.miniBar = Zone(at[0], at[1], at[0] + v.width, at[1] + v.height, "Mini-Bar")
     }
 
     /** Tạm ẩn Mini-Bar (trong suốt, cho chạm xuyên qua) để Agent chạm/chụp màn hình bên dưới. */
@@ -471,8 +485,7 @@ class MiniBarService : Service() {
             val svc = GlassAccessibilityService.instance ?: continue
             try {
                 val bmp = svc.screenshot() ?: continue
-                val box = root ?: continue
-                val y0 = (lp.y + box.height + dp(6)).coerceIn(0, bmp.height - 2)
+                val y0 = ((OverlayZones.miniBar?.bottom ?: continue) + dp(6)).coerceIn(0, bmp.height - 2)
                 val y1 = (y0 + dp(80)).coerceIn(y0 + 1, bmp.height - 1)
                 var sum = 0.0
                 var n = 0
