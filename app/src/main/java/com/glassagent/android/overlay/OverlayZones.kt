@@ -18,9 +18,9 @@ object OverlayZones {
     /** Chạy [block] khi Mini-Bar đang tạm ẩn. */
     suspend fun <T> withHidden(block: suspend () -> T): T {
         val h = hider ?: return block()
-        h(true)
-        delay(90)
         return try {
+            h(true)
+            delay(90)
             block()
         } finally {
             h(false)

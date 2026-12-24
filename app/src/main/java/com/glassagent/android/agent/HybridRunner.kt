@@ -3,6 +3,7 @@ package com.glassagent.android.agent
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.widget.Toast
 import com.glassagent.android.ai.AiProblem
 import com.glassagent.android.ai.AllProvidersFailedException
 import com.glassagent.android.ai.ApiException
@@ -29,6 +30,7 @@ import com.glassagent.android.data.PendingProblem
 import com.glassagent.android.data.Skill
 import com.glassagent.android.data.SkillRepository
 import com.glassagent.android.data.SkillStep
+import com.glassagent.android.overlay.AppForeground
 import com.glassagent.android.overlay.MiniBarService
 import com.glassagent.android.sound.Cues
 import com.glassagent.android.sound.RunEnd
@@ -110,6 +112,8 @@ data class RunRequest(
     val heard: String = "",
     /** Kĩ Năng tự học: giá trị của từng chỗ thay đổi trong lần chạy này. */
     val values: Map<String, String> = emptyMap(),
+    /** Auto Click: bấm đúng nhịp đã ghi. Nút thả tim hay trò chơi không làm cây giao diện đổi, nên không dò xem màn hình có đổi. */
+    val clicker: Boolean = false,
     /** Lệnh từ máy khác: báo lại diễn biến (state, message) theo gói cmd_status. */
     val onStatus: ((String, String) -> Unit)? = null,
 ) {
@@ -276,19 +280,20 @@ object AgentRuntime {
         detail: String = "",
         heard: String = "",
         values: Map<String, String> = emptyMap(),
+        clicker: Boolean = false,
         onStatus: ((String, String) -> Unit)? = null,
     ) {
         val guided = skill.guide.isNotEmpty()
         val learned = skill.phrase.isNotEmpty()
         val loop = rounds <= Rounds.LOOP && !guided
         val req = RunRequest(
-            label = skill.name, prompt = null, skill = skill, runMode = if (guided) "ai" else if (learned) "hybrid" else AppState.runMode.value,
+            label = skill.name, prompt = null, skill = skill, runMode = if (guided) "ai" else if (learned || clicker) "hybrid" else AppState.runMode.value,
             humanize = AppState.humanize.value, infinite = loop && AppState.loopInfinite.value,
             // Chạy theo số lượt thì thời lượng chỉ là mức chặn trên của mỗi lượt Thuần AI, không phải thời gian lặp.
             durationSec = if (loop) AppState.durationSec.value else AppState.durationSec.value.coerceAtLeast(600),
             targetLimit = if (loop && AppState.targetLimitOn.value) AppState.targetLimit.value else null,
             startStep = startStep, startRound = startRound, rounds = if (guided) Rounds.clamp(rounds).coerceAtLeast(1) else Rounds.clamp(rounds),
-            sessionId = sessionId, voice = voice, detail = detail, heard = heard, values = values, onStatus = onStatus,
+            sessionId = sessionId, voice = voice, detail = detail, heard = heard, values = values, clicker = clicker, onStatus = onStatus,
         )
         begin(ctx, req)
     }
@@ -389,8 +394,16 @@ object AgentRuntime {
 
     /** Auto Click: lặp theo thời lượng và mục tiêu đặt ở bảng điều khiển. */
     fun startCurrentScript(ctx: Context, sessionId: String?) {
-        val s = AppState.currentScript
-        if (s == null) say(sessionId, "Chưa có kịch bản Auto Click. Dùng Chấm thao tác để ghi trước.") else startSkill(ctx, s, sessionId = sessionId, rounds = Rounds.LOOP)
+        val s = AppState.currentScript ?: return say(sessionId, "Chưa có kịch bản Auto Click. Dùng Chấm thao tác để ghi trước.")
+        if (askRights(ctx, "Auto Click", sessionId) { startCurrentScript(ctx, sessionId) }) return
+        startSkill(ctx, s, sessionId = sessionId, rounds = Rounds.LOOP, clicker = true)
+    }
+
+    /** Thiếu quyền thì hiện thẻ hướng dẫn cấp quyền, có nút làm tiếp [retry], và trả về true. */
+    fun askRights(ctx: Context, label: String, sessionId: String?, retry: () -> Unit): Boolean {
+        if (ready(ctx) == null && overlayOk(ctx)) return false
+        halted.value = Halted(label.take(60), wasRunning = false, sessionId = sessionId ?: AppState.currentSessionId, retry = retry)
+        return true
     }
 
     /** Đang bận thì xếp hàng, không cắt ngang việc đang chạy. Trả về true nếu đã xử lý xong ở đây. */
@@ -451,6 +464,7 @@ object AgentRuntime {
             say(sessionId, err)
             AppState.log("Agent", err)
             req.onStatus?.invoke("rejected", err)
+            if (req.onStatus == null && !req.voice) askRights(ctx, req.label, sessionId) { begin(AppState.app, req) }
             startNextLater()
             return
         }
@@ -530,10 +544,12 @@ object AgentRuntime {
                 if (myId == runCounter) finish(sessionId, if (req.skill?.phrase.isNullOrEmpty()) "Hoàn tất ${roundsDone} lượt" else learnedDone(req), true, req.skill)
             } catch (e: RunStop) {
                 if (myId == runCounter) finish(sessionId, e.summary, e.success, req.skill, e.question, e.end)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (myId != runCounter) return@launch
+            } catch (e: Throwable) {
+                // Dừng có chủ ý luôn đổi runCounter trước. Còn lại, kể cả lỗi hết bộ nhớ, đều phải kết thúc gọn, không thì app kẹt ở "đang chạy".
+                if (myId != runCounter) {
+                    if (e is CancellationException) throw e
+                    return@launch
+                }
                 val problem = if (e is NoKeyException || e is AllProvidersFailedException || e is ApiException) AiProblem.of(e) else null
                 finish(sessionId, if (problem != null) "Agent phải dừng: ${problem.title}" else "Lỗi: ${e.message?.take(120)}", false, req.skill)
                 // Không tự chạy lại: các bước đầu có thể đã làm xong, để người dùng quyết định.
@@ -631,14 +647,16 @@ object AgentRuntime {
     private fun finish(sessionId: String?, summary: String, success: Boolean, skill: Skill?, question: String? = null, end: RunEnd? = null) {
         tick?.cancel()
         cruise?.cancel()
-        Sounds.stopMusic()
         val ended = end ?: if (question != null) RunEnd.QUESTION else if (success) RunEnd.DONE else RunEnd.FAILED
-        Sounds.play(Cues.runEnd(ended, android.os.SystemClock.elapsedRealtime() - startedAt))
-        releaseWake()
-        if (!lostA11y) Checkpoint.clear(AppState.app)
+        // Tiếng và nhật ký có hỏng cũng không được giữ app ở "đang chạy".
         try {
+            Sounds.stopMusic()
+            Sounds.play(Cues.runEnd(ended, android.os.SystemClock.elapsedRealtime() - startedAt))
+            releaseWake()
+            if (!lostA11y) Checkpoint.clear(AppState.app)
             RunLog.finish(AppState.app, summary)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            AppState.log("Agent", "Kết thúc lượt chạy: ${e.message}")
         }
         ui.update { it.copy(running = false, paused = false, approvalText = null, title = summary.take(200), desc = "", rounds = roundsDone, end = ended) }
         AppState.log("Agent", summary)
@@ -700,19 +718,15 @@ object AgentRuntime {
 
     // ---------------- Ghi thao tác ----------------
     fun startRecording(ctx: Context) {
-        val err = ready(ctx)
-        if (err != null) {
-            AppState.log("Ghi", err)
-            return
-        }
-        if (!overlayOk(ctx)) {
-            AppState.log("Ghi", "Chưa cấp quyền Hiển thị trên ứng dụng khác")
-            return
-        }
+        if (ui.value.recording) return
+        if (askRights(ctx, "Chấm thao tác", null) { startRecording(ctx) }) return
+        halted.value = null
         if (ui.value.running) stop()
         stopInternal()
         ui.value = RunUi(visible = true, recording = true, title = "Chấm thao tác", desc = "Chạm hoặc vuốt trên màn hình để ghi")
-        MiniBarService.show(ctx)
+        if (!MiniBarService.show(ctx)) return finishRecording(emptyList())
+        AppForeground.leave?.invoke()
+        Toast.makeText(ctx, "Mở app cần ghi rồi chạm như thường. Bấm bong bóng Lumi khi xong.", Toast.LENGTH_LONG).show()
     }
 
     fun recordCount(dots: Int, swipes: Int) {
@@ -722,7 +736,7 @@ object AgentRuntime {
     fun finishRecording(steps: List<SkillStep>, appPackage: String = "") {
         if (steps.isNotEmpty()) {
             val skill = Skill(
-                id = "sk_rec_" + System.currentTimeMillis(),
+                id = AppState.RECORDED + System.currentTimeMillis(),
                 name = "Kĩ Năng ghi ${steps.size} bước",
                 trigger = "",
                 mode = "hybrid",
@@ -732,7 +746,6 @@ object AgentRuntime {
                 appPackage = appPackage,
             )
             AppState.upsertSkill(skill)
-            AppState.onMain { AppState.currentScript = skill }
             AppState.log("Ghi", "Đã lưu ${steps.size} thao tác thành Kĩ Năng mới")
         } else {
             AppState.log("Ghi", "Không có thao tác nào được ghi")
@@ -784,9 +797,11 @@ object AgentRuntime {
         val svc = GlassAccessibilityService.instance ?: throw RunStop("Chưa bật Dịch vụ Trợ năng", false)
         val guided = req.skill != null && req.skill.guide.isNotEmpty()
         val stopCfg = StopConfig(
+            // "Mất Wi-Fi" là đang có rồi mất: bắt đầu bằng dữ liệu di động thì không tính.
             // Trợ lý giọng nói hay dùng lúc ra ngoài: chạy được bằng dữ liệu di động và khi pin yếu.
             // Quy trình có sẵn chỉ chạy một việc ngắn, và có việc chính là tắt Wi-Fi hoặc bật tiết kiệm pin.
-            AppState.lowBattery.value && !req.voice && !guided, AppState.wifiLost.value && !req.voice && !guided, AppState.captcha.value, req.targetLimit,
+            AppState.lowBattery.value && !req.voice && !guided,
+            AppState.wifiLost.value && !req.voice && !guided && SmartStopMonitor.snapshot(ctx, "", 0).wifiConnected, AppState.captcha.value, req.targetLimit,
         )
         say(sessionId, "Bắt đầu: ${req.label}")
         val skill = req.skill?.let { if (it.phrase.isEmpty()) it else SkillPhrase.fill(it, req.values) }
@@ -796,6 +811,7 @@ object AgentRuntime {
                 currentCoroutineContext().ensureActive()
                 checkStop(ctx, svc, stopCfg)
                 recoveries = 0
+                toTarget(ctx, svc, skill, from)
                 runSkillOnce(ctx, svc, skill, req, from, stopCfg)
                 from = 0
                 roundsDone++
@@ -826,6 +842,32 @@ object AgentRuntime {
                 renewWake(req)
             }
         }
+    }
+
+    /**
+     * Đưa đúng ứng dụng đã ghi lên trước khi bấm: lệnh chạy thường được bấm ngay trong GlassAgent, không làm vậy thì
+     * mọi cú chạm rơi vào chính GlassAgent. Kĩ Năng tự học tự mở ứng dụng bằng bước đầu tiên.
+     */
+    private suspend fun toTarget(ctx: Context, svc: GlassAccessibilityService, skill: Skill, from: Int) {
+        if (skill.phrase.isNotEmpty()) return
+        val pkg = skill.appPackage
+        val now = svc.currentPackage()
+        if (pkg.isNotEmpty() && pkg == homePackage(ctx)) {
+            // Ghi từ màn hình chính: lượt nào cũng bắt đầu lại từ đó.
+            if (from == 0 && now != pkg) svc.home() else return
+        } else if (pkg.isNotEmpty() && now != pkg && launchPackage(ctx, pkg)) {
+            setStep("Mở ứng dụng", skill.name)
+        } else if (AppForeground.inApp.value) {
+            AppState.onMain { AppForeground.leave?.invoke() }
+        } else return
+        val end = System.currentTimeMillis() + 8000L
+        while (System.currentTimeMillis() < end) {
+            delay(300)
+            val top = svc.currentPackage()
+            if (if (pkg.isNotEmpty()) top == pkg else top != null && top != ctx.packageName) break
+        }
+        waitStable(svc, 3000L)
+        if (svc.currentPackage() == ctx.packageName) throw RunStop("Không mở được ứng dụng đã ghi nên chưa bấm gì. Hãy mở sẵn ứng dụng đó rồi chạy lại.", false)
     }
 
     private fun checkStop(ctx: Context, svc: GlassAccessibilityService, cfg: StopConfig) {
@@ -1111,6 +1153,7 @@ object AgentRuntime {
 
     /** Sau thao tác, chờ tối đa [ms] xem màn hình có đổi không. */
     private suspend fun changedAfter(svc: GlassAccessibilityService, before: Int, ms: Long = 1500L): Boolean {
+        if (runReq?.clicker == true) return true
         val end = System.currentTimeMillis() + ms
         while (System.currentTimeMillis() < end) {
             delay(250)

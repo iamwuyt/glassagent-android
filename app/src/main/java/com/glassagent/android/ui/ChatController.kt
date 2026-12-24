@@ -5,7 +5,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.mutableStateListOf
 import com.glassagent.android.agent.AgentRuntime
-import com.glassagent.android.agent.Halted
 import com.glassagent.android.agent.local.LocalActionExecutor
 import com.glassagent.android.agent.local.LocalActionExecutor.Decision
 import com.glassagent.android.agent.local.LocalGuess
@@ -38,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -122,9 +122,9 @@ object ChatController {
                 AppState.addMsg(work(), sid, modeKey)
                 if (attempt > 0) Sounds.sfx("sigh_relief") // vừa có mạng lại sau mấy lần thử
                 settle(sid, failed = false)
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
+                // Người dùng dừng thì phiên đã được dọn. Còn lại, kể cả bị hủy từ bên trong, phải mở khóa phiên, không thì nút Gửi im luôn.
+                if (e is CancellationException && !isActive) throw e
                 fail(sid, modeKey, attempt, e, work)
                 settle(sid, failed = true)
             }
@@ -260,11 +260,8 @@ object ChatController {
     }
 
     private fun startAgent(ctx: Context, text: String, sid: String) {
-        if (AgentRuntime.ready(ctx) != null || !AgentRuntime.overlayOk(ctx)) {
-            // Thẻ hướng dẫn cấp quyền hiện ngay dưới tin nhắn; đủ quyền thì bấm một nút là chạy.
-            AgentRuntime.halted.value = Halted(text.take(60), wasRunning = false, sessionId = sid, retry = { startAgent(ctx, text, sid) })
-            return
-        }
+        // Thẻ hướng dẫn cấp quyền hiện ngay dưới tin nhắn; đủ quyền thì bấm một nút là chạy.
+        if (AgentRuntime.askRights(ctx, text, sid) { startAgent(ctx, text, sid) }) return
         val next = AgentRuntime.continueAsk(sid, text)
         if (next != null) AgentRuntime.startPrompt(ctx, next, sid, label = text) else AgentRuntime.startAsk(ctx, text, sid)
     }

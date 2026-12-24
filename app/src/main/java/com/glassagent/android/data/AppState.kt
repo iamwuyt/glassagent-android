@@ -248,7 +248,9 @@ object AppState {
     val schedules = mutableStateListOf<ScheduleItem>()
     /** Danh sách playbook PC nhận qua gói playbook_list (không lưu xuống máy). */
     val pcPlaybooks = mutableStateListOf<PcPlaybook>()
-    var currentScript: Skill? by mutableStateOf(null)
+    /** Kịch bản Auto Click: lần "Chấm thao tác" mới nhất, còn nguyên sau khi mở lại app. */
+    val currentScript: Skill? get() = skills.filter { it.id.startsWith(RECORDED) }.maxByOrNull { it.id }
+    const val RECORDED = "sk_rec_"
     var permTick by mutableIntStateOf(0)
     var keysTick by mutableIntStateOf(0)
     var pcClipboard: String by mutableStateOf("")

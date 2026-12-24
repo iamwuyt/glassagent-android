@@ -17,6 +17,7 @@ android {
         val run = (System.getenv("GITHUB_RUN_NUMBER") ?: "").toIntOrNull() ?: 1
         versionCode = run
         versionName = "1.0.$run"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GIT_SHA", "\"${System.getenv("GITHUB_SHA") ?: ""}\"")
         buildConfigField("int", "BUILD_RUN", run.toString())
     }
@@ -114,6 +115,10 @@ dependencies {
     implementation("androidx.camera:camera-core:1.3.4")
     implementation("androidx.camera:camera-camera2:1.3.4")
     implementation("androidx.camera:camera-lifecycle:1.3.4")
+
+    // Kiểm trên Android thật (RealPhoneTest), chạy bằng máy ảo ở CI: gradle connectedDebugAndroidTest
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

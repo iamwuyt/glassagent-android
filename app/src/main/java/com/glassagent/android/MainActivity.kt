@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
+import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.agent.local.Battery
 import com.glassagent.android.bridge.PcBridge
@@ -54,6 +55,7 @@ import com.glassagent.android.bridge.QrPairingScanner
 import com.glassagent.android.bridge.RemoteMicCamStreamer
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.Mode
+import com.glassagent.android.overlay.AppForeground
 import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.components.HistoryDrawer
 import com.glassagent.android.ui.components.LocalAskCard
@@ -82,6 +84,8 @@ import com.glassagent.android.ui.theme.GlassTheme
 import com.glassagent.android.ui.theme.RippleLayer
 import com.journeyapps.barcodescanner.ScanContract
 import java.io.File
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Chế độ một tay hạ giao diện xuống chừng này chiều cao màn hình. */
@@ -89,6 +93,7 @@ private const val ONE_HAND = 0.3f
 
 class MainActivity : ComponentActivity() {
     private var streamer: RemoteMicCamStreamer? = null
+    private val stepBack: () -> Unit = { moveTaskToBack(true) }
 
     private var imageCb: ((Uri?) -> Unit)? = null
     private var mediaCb: ((List<Uri>) -> Unit)? = null
@@ -160,6 +165,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         streamer = RemoteMicCamStreamer(this)
+        AppForeground.leave = stepBack
 
         Pickers.pickImage = { cb -> imageCb = cb; imageLauncher.launch("image/*") }
         Pickers.pickMedia = { cb ->
@@ -305,6 +311,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         streamer?.stopAll()
+        if (AppForeground.leave === stepBack) AppForeground.leave = null
         super.onDestroy()
     }
 
@@ -379,6 +386,7 @@ class MainActivity : ComponentActivity() {
             LocalAskCard(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().imePadding().padding(12.dp))
             LumiFlightLayer(AppState.isLightGlass())
             LaunchedEffect(AppState.busy) { if (AppState.busy) Welcome.stepAside() }
+            LaunchedEffect(Unit) { AgentRuntime.ui.map { it.running }.distinctUntilChanged().collect { if (it) Welcome.stepAside() } }
             val steps = remember { Welcome.steps(this@MainActivity) }
             if (Welcome.touring) Tour(steps, AppState.isLightGlass(), onDone = Welcome::closeTour)
             Welcome.intro?.let { IntroScreen(it, Welcome::closeIntro) }
