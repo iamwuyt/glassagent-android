@@ -15,9 +15,11 @@ import android.view.Display
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
 import com.glassagent.android.assist.Assistant
 import com.glassagent.android.data.AppState
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
 open class GlassAccessibilityService : AccessibilityService() {
@@ -124,7 +126,10 @@ open class GlassAccessibilityService : AccessibilityService() {
 
     fun screenText(): String = UiTreeParser.visibleText(nodesNow())
 
-    private suspend fun gesture(path: Path, durationMs: Long): Boolean = suspendCancellableCoroutine { cont ->
+    /** Hệ thống có lúc không báo lại kết quả cử chỉ; quá giờ thì coi như hỏng để Agent không đứng chờ mãi. */
+    private suspend fun gesture(path: Path, durationMs: Long): Boolean = withTimeoutOrNull(durationMs + 3000L) { dispatch(path, durationMs) } ?: false
+
+    private suspend fun dispatch(path: Path, durationMs: Long): Boolean = suspendCancellableCoroutine { cont ->
         val g = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs.coerceAtLeast(1L)))
             .build()
@@ -140,9 +145,16 @@ open class GlassAccessibilityService : AccessibilityService() {
         if (!ok && cont.isActive) cont.resume(false)
     }
 
+    /** Điểm nằm ngoài màn hình (chạm sát mép cộng độ lệch tự nhiên) làm Android báo lỗi, nên kéo vào trong. */
+    private fun inside(x: Float, y: Float): Pair<Float, Float> {
+        val (w, h) = displaySize()
+        return x.coerceIn(0f, (w - 1).coerceAtLeast(0).toFloat()) to y.coerceIn(0f, (h - 1).coerceAtLeast(0).toFloat())
+    }
+
     suspend fun tap(x: Float, y: Float): Boolean {
+        val (px, py) = inside(x, y)
         val p = Path()
-        p.moveTo(x, y)
+        p.moveTo(px, py)
         return gesture(p, 60)
     }
 
@@ -194,9 +206,11 @@ open class GlassAccessibilityService : AccessibilityService() {
     }
 
     suspend fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean {
+        val (ax, ay) = inside(x1, y1)
+        val (bx, by) = inside(x2, y2)
         val p = Path()
-        p.moveTo(x1, y1)
-        p.lineTo(x2, y2)
+        p.moveTo(ax, ay)
+        p.lineTo(bx, by)
         return gesture(p, durationMs)
     }
 
@@ -271,23 +285,26 @@ open class GlassAccessibilityService : AccessibilityService() {
 
     suspend fun screenshot(): Bitmap? {
         if (Build.VERSION.SDK_INT < 30) return null
-        return suspendCancellableCoroutine { cont ->
-            try {
-                takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-                    override fun onSuccess(screenshot: ScreenshotResult) {
-                        val hb = screenshot.hardwareBuffer
-                        val bmp = Bitmap.wrapHardwareBuffer(hb, screenshot.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
-                        hb.close()
-                        if (cont.isActive) cont.resume(bmp)
-                    }
+        return withTimeoutOrNull(5000L) { capture() }
+    }
 
-                    override fun onFailure(errorCode: Int) {
-                        if (cont.isActive) cont.resume(null)
-                    }
-                })
-            } catch (e: Exception) {
-                if (cont.isActive) cont.resume(null)
-            }
+    @RequiresApi(30)
+    private suspend fun capture(): Bitmap? = suspendCancellableCoroutine { cont ->
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    val hb = screenshot.hardwareBuffer
+                    val bmp = Bitmap.wrapHardwareBuffer(hb, screenshot.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false)
+                    hb.close()
+                    if (cont.isActive) cont.resume(bmp)
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    if (cont.isActive) cont.resume(null)
+                }
+            })
+        } catch (e: Exception) {
+            if (cont.isActive) cont.resume(null)
         }
     }
 }

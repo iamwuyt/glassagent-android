@@ -6,15 +6,24 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.PointF
+import android.os.Build
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import com.glassagent.android.data.AppState
 import com.glassagent.android.data.SkillStep
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.hypot
 
 /**
@@ -34,6 +43,13 @@ class GestureRecorder(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var lastEnd = 0L
 
+    /** Phát lại lần lượt từng thao tác, đúng thứ tự người dùng đã chạm. */
+    private val turn = Mutex()
+
+    /** Điểm đang phát lại. Chạm đúng điểm này mà rơi vào lớp phủ là của chính cú phát lại, không phải của người dùng. */
+    private var replaying: PointF? = null
+    private var hitSelf = false
+
     /** Ứng dụng đích (gói đầu tiên không phải GlassAgent) để phục hồi bằng cách mở lại app. */
     var appPackage: String = ""
         private set
@@ -49,13 +65,18 @@ class GestureRecorder(
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(e: MotionEvent): Boolean {
+            replaying?.let {
+                if (hypot(e.rawX - it.x, e.rawY - it.y) < 3f) hitSelf = true
+                return true
+            }
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = e.rawX
                     downY = e.rawY
                     downT = System.currentTimeMillis()
                 }
-                MotionEvent.ACTION_UP -> handleUp(downX, downY, e.rawX, e.rawY, downT)
+                MotionEvent.ACTION_CANCEL -> downT = 0L
+                MotionEvent.ACTION_UP -> if (downT > 0) handleUp(downX, downY, e.rawX, e.rawY, downT)
             }
             return true
         }
@@ -102,20 +123,28 @@ class GestureRecorder(
     }
 
     private fun handleUp(x0: Float, y0: Float, x1: Float, y1: Float, t0: Long) {
-        val svc = GlassAccessibilityService.instance
-        val (rw, rh) = ScreenMetrics.real(ctx)
-        val w = rw.toFloat()
-        val h = rh.toFloat()
-        if (appPackage.isEmpty()) {
-            val pkg = svc?.currentPackage() ?: ""
-            if (pkg.isNotEmpty() && pkg != ctx.packageName && !pkg.startsWith("com.android.systemui")) appPackage = pkg
-        }
         val now = System.currentTimeMillis()
-        val dist = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble())
+        val isSwipe = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble()) > 40.0
         val dur = (now - t0).coerceIn(60L, 2000L)
         val gap = ((t0 - lastEnd) / 1000.0).coerceIn(0.3, 6.0)
-        val isSwipe = dist > 40.0
-        val label = svc?.let { UiTreeParser.nodeAt(it.nodesNow(), x0.toInt(), y0.toInt()) }
+        lastEnd = now
+        view?.marks?.add(Dot(x1, y1, now, isSwipe))
+        view?.postInvalidateOnAnimation()
+        val svc = GlassAccessibilityService.instance ?: return
+        scope.launch {
+            turn.withLock {
+                // Đọc tên nút và chụp ảnh neo TRƯỚC khi phát lại, vì chạm xong màn hình có thể đã khác. Đọc ngoài luồng giao diện để không khựng.
+                val pkg = withContext(Dispatchers.Default) { svc.currentPackage() }.orEmpty()
+                // Chạm vào chính GlassAgent (chưa kịp chuyển app) thì chỉ cho đi qua, không ghi.
+                if (pkg != ctx.packageName) record(svc, pkg, isSwipe, x0, y0, x1, y1, dur, gap)
+                replay(svc, isSwipe, x0, y0, x1, y1, dur)
+            }
+        }
+    }
+
+    private suspend fun record(svc: GlassAccessibilityService, pkg: String, isSwipe: Boolean, x0: Float, y0: Float, x1: Float, y1: Float, dur: Long, gap: Double) {
+        if (appPackage.isEmpty() && !pkg.startsWith("com.android.systemui")) appPackage = pkg
+        val (w, h) = ScreenMetrics.real(ctx)
         val order = steps.size + 1
         val dMin = Math.round(gap * 0.8 * 10) / 10.0
         val dMax = Math.round(gap * 1.2 * 10) / 10.0
@@ -129,54 +158,61 @@ class GestureRecorder(
                 )
             )
         } else {
+            val label = withContext(Dispatchers.Default) { UiTreeParser.nodeAt(svc.nodesNow(), x0.toInt(), y0.toInt()) }
+            val anchor = if (Build.VERSION.SDK_INT >= 30 && AppState.imageAnchor.value) anchorAt(svc, x0, y0) else ""
             dots++
             steps.add(
                 SkillStep(
                     order, "tap", xRatio = (x0 / w).toDouble(), yRatio = (y0 / h).toDouble(),
-                    targetText = label?.label ?: "", resourceId = label?.resId ?: "",
+                    targetText = label?.label ?: "", resourceId = label?.resId ?: "", anchor = anchor,
                     delayMin = dMin, delayMax = dMax,
                 )
             )
         }
         onCount(dots, swipes)
-        view?.marks?.add(Dot(x1, y1, now, isSwipe))
-        view?.postInvalidateOnAnimation()
-        lastEnd = now
-        val idx = steps.size - 1
-        val wantAnchor = !isSwipe && svc != null && android.os.Build.VERSION.SDK_INT >= 30 &&
-            com.glassagent.android.data.AppState.imageAnchor.value
-        if (wantAnchor && svc != null) {
-            // Chụp ảnh neo quanh điểm chạm TRƯỚC khi phát lại, để lúc chạy tìm lại đúng nút dù bố cục xê dịch.
-            scope.launch {
-                try {
-                    val shot = svc.screenshot()
-                    val a = if (shot != null) kotlinx.coroutines.withContext(Dispatchers.Default) { AnchorImage.capture(shot, x0, y0) } else null
-                    if (a != null && idx in steps.indices) steps[idx] = steps[idx].copy(anchor = a)
-                } catch (_: Exception) {
-                }
-                replay(svc, false, x0, y0, x1, y1, dur)
-            }
-        } else replay(svc, isSwipe, x0, y0, x1, y1, dur)
     }
 
-    /** Phát lại thao tác xuống ứng dụng bên dưới bằng cách tạm cho lớp phủ không nhận chạm. */
-    private fun replay(svc: GlassAccessibilityService?, swipe: Boolean, x0: Float, y0: Float, x1: Float, y1: Float, dur: Long) {
-        if (svc == null) return
+    /** Ảnh nhỏ quanh điểm chạm, để lúc chạy tìm lại đúng nút dù bố cục xê dịch. */
+    private suspend fun anchorAt(svc: GlassAccessibilityService, x: Float, y: Float): String = try {
+        val shot = withTimeoutOrNull(1500L) { svc.screenshot() }
+        if (shot == null) "" else withContext(Dispatchers.Default) { AnchorImage.capture(shot, x, y) }.orEmpty()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        ""
+    }
+
+    /**
+     * Phát lại thao tác xuống ứng dụng bên dưới bằng cách tạm cho lớp phủ không nhận chạm.
+     * Từ Android 12, chạm đi qua lớp phủ của app khác bị hệ thống chặn, trừ khi lớp đó trong suốt hẳn, nên phải hạ cả alpha.
+     */
+    private suspend fun replay(svc: GlassAccessibilityService, swipe: Boolean, x0: Float, y0: Float, x1: Float, y1: Float, dur: Long) {
+        try {
+            replaying = PointF(x0, y0)
+            var wait = 90L // cửa sổ cần vài khung hình mới thật sự cho chạm đi qua
+            do {
+                hitSelf = false
+                through(true)
+                delay(wait)
+                if (swipe) svc.swipe(x0, y0, x1, y1, dur) else svc.tap(x0, y0)
+                wait *= 3
+            } while (hitSelf && wait < 1000L)
+        } finally {
+            through(false)
+            replaying = null
+            lastEnd = System.currentTimeMillis()
+        }
+    }
+
+    private fun through(on: Boolean) {
         val v = view ?: return
         val lp = params ?: return
-        lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        lp.alpha = if (on) 0f else 1f
+        lp.flags = if (on) lp.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        else lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         try {
             wm.updateViewLayout(v, lp)
         } catch (_: Exception) {
-        }
-        scope.launch {
-            if (swipe) svc.swipe(x0, y0, x1, y1, dur) else svc.tap(x0, y0)
-            lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-            try {
-                wm.updateViewLayout(v, lp)
-            } catch (_: Exception) {
-            }
-            lastEnd = System.currentTimeMillis()
         }
     }
 }

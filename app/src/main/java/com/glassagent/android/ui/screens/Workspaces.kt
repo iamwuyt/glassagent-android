@@ -479,7 +479,7 @@ fun AgentWorkspace() {
             )
         }
         PlusPanel {
-            PlusRow("Chấm thao tác") { if (!AgentRuntime.overlayOk(ctx)) Pickers.requestOverlay() else AgentRuntime.startRecording(ctx) }
+            PlusRow("Chấm thao tác") { AgentRuntime.startRecording(ctx) }
             PlusRow("Auto Click") { AgentRuntime.startCurrentScript(ctx, AppState.currentSessionId) }
             PlusRow("Quy trình có sẵn") { AppState.openSettings(SettingsPage.DAILY) }
             PlusRow("Kĩ Năng") { AppState.openSettings(SettingsPage.SKILLS) }
