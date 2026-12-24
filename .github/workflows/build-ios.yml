@@ -100,15 +100,15 @@ jobs:
           path: ios/out
           if-no-files-found: error
 
-  # Chụp hết mất gần một giờ nên chia cho hai máy, mỗi máy một nửa số màn hình.
+  # Máy ảo của GitHub có hôm chậm gấp đôi, chụp hết mất hơn hai giờ nên chia cho ba máy.
   screens:
-    name: Màn hình iPhone (${{ matrix.part }}/2)
+    name: Màn hình iPhone (${{ matrix.part }}/3)
     runs-on: macos-26-intel
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - run: bash ios/scripts/install_xcodegen.sh
@@ -118,7 +118,7 @@ jobs:
         working-directory: ios
         env:
           SHOTS: ${{ inputs.shots }}
-          PART: ${{ matrix.part }}/2
+          PART: ${{ matrix.part }}/3
         run: |
           set -o pipefail
           xcodebuild -project GlassAgent.xcodeproj -scheme GlassAgent -configuration Debug -sdk iphonesimulator \
