@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.glassagent.android.agent.local.Question
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.FrameLayout
 import com.glassagent.android.data.GlassMode
@@ -505,7 +506,14 @@ fun PreviewBugReport(connected: Boolean) = GlassPreviewScreen(Mode.CHAT, setting
 @Composable
 fun PreviewLocalAsk() = Box {
     GlassPreviewScreen(Mode.CHAT, home = true)
-    GlassTheme { LocalAskCard(Modifier.align(Alignment.BottomCenter).padding(12.dp), "Chuyển 14 tệp ở thư mục Tải xuống vào các thư mục Ảnh, Tài liệu, Video") }
+    GlassTheme { LocalAskCard(Modifier.align(Alignment.BottomCenter).padding(12.dp), Question("Chuyển 14 tệp ở thư mục Tải xuống vào các thư mục Ảnh, Tài liệu, Video")) }
+}
+
+/** Lumi hỏi lại một câu dễ nhầm, kèm hai lệnh gần nghĩa. */
+@Composable
+fun PreviewLumiAsk(look: String) = Box {
+    GlassPreviewScreen(Mode.CHAT, home = true, look = look to if (look == "light") "white" else "black")
+    GlassTheme { LocalAskCard(Modifier.align(Alignment.BottomCenter).padding(12.dp), Question("Ý bạn là đặt báo thức 06:00 ngày mai phải không?", listOf("đặt báo thức 18:00 hôm nay", "tắt báo thức"))) }
 }
 
 /** Đang nối PC trên nền có chi tiết: thấy độ trễ ở ô nhập và mép kính bẻ cong hình phía sau. */

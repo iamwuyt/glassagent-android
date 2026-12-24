@@ -9,10 +9,14 @@ struct BugPage: View {
 
     var body: some View {
         Form {
-            WriteSection(note: $note)
-            if app.bugs.account == nil { ConnectSection { note = BugModel.Note(text: "Đã nối kho \(app.bugs.account?.repo ?? "").", ok: true) } }
-            sent
+            Group {
+                WriteSection(note: $note)
+                if app.bugs.account == nil { ConnectSection { note = BugModel.Note(text: "Đã nối kho \(app.bugs.account?.repo ?? "").", ok: true) } }
+                sent
+            }
+            .glassRows()
         }
+        .glassList()
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Báo lỗi").navigationBarTitleDisplayMode(.inline)
     }

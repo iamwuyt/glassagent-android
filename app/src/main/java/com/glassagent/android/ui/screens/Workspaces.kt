@@ -85,6 +85,7 @@ import com.glassagent.android.ui.components.LocalChips
 import com.glassagent.android.ui.components.markdown
 import com.glassagent.android.ui.components.ProblemCard
 import com.glassagent.android.ui.components.RunLogPill
+import com.glassagent.android.ui.components.CloseGlyph
 import com.glassagent.android.ui.components.GBtn
 import com.glassagent.android.ui.components.GSwitch
 import com.glassagent.android.ui.components.GText
@@ -276,7 +277,7 @@ private fun PendingImages() {
     if (ChatController.pendingImages.isNotEmpty()) {
         Row(Modifier.padding(start = 20.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             GText(ChatController.pendingImages.size.toString() + " ảnh đính kèm", size = 10.5f, sub = true, maxLines = 1)
-            GText("  ✕", modifier = Modifier.tap { ChatController.pendingImages.clear() }, size = 11f, weight = FontWeight.Bold, maxLines = 1)
+            CloseGlyph(Modifier.tap { ChatController.pendingImages.clear() }.padding(6.dp), size = 9.dp, name = "Bỏ ảnh đính kèm")
         }
     }
 }
@@ -286,7 +287,7 @@ private fun PendingFiles() {
     ChatController.pendingFiles.toList().forEach { f ->
         Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             GText(f.name + if (f.text.isEmpty()) ", ${f.images.size} trang đầu" else "", Modifier.weight(1f, fill = false), size = 10.5f, sub = true, maxLines = 1)
-            GText("  ✕", modifier = Modifier.semantics { contentDescription = "Bỏ ${f.name}" }.tap { ChatController.pendingFiles.remove(f) }, size = 11f, weight = FontWeight.Bold, maxLines = 1)
+            CloseGlyph(Modifier.tap { ChatController.pendingFiles.remove(f) }.padding(6.dp), size = 9.dp, name = "Bỏ ${f.name}")
         }
     }
 }
@@ -629,7 +630,7 @@ fun CodeWorkspace() {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GText("Xem trước toàn màn hình", modifier = Modifier.weight(1f), size = 12f, weight = FontWeight.Bold, maxLines = 1)
-                CapPill("Thu nhỏ ✕", false) { codeFull = false }
+                CapPill("Thu nhỏ", false) { codeFull = false }
             }
             Preview(html, Modifier.fillMaxSize())
         }

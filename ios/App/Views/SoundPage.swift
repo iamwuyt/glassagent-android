@@ -7,7 +7,7 @@ struct SoundPage: View {
 
     var body: some View {
         @Bindable var app = app
-        List {
+        SettingsList {
             Section {
                 Toggle("Âm thanh của Lumi", isOn: $app.settings.soundOn)
             } footer: {

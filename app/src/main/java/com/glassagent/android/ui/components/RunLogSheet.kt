@@ -132,7 +132,7 @@ internal fun RunLogContent(run: RunLog.Run, live: RunUi?) {
             Box(
                 Modifier.size(28.dp).background(p.whisperFill, CircleShape).border(1.dp, p.whisperBorder, CircleShape).clip(CircleShape).tap { AppState.logRunId = null },
                 contentAlignment = Alignment.Center,
-            ) { GText("✕", size = 11f, maxLines = 1) }
+            ) { CloseGlyph() }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GBtn("Xuất .JSON", { Pickers.exportText(run.id + ".json", RunLog.export(run), "application/json") }, Modifier.weight(1f), size = 11f, v = 7.dp)

@@ -10,9 +10,35 @@ import kotlinx.coroutines.CancellationException
 object LocalActionExecutor {
     const val LABEL = "Cục bộ · 0 token"
 
-    class Outcome(val text: String, val ok: Boolean, val opened: Boolean = false, val image: String? = null) {
+    class Outcome(val text: String, val ok: Boolean, val opened: Boolean = false, val image: String? = null, val stopped: Boolean = false) {
         /** Tin trả lời trong khung chat, có nhãn cho biết không tốn token. */
         val msg: Msg get() = Msg("ai", text, sources = listOf(LABEL), imagePath = image)
+    }
+
+    /** Điều làm tiếp sau khi hiểu một câu. */
+    sealed interface Decision {
+        class Run(val m: LocalMatch) : Decision
+        object ToAi : Decision
+
+        /** Người dùng bấm Hủy, hoặc không trả lời. */
+        class Stop(val out: Outcome) : Decision
+    }
+
+    /** Lumi hỏi lại khi câu dễ nhầm (theo cài đặt), rồi mới quyết định chạy lệnh nào. */
+    suspend fun decide(ctx: Context, g: LocalGuess, said: String, sessionId: String, onAsk: ((String) -> Unit)? = null): Decision {
+        if (!g.mustAsk(AppState.localConfirm.value, AppState.riskOrange.value)) return Decision.Run(g.best)
+        val q = Question(LocalGuesser.question(g.best), g.others.map { LocalGuesser.label(it) })
+        onAsk?.invoke(q.text)
+        return when (val choice = LocalAsk.ask(ctx, q)) {
+            Choice.RUN -> Decision.Run(g.best)
+            Choice.OTHER_1, Choice.OTHER_2 -> Decision.Run(g.others[choice.ordinal - Choice.OTHER_1.ordinal])
+            Choice.AI -> Decision.ToAi
+            Choice.NO -> {
+                val out = Outcome("Mình dừng ở đây, chưa làm gì cả.", false, stopped = true)
+                RunLog.saveLocal(ctx, said, sessionId, System.currentTimeMillis(), "${g.best.name} · $LABEL", false, out.text, RunLog.Tier.of(g.best.tier))
+                Decision.Stop(out)
+            }
+        }
     }
 
     /** null: máy không làm được theo cách có sẵn, hãy để AI xử lý câu này. [onAsk] được gọi khi bắt đầu chờ người dùng cho phép. */

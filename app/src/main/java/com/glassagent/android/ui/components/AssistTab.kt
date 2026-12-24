@@ -8,11 +8,14 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.pm.ShortcutInfoCompat
@@ -20,6 +23,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.glassagent.android.R
 import com.glassagent.android.agent.GlassAccessibilityService
+import com.glassagent.android.agent.local.LocalGuess
 import com.glassagent.android.assist.AssistActivity
 import com.glassagent.android.assist.Assistant
 import com.glassagent.android.data.AppState
@@ -56,6 +60,18 @@ private fun pinShortcut(ctx: Context) {
 }
 
 @Composable
+private fun ConfirmPick(mode: String, name: String, desc: String) {
+    val on = AppState.localConfirm.value == mode
+    Row(Modifier.fillMaxWidth().tap { AppState.localConfirm.set(mode) }.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PickGlyph(on, Modifier.padding(top = 1.dp))
+        Column(Modifier.weight(1f)) {
+            GText(name, size = 11.5f, weight = if (on) FontWeight.SemiBold else FontWeight.Medium)
+            GText(desc, size = 10f, alpha = 0.7f, lineHeight = 14f)
+        }
+    }
+}
+
+@Composable
 fun AssistTab() {
     val ctx = LocalContext.current
     AppState.permTick
@@ -70,6 +86,12 @@ fun AssistTab() {
     SCard("Nói được gì") {
         GText("Có sẵn ${DailySkills.all.size} quy trình hằng ngày, ví dụ \"Đặt báo thức 6 giờ sáng\", \"Bật đèn pin\", \"Chỉ đường đến chợ Bến Thành\". Nói thiếu thông tin thì trợ lý sẽ hỏi lại.", size = 10.5f, alpha = 0.8f)
         GBtn("Xem cả ${DailySkills.all.size} quy trình", { AppState.settingsTab = 1; AppState.skillsSub = DAILY_SUB }, Modifier.fillMaxWidth(), size = 10.5f, v = 7.dp)
+    }
+    SCard("Lumi xác nhận trước khi chạy lệnh nhanh") {
+        ConfirmPick(LocalGuess.AUTO, "Chỉ hỏi khi dễ nhầm", "Câu không dấu, thiếu thông tin, có lệnh gần nghĩa, hoặc lệnh đổi trạng thái máy, dọn xóa và điều khiển máy khác.")
+        ConfirmPick(LocalGuess.ALWAYS, "Luôn xác nhận mọi lệnh nhanh", "Lệnh nào làm ngay tại máy cũng hỏi trước.")
+        ConfirmPick(LocalGuess.OFF, "Chạy ngay lệnh an toàn", "Chỉ hỏi việc Tầng Cam.")
+        GText("Khi đang nói với trợ lý, bạn trả lời bằng lời cũng được: \"đúng rồi\", \"hủy\" hoặc \"hỏi AI\".", size = 10f, alpha = 0.65f)
     }
     SCard("Phím tắt gọi trợ lý") {
         ToggleRow("Giữ phím tăng âm lượng khoảng 1 giây", AppState.assistVolume.value) { AppState.assistVolume.set(it) }

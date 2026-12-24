@@ -71,7 +71,7 @@ fun SelectBox(value: String, options: List<Pair<String, String>>, onPick: (Strin
             verticalAlignment = Alignment.CenterVertically,
         ) {
             GText(cur, modifier = Modifier.weight(1f), size = 11f, maxLines = 1)
-            GText(if (open) "▴" else "▾", size = 10f, sub = true, maxLines = 1)
+            FoldGlyph(open)
         }
         if (open) {
             Column(

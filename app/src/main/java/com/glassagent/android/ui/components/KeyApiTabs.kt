@@ -325,7 +325,7 @@ private fun KeyModeSub() {
                     .tap { AppState.coordinatorKey.set(k.ref) }.padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GText(if (sel) "◉" else "○", size = 12f, modifier = Modifier.padding(end = 8.dp), maxLines = 1)
+                PickGlyph(sel, Modifier.padding(end = 8.dp), size = 13.dp)
                 Column(Modifier.weight(1f)) {
                     GText(ProviderRouter.providerLabel(k.provider) + " · " + k.masked, size = 11f, weight = FontWeight.SemiBold, mono = true, maxLines = 1)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -4,6 +4,8 @@ import com.glassagent.android.agent.local.LocalActionRegistry
 import com.glassagent.android.agent.local.LocalActionRouter
 import com.glassagent.android.agent.local.LocalClock
 import com.glassagent.android.agent.local.LocalMath
+import com.glassagent.android.agent.local.LocalGuess
+import com.glassagent.android.agent.local.LocalGuesser
 import com.glassagent.android.agent.local.LocalMatch
 import com.glassagent.android.agent.local.LocalSums
 import com.glassagent.android.agent.local.LocalText
@@ -22,6 +24,7 @@ import java.time.LocalDateTime
 
 /** Tác vụ chạy tại máy, không tốn token AI. Câu mẫu dùng chung với PC và iPhone (lumi-doi-chieu/local_phrases.json). */
 class LocalActionsTest {
+    private val MODES = listOf(LocalGuess.AUTO, LocalGuess.ALWAYS, LocalGuess.OFF)
     private val rules = File("../local-actions/rules.json").readText()
     private val router = LocalActionRouter(rules)
     private val data = JSONObject(File("../lumi-doi-chieu/local_phrases.json").readText())
@@ -48,6 +51,47 @@ class LocalActionsTest {
         assertEquals("182", router.match("tắt tiếng máy tính")?.id)
         assertNull(router.match("mở chrome trên máy tính"))
         assertNull(router.match("mở zalo " + "a".repeat(200)))
+    }
+
+    /** Cùng bảng điểm với PC và iPhone: một câu nói thì ba app hỏi lại giống nhau. */
+    @Test fun guessesLikeThePc() {
+        val now = LocalDateTime.parse(data.getString("now"))
+        rows("guess").forEach { c ->
+            val g = router.guess(c.getString("say"), now)
+            val got = g?.let { listOf(it.confidence.toString(), if (it.exact) "1" else "0") + (listOf(it.best) + it.others).map { m -> LocalGuesser.label(m, now) } }
+            assertEquals(c.getString("say"), c.optJSONArray("android")?.let { a -> (0 until a.length()).map { a.get(it).toString() } }, got)
+        }
+        rows("say").filter { !it.has("on") || "android" in strings(it.getJSONArray("on")) }.forEach { c ->
+            val g = router.guess(c.getString("say"), now)!!
+            assertTrue(c.getString("say"), g.exact && g.best.id == c.getString("id") && "{" !in LocalGuesser.question(g.best, now))
+        }
+        strings(data.getJSONArray("ai")).forEach { assertNull(it, router.guess(it, now)) }
+    }
+
+    @Test fun understandsSpokenAnswers() {
+        val a = data.getJSONArray("answers")
+        (0 until a.length()).map { a.getJSONArray(it) }.forEach { assertEquals(it.getString(0), it.getString(1), router.answer(it.getString(0))) }
+    }
+
+    @Test fun threeModes() {
+        fun asks(s: String, mode: String, orange: Boolean = true) = router.guess(s)!!.mustAsk(mode, orange)
+        assertEquals(listOf(false, true, false), MODES.map { asks("tăng âm lượng lên 80%", it) })
+        assertEquals(listOf(true, true, false), MODES.map { asks("tang am luong len 80%", it) })
+        assertEquals(listOf(true, true, false), MODES.map { asks("tắt wifi", it) })
+        assertEquals(listOf(true, true, false), MODES.map { asks("đặt báo thức 6 giờ", it) })
+        assertEquals(listOf(true, true, true), MODES.map { asks("hẹn giờ", it) }) // lệnh chỉ đoán thì không bao giờ tự chạy
+        // Tầng Cam đã có thẻ duyệt riêng, không hỏi hai lần khi câu rõ ràng.
+        val orange = rows("say").first { c -> router.match(c.getString("say"))?.tier == "orange" }.getString("say")
+        assertEquals(listOf(false, false, false), MODES.map { asks(orange, it) })
+        assertTrue(asks(orange, LocalGuess.AUTO, orange = false))
+    }
+
+    @Test fun halfSaidCommandsYieldToSkillsAndPc() {
+        fun quick(s: String, near: Boolean = true, own: List<Skill> = emptyList()) = VoiceRouter.instant(s, own, near, router)
+        assertEquals(false, quick("hẹn giờ")?.exact)
+        assertNull(quick("hẹn giờ", near = false))
+        assertNull(quick("hẹn giờ", own = listOf(Skill(id = "mine", name = "Hẹn giờ", trigger = "hẹn giờ"))))
+        assertNull(quick("hẹn giờ trên máy tính"))
     }
 
     @Test fun neverHangs() {
@@ -185,7 +229,7 @@ class LocalActionsTest {
 
     @Test fun userSkillAndPcCommandComeFirst() {
         val mine = Skill(id = "mine", name = "Việc sáng", trigger = "phát nhạc")
-        fun quick(s: String, own: List<Skill> = emptyList()) = VoiceRouter.instant(s, own + DailySkills.all, router)
+        fun quick(s: String, own: List<Skill> = emptyList()) = VoiceRouter.instant(s, own + DailySkills.all, near = true, router = router)?.best
         assertNull(quick("phát nhạc", listOf(mine)))
         assertEquals("61", quick("phát nhạc")?.id)
         assertNull(quick("mở chrome trên máy tính"))
@@ -196,7 +240,7 @@ class LocalActionsTest {
         assertNull(quick("dừng lại"))
         // Quy trình có sẵn phải nhờ AI, nên việc làm được tại máy đi trước.
         assertEquals("44", quick("Đặt báo thức 6:30 sáng mai.")?.id)
-        assertEquals(LocalMatch("171", "Mở ứng dụng", "green", "", mapOf("app" to "Zalo")), quick("Mở Zalo"))
+        assertEquals(LocalMatch("171", "Mở ứng dụng", "green", "", mapOf("app" to "Zalo"), eg = "mở Zalo"), quick("Mở Zalo"))
         assertNull(quick("Mở YouTube tìm nhạc Trịnh"))
     }
 }

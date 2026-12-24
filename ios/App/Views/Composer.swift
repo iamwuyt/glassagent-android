@@ -15,7 +15,7 @@ struct Composer: View {
 
     var body: some View {
         let device = app.current.mode == .device
-        VStack(spacing: 8) {
+        GlassGroup { VStack(spacing: 8) {
             if link.senses.micOn || link.senses.cameraOn { SensesCard() }
             if device && link.targets.count > 1 { targetPicker }
             if app.current.mode == .image { imageOptions }
@@ -23,7 +23,7 @@ struct Composer: View {
             if !app.pendingFiles.isEmpty { files }
             if app.talk.active { talkHint } else if nothing { holdRow }
             field.tourSpot("input")
-        }
+        } }
         .padding(.horizontal, 18).padding(.bottom, 8)
         .photosPicker(isPresented: $picking, selection: $picks, maxSelectionCount: app.current.mode == .image ? 1 : 4, matching: .images)
         .onChange(of: picks) { _, items in

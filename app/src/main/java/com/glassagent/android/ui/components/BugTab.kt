@@ -222,6 +222,6 @@ private fun Shot(file: File) {
         Box(
             Modifier.align(Alignment.TopEnd).padding(2.dp).size(20.dp).background(Color(0xB30F172A), CircleShape).clip(CircleShape).tap { BugReports.removeImage(file) },
             contentAlignment = Alignment.Center,
-        ) { GText("✕", size = 10f, color = Color.White, maxLines = 1) }
+        ) { CloseGlyph(size = 8.dp, color = Color.White, name = "Bỏ ảnh này") }
     }
 }

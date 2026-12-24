@@ -45,7 +45,7 @@ class AssistActivity : ComponentActivity() {
             this,
             onPartial = { Assistant.heard = it },
             onLevel = { Assistant.level = it },
-            onFinal = { submit(it) },
+            onFinal = { submit(it, spoken = true) },
             onFail = { Assistant.problem(it) },
         )
         setContent {
@@ -53,6 +53,7 @@ class AssistActivity : ComponentActivity() {
                 AssistPanel(onOrb = { onOrb() }, onSubmit = { submit(it) }, onFix = { openFix(it) }, onClose = { finish() })
             }
         }
+        Assistant.listen = { if (!isFinishing) listen() }
         begin()
     }
 
@@ -101,10 +102,10 @@ class AssistActivity : ComponentActivity() {
         }
     }
 
-    private fun submit(text: String) {
+    private fun submit(text: String, spoken: Boolean = false) {
         listener.stop()
         Speaker.stop()
-        Assistant.handle(this, text) { finish() }
+        Assistant.handle(this, text, spoken) { finish() }
     }
 
     private fun openFix(f: Assistant.Fix) {
@@ -141,6 +142,7 @@ class AssistActivity : ComponentActivity() {
 
     override fun onDestroy() {
         listener.stop()
+        Assistant.listen = null
         // Hệ thống tự đóng khung (không qua finish): vẫn phải cho Agent đang tạm dừng chạy tiếp.
         if (!isFinishing) Assistant.onClose()
         super.onDestroy()

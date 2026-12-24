@@ -49,15 +49,19 @@ struct SettingsView: View {
         NavigationStack {
             List {
                 Section { tabs.listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
-                switch group {
-                case .model: ModelSections()
-                case .skills: SkillSections { dismiss() }
-                case .link: LinkSections()
-                case .look: LookSections()
-                case .log: LogSections()
-                case .access: AccessSections()
+                Group {
+                    switch group {
+                    case .model: ModelSections()
+                    case .skills: SkillSections { dismiss() }
+                    case .link: LinkSections()
+                    case .look: LookSections()
+                    case .log: LogSections()
+                    case .access: AccessSections()
+                    }
                 }
+                .glassRows()
             }
+            .glassList()
             .navigationTitle("Cài đặt").navigationBarTitleDisplayMode(.inline)
             .onChange(of: app.settings.look) { _, look in
                 sounds.sfx("theme_switch")
@@ -187,7 +191,7 @@ private struct GreetingsPage: View {
     private static let hours: [DaySlot: String] = [.morning: "Sáng, 5 đến 11 giờ", .afternoon: "Chiều, 12 đến 17 giờ", .evening: "Tối, 18 đến 21 giờ", .night: "Đêm, 22 đến 4 giờ"]
 
     var body: some View {
-        List {
+        SettingsList {
             ForEach(DaySlot.allCases, id: \.self) { slot in
                 Section(Self.hours[slot] ?? "") {
                     ForEach(Greetings.list(slot), id: \.self) { Text(Greetings.fill($0, name: app.settings.userName)).font(.subheadline) }
@@ -415,7 +419,7 @@ struct KeysPage: View {
     @State private var testing: Set<String> = []
 
     var body: some View {
-        List {
+        SettingsList {
             Section {
                 Picker("Hãng", selection: $provider) { ForEach(Providers.all, id: \.self) { Text(Providers.label($0)).tag($0) } }
                 TextField("Dán một hoặc nhiều key, mỗi dòng một key", text: $text, axis: .vertical)
@@ -471,7 +475,7 @@ struct ModelsPage: View {
 
     var body: some View {
         @Bindable var app = app
-        List {
+        SettingsList {
             Section { Toggle("Chỉ hiện model miễn phí", isOn: $onlyFree) } footer: { Text("Model đang dùng luôn hiện, kể cả khi có phí. DeepSeek và Claude không có model miễn phí.") }
             Section("Chat, Code Web và trợ lý giọng nói") { picker($app.settings.chatModel) }
             Section("Agent") { picker($app.settings.agentModel) }
@@ -505,7 +509,7 @@ struct RolesPage: View {
     var body: some View {
         @Bindable var app = app
         let all = app.config.allKeys
-        List {
+        SettingsList {
             Section {
                 Toggle("Chế độ Key API", isOn: $app.settings.roleMode).disabled(all.isEmpty)
                 Toggle("Tự xoay key khi lỗi hoặc hết hạn mức", isOn: $app.settings.autoRotate)
@@ -715,8 +719,11 @@ struct AssistantPage: View {
 
     var body: some View {
         @Bindable var app = app
-        List {
+        SettingsList {
             Section { Toggle("Đọc câu trả lời thành tiếng", isOn: $app.settings.speakReplies) }
+            Section {
+                ForEach(LocalGuess.Mode.allCases) { confirm($0) }
+            } header: { Text("Lumi xác nhận trước khi chạy lệnh nhanh") } footer: { Text("Khi đang nói với trợ lý, bạn trả lời bằng lời cũng được: “đúng rồi”, “hủy” hoặc “hỏi AI”.") }
             Section("Gọi bằng Siri") {
                 Text("“Hey Siri, gọi GlassAgent”: mở trợ lý và nghe ngay.")
                 Text("“Hey Siri, hỏi GlassAgent”: hỏi hoặc nhờ việc, Siri đọc kết quả.")
@@ -732,5 +739,20 @@ struct AssistantPage: View {
             }
         }
         .navigationTitle("Trợ lý và Siri").navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func confirm(_ mode: LocalGuess.Mode) -> some View {
+        let on = app.settings.localConfirm == mode
+        return Button { app.settings.localConfirm = mode } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Image(systemName: on ? "largecircle.fill.circle" : "circle").foregroundStyle(on ? Color.lumiAccent : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(mode.label).fontWeight(on ? .semibold : .regular).foregroundStyle(Color.primary)
+                    Text(mode.hint).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 }

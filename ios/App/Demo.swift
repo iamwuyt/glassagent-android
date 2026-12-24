@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 enum Demo {
     static let name = UserDefaults.standard.string(forKey: "demo")
-    static var group: SettingsGroup? { name.flatMap { $0.hasPrefix("settings-") ? SettingsGroup(rawValue: String($0.dropFirst(9))) : nil } }
+    static var group: SettingsGroup? { name == "glass" ? .look : name.flatMap { $0.hasPrefix("settings-") ? SettingsGroup(rawValue: String($0.dropFirst(9))) : nil } }
     static var sheet: RootView.Sheet? { group != nil ? .settings : name == "files" ? .files : name == "history" ? .history : name == "sound" ? .sound : name?.hasPrefix("bug") == true ? .bug : nil }
 
     private static let ready = URL.temporaryDirectory.appending(path: "demo-ready")
@@ -75,6 +75,11 @@ enum Demo {
         case "ask":
             app.local.memo.demo()
             app.local.ask.demo(.init(text: "Khóa màn hình PC của Quýt ngay bây giờ. Mở lại phải nhập mật khẩu hoặc mã PIN của máy tính."))
+        case "confirm":
+            c.messages = [Message(fromUser: true, text: "hẹn giờ")]
+            if let g = app.local.actions?.guess("hẹn giờ") {
+                app.local.ask.demo(.init(text: g.question(), others: g.others.map { LocalGuess.label($0) }))
+            }
         case "calm-clock": app.calm = .clock
         case "calm-breathe": app.calm = .breathe
         case "lan": app.link.demo([], online: true, latency: 6)
@@ -92,8 +97,8 @@ enum Demo {
             }
         default: break
         }
-        app.settings.look = name == "dark" || name == "minibar-red" ? .dark : name == "liquid" || name == "video" ? .liquid : .light
-        app.settings.theme = name == "dark" || name == "minibar-red" ? .black : name == "liquid" ? .sunset : name == "video" ? .classic : .white
+        app.settings.look = name == "dark" || name == "minibar-red" ? .dark : name == "liquid" || name == "glass" || name == "video" ? .liquid : .light
+        app.settings.theme = name == "dark" || name == "minibar-red" ? .black : name == "liquid" || name == "glass" ? .sunset : name == "video" ? .classic : .white
         app.settings.wallpaperAuto = .off
         // Báo cho screenshots.sh biết app đã chạy, vì máy CI có lúc mất cả phút để mở app.
         try? FileManager.default.removeItem(at: ready)

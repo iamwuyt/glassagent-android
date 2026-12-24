@@ -30,6 +30,49 @@ final class LocalActionsTests: XCTestCase {
         }
     }
 
+    // MARK: Lumi hỏi lại
+
+    /// Cùng bảng điểm với PC và Android: một câu nói thì ba app hỏi lại giống nhau.
+    func testGuessesLikeThePc() {
+        var cal = Calendar.local
+        cal.timeZone = TimeZone(identifier: "Asia/Ho_Chi_Minh")!
+        let now = VoiceRouter.formatter(cal.timeZone).date(from: data.str("now"))!
+        XCTAssertGreaterThanOrEqual(data.list("guess").count, 30)
+        for c in data.list("guess") {
+            let say = c.str("say"), g = actions.guess(say, now: now, cal)
+            let got = g.map { g in ["\(g.confidence)", g.exact ? "1" : "0"] + ([g.best] + g.others).map { LocalGuess.label($0, now: now, cal) } }
+            XCTAssertEqual(got, (c["ios"] as? [Any])?.map { "\($0)" }, say)
+        }
+        for c in data.list("say") where c["on"] == nil || c.strings("on").contains("ios") {
+            let g = actions.guess(c.str("say"), now: now, cal)
+            XCTAssertEqual(g?.best.id, c.str("id"), c.str("say"))
+            XCTAssertTrue(g?.exact == true && g?.question(now: now, cal).contains("{") == false, c.str("say"))
+        }
+        for t in data.strings("ai") { XCTAssertNil(actions.guess(t, now: now, cal), t) }
+    }
+
+    func testUnderstandsSpokenAnswers() {
+        for row in data["answers"] as! [[String]] { XCTAssertEqual(actions.answer(row[0])?.rawValue ?? "", row[1], row[0]) }
+    }
+
+    func testThreeModes() {
+        func asks(_ s: String) -> [Bool] { LocalGuess.Mode.allCases.map { actions.guess(s)!.mustAsk($0) } } // auto, always, off
+        XCTAssertEqual(asks("hẹn giờ 5 phút"), [false, true, false])
+        XCTAssertEqual(asks("hen gio 5 phut"), [true, true, false])
+        XCTAssertEqual(asks("đặt báo thức 6 giờ"), [true, true, false])
+        XCTAssertEqual(asks("tắt wifi"), [true, true, false])
+        XCTAssertEqual(asks("hẹn giờ"), [true, true, true]) // lệnh chỉ đoán thì không bao giờ tự chạy
+        // Tầng Cam đã có thẻ xin phép riêng, không hỏi hai lần khi câu rõ ràng.
+        XCTAssertEqual(asks("khóa máy tính"), [false, false, false])
+    }
+
+    func testHalfSaidCommandsOfferThreeChoices() {
+        let g = VoiceRouter.instant("hẹn giờ", actions, near: true)
+        XCTAssertEqual(g.map { ([$0.best] + $0.others).map { $0.args["sec"] } }, ["300", "600", "1800"])
+        XCTAssertNil(VoiceRouter.instant("hẹn giờ", actions))
+        XCTAssertEqual(VoiceRouter.local("hẹn giờ trên máy tính", actions: actions, near: true), .remote(.pc, command: "hẹn giờ"))
+    }
+
     func testNeverHangs() {
         func times(_ s: String, _ n: Int) -> String { String(repeating: s, count: n) }
         for t in ["nhắc tôi " + times("a ", 55), times("1+", 59), times("không một ", 12), times("cho tôi ", 15), times("cứ mỗi một hai ba ", 6)] {
@@ -190,12 +233,12 @@ final class LocalActionsTests: XCTestCase {
         XCTAssertEqual(quick("Dừng lại!"), .stop)
         XCTAssertEqual(quick("Mở chrome trên máy tính"), .remote(.pc, command: "Mở chrome"))
         guard case .local(let mute) = quick("Tắt tiếng trên máy tính") else { return XCTFail("loa máy tính phải là lệnh tại máy") }
-        XCTAssertEqual([mute.id, mute.op], ["182", "mute"])
+        XCTAssertEqual([mute.best.id, mute.best.op], ["182", "mute"])
         guard case .local(let m) = quick("Mở Zalo giúp mình") else { return XCTFail("mở ứng dụng quen phải chạy tại máy") }
-        XCTAssertEqual(m.id, "171")
+        XCTAssertEqual(m.best.id, "171")
         // Việc liên máy có lệnh sẵn thì chạy tại chỗ, không chuyển cho AI của máy tính.
         guard case .local(let lock) = quick("Khóa máy tính") else { return XCTFail("khóa máy tính phải là lệnh tại máy") }
-        XCTAssertEqual([lock.id, lock.tier], ["79", "orange"])
+        XCTAssertEqual([lock.best.id, lock.best.tier], ["79", "orange"])
         XCTAssertNil(quick("Mở Quả Dưa Hấu"))
         XCTAssertNil(quick("Mở Zalo nhắn cho mẹ"))
     }

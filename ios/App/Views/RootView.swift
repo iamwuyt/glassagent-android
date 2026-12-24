@@ -18,10 +18,15 @@ struct RootView: View {
             Backdrop(theme: app.wallpaper)
             VStack(spacing: 0) {
                 if app.settings.oneHand { Reach { app.settings.oneHand = false } }
-                TopBar(openHistory: { open(.history) }, openSettings: { page = .model; open(.settings) })
-                if let run = LiveRun.front(link.runs) { MiniBar(run: run).transition(.move(edge: .top).combined(with: .opacity)) }
-                PinnedNote()
-                MemoBar()
+                // Thanh trên và các thẻ ngay dưới là những mặt kính nằm sát nhau nên vẽ chung một lượt.
+                GlassGroup {
+                    VStack(spacing: 0) {
+                        TopBar(openHistory: { open(.history) }, openSettings: { page = .model; open(.settings) })
+                        if let run = LiveRun.front(link.runs) { MiniBar(run: run).transition(.move(edge: .top).combined(with: .opacity)) }
+                        PinnedNote()
+                        MemoBar()
+                    }
+                }
                 if let html = app.current.html { WebPanel(html: html) }
                 if app.current.messages.isEmpty { EmptyState(openFiles: { sheet = .files }) } else { Transcript() }
                 Composer(openFiles: { sheet = .files })
@@ -186,19 +191,10 @@ private struct TopBar: View {
         }
         .padding(.horizontal, 8).frame(height: 52)
         .foregroundStyle(look == .liquid ? app.wallpaper.ink : Color.primary)
-        .background { fill.ignoresSafeArea(edges: .top) }
-        .overlay(alignment: .bottom) { Rectangle().fill((look == .liquid ? app.wallpaper.ink : Color.primary).opacity(0.1)).frame(height: 1).padding(.horizontal, 18) }
+        .barSurface()
     }
 
     private var lightBar: Bool { look == .liquid ? app.wallpaper.light : look == .light }
-
-    private var fill: Color {
-        switch look {
-        case .light: return .white
-        case .dark: return .black
-        case .liquid: return .clear
-        }
-    }
 
     private var modeMenu: some View {
         Menu {

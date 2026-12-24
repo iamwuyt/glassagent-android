@@ -12,7 +12,9 @@ import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.NoKeyException
 import com.glassagent.android.ai.RateWaitHook
 import com.glassagent.android.agent.local.LocalActionExecutor
+import com.glassagent.android.agent.local.LocalActionExecutor.Decision
 import com.glassagent.android.agent.local.LocalActionRegistry
+import com.glassagent.android.agent.local.LocalGuess
 import com.glassagent.android.agent.local.LocalMatch
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.MemoryItem
@@ -327,21 +329,26 @@ object AgentRuntime {
 
     /** Lệnh bằng lời: việc có sẵn tại máy thì làm luôn (0 token, không chen vào việc Agent đang chạy), còn lại giao cho Agent. */
     private fun startFromWords(ctx: Context, prompt: String, onStatus: ((String, String) -> Unit)?) {
-        val m = LocalActionRegistry.router.match(prompt) ?: return startPrompt(ctx, prompt, onStatus = onStatus)
-        runLocal(ctx, m, prompt, onStatus) { startPrompt(ctx, prompt, onStatus = onStatus) }
+        val g = LocalActionRegistry.router.guess(prompt, near = false) ?: return startPrompt(ctx, prompt, onStatus = onStatus)
+        runLocal(ctx, g.best, prompt, onStatus, unsure = g) { startPrompt(ctx, prompt, onStatus = onStatus) }
     }
 
-    /** Lệnh có cờ `local`: chỉ dùng bộ lệnh tại máy, không khớp thì từ chối chứ không bao giờ nhờ AI. */
+    /** Lệnh có cờ `local`: chỉ dùng bộ lệnh tại máy, không khớp thì từ chối chứ không bao giờ nhờ AI. Máy ra lệnh đã hỏi lại người dùng rồi nên không hỏi nữa. */
     fun startLocal(ctx: Context, prompt: String, onStatus: ((String, String) -> Unit)?) {
         val no = { onStatus?.invoke("rejected", "Máy này không có lệnh đó trong bộ lệnh tại máy.") }
         val m = LocalActionRegistry.router.match(prompt)
         if (m == null) no() else runLocal(ctx, m, prompt, onStatus) { no() }
     }
 
-    private fun runLocal(ctx: Context, m: LocalMatch, prompt: String, onStatus: ((String, String) -> Unit)?, other: () -> Unit) {
+    private fun runLocal(ctx: Context, m: LocalMatch, prompt: String, onStatus: ((String, String) -> Unit)?, unsure: LocalGuess? = null, other: () -> Unit) {
         onStatus?.invoke("running", m.name)
+        val onAsk = { what: String -> onStatus?.invoke("approval", what); Unit }
         scope.launch(Dispatchers.Main) {
-            val r = LocalActionExecutor.run(ctx, m, prompt, "") { what -> onStatus?.invoke("approval", what) }
+            val r = when (val next = unsure?.let { LocalActionExecutor.decide(ctx, it, prompt, "", onAsk) } ?: Decision.Run(m)) {
+                is Decision.Run -> LocalActionExecutor.run(ctx, next.m, prompt, "", onAsk)
+                is Decision.Stop -> next.out
+                Decision.ToAi -> null
+            }
             if (r == null) other() else onStatus?.invoke(if (r.ok) "done" else "error", r.text)
         }
     }

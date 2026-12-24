@@ -478,7 +478,10 @@ fun PcTab() {
         if (msg.isNotEmpty()) GText(msg, size = 10.5f, sub = true)
     }
     SCard("Tùy chọn đồng bộ LAN (7 mục)", trailing = {
-        GText(if (expanded) "Thu gọn ▴" else "Mở rộng ▾", modifier = Modifier.tap { expanded = !expanded }, size = 10f, weight = FontWeight.SemiBold, maxLines = 1)
+        Row(Modifier.tap { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            GText(if (expanded) "Thu gọn" else "Mở rộng", size = 10f, weight = FontWeight.SemiBold, maxLines = 1)
+            FoldGlyph(expanded)
+        }
     }) {
         if (expanded) {
             ToggleRow("API Key và Model", AppState.syncKeys.value) { AppState.syncKeys.set(it) }

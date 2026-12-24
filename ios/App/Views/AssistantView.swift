@@ -14,6 +14,7 @@ struct AssistantView: View {
         case .listening: return "Đang nghe…"
         case .thinking: return "Đang nghĩ…"
         case .working: return "Đang chờ máy kia"
+        case .ask: return "Chạm vào Lumi để trả lời: đúng rồi, hủy, hoặc hỏi AI"
         case .answer, .problem: return "Chạm vào Lumi để nói tiếp"
         }
     }
@@ -50,7 +51,7 @@ struct AssistantView: View {
             .foregroundStyle(app.wallpaper.ink)
         }
         .overlay(alignment: .top) { MemoBar().padding(.top, 48) }
-        .overlay(alignment: .bottom) { LocalAskCard(ask: app.local.ask) }
+        .overlay(alignment: .bottom) { LocalAskCard(ask: app.local.ask, showLumi: false) }
         .animation(.default, value: app.local.ask.question)
         .onAppear { if !Self.demo { assistant.listen() } }
         .onDisappear { assistant.close() }
@@ -75,7 +76,7 @@ struct AssistantView: View {
         switch assistant.phase {
         case .listening: return .voice
         case .thinking, .working: return .think
-        case .problem: return .ask
+        case .problem, .ask: return .ask
         case .idle, .answer: return nil
         }
     }

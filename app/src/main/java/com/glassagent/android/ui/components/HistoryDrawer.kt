@@ -101,7 +101,7 @@ private fun DrawerBody() {
             Box(
                 Modifier.size(28.dp).background(p.whisperFill, CircleShape).border(1.dp, p.whisperBorder, CircleShape).clip(CircleShape).tap { AppState.drawerOpen = false },
                 contentAlignment = Alignment.Center,
-            ) { GText("✕", size = 11f, maxLines = 1) }
+            ) { CloseGlyph() }
         }
         GlassField(query, { query = it }, "Tìm tên phiên hoặc nội dung...", Modifier.fillMaxWidth())
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp)) {

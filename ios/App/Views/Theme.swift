@@ -271,6 +271,58 @@ private struct ChosenGlass<S: Shape>: ViewModifier {
     }
 }
 
+/// Danh sách trong Cài đặt: màu Kính lỏng thì hình nền hiện phía sau các nhóm thẻ, hai màu còn lại giữ nền của iPhone.
+private struct GlassList: ViewModifier {
+    @Environment(\.look) private var look
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        if look == .liquid {
+            content.scrollContentBackground(.hidden).background { WallpaperArt(theme: app.wallpaper).ignoresSafeArea() }
+        } else {
+            content
+        }
+    }
+}
+
+/// Mặt kính của một dòng trong nhóm thẻ. Danh sách tự bo góc cả nhóm nên từng dòng để vuông.
+private struct GlassRow: View {
+    var body: some View {
+        if #available(iOS 26, *) { Color.clear.glassEffect(.regular, in: Rectangle()) } else { Rectangle().fill(.ultraThinMaterial) }
+    }
+}
+
+private struct GlassRows: ViewModifier {
+    @Environment(\.look) private var look
+
+    func body(content: Content) -> some View { content.listRowBackground(look == .liquid ? GlassRow() : nil) }
+}
+
+/// `List` của các trang con trong Cài đặt, nhóm thẻ theo đúng màu giao diện đang chọn.
+struct SettingsList<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View { List { Group { content }.glassRows() }.glassList() }
+}
+
+/// Thanh trên của màn hình chính: viên kính nổi khi dùng Kính lỏng, dải nền liền mép khi dùng màu Sáng hoặc Tối.
+private struct BarSurface: ViewModifier {
+    @Environment(\.look) private var look
+
+    func body(content: Content) -> some View {
+        switch look {
+        case .liquid: content.glass(Capsule(), interactive: true).padding(.horizontal, 10).padding(.bottom, 4)
+        case .light: solid(content, .white)
+        case .dark: solid(content, .black)
+        }
+    }
+
+    private func solid(_ content: Content, _ fill: Color) -> some View {
+        content.background { fill.ignoresSafeArea(edges: .top) }
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.primary.opacity(0.1)).frame(height: 1).padding(.horizontal, 18) }
+    }
+}
+
 /// Bong bóng trả lời của Lumi: xám nhạt trên màu Sáng, xám đậm trên màu Tối.
 private struct ReplySurface<S: Shape>: ViewModifier {
     @Environment(\.look) private var look
@@ -295,6 +347,10 @@ extension View {
         if #available(iOS 26, *) { glassEffectID(id, in: space).glassEffectTransition(.matchedGeometry) } else { self }
     }
 
+    /// Đặt cho `List`; các nhóm bên trong thêm `glassRows`.
+    func glassList() -> some View { modifier(GlassList()) }
+    func glassRows() -> some View { modifier(GlassRows()) }
+    func barSurface() -> some View { modifier(BarSurface()) }
     func replySurface<S: Shape>(_ shape: S) -> some View { modifier(ReplySurface(shape: shape)) }
 }
 

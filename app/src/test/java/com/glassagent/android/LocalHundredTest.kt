@@ -18,6 +18,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.glassagent.android.agent.local.Clips
 import com.glassagent.android.agent.local.LocalActionExecutor
 import com.glassagent.android.agent.local.LocalActionRegistry
+import com.glassagent.android.agent.local.Choice
 import com.glassagent.android.agent.local.LocalAsk
 import com.glassagent.android.agent.local.LocalTimers
 import com.glassagent.android.agent.local.PickActivity
@@ -103,9 +104,9 @@ class LocalHundredTest {
         assertNotNull(said, m)
         val job = CoroutineScope(Dispatchers.IO).async { LocalActionExecutor.run(ctx, m!!, said, "s1") }
         until(said) {
-            LocalAsk.text?.let {
+            LocalAsk.now?.text?.let {
                 if (answer == null) throw AssertionError("$said: hỏi ngoài ý muốn: $it")
-                LocalAsk.reply(answer)
+                LocalAsk.reply(if (answer) Choice.RUN else Choice.NO)
             }
             job.isCompleted
         }
@@ -337,7 +338,7 @@ class LocalHundredTest {
         until("từ chối") { state("c2")?.getString("state") == "rejected" }
         ask("c3", "gọi 0912345678")
         until("chờ duyệt") { state("c3")?.getString("state") == "approval" }
-        LocalAsk.reply(false)
+        LocalAsk.reply(Choice.NO)
         until("đã từ chối") { state("c3")?.getString("state") == "error" }
         shadowOf(ctx).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         ask("c4", "đổ chuông máy này")

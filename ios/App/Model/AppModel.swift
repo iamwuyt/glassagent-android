@@ -172,6 +172,8 @@ struct Settings: Codable, Equatable {
     var lumiEase = false
     /// Hỏi Face ID mỗi lần mở app.
     var appLock = false
+    /// Lúc nào thì Lumi hỏi lại trước khi chạy lệnh nhanh.
+    var localConfirm = LocalGuess.Mode.auto
     /// Tên các phím tắt người dùng đã tạo xong.
     var shortcuts: [String] = []
 }
@@ -707,12 +709,15 @@ final class AppModel {
         }
         edit(id) { $0.messages.append(asked) }
         clearProblem(id)
-        if mode == .chat || mode == .agent, images.isEmpty, files.isEmpty, let m = VoiceRouter.instant(question, local.actions) {
-            runLocal(m, in: id)
+        let toAi: @MainActor () -> Void = { [self] in
+            if mode == .agent { Notifier.ask() }
+            ask(id, q, answerId: UUID(), attempt: 0)
+        }
+        if mode == .chat || mode == .agent, images.isEmpty, files.isEmpty, let g = VoiceRouter.instant(question, local.actions, near: local.guesses) {
+            quick(g, in: id, toAi)
             return
         }
-        if mode == .agent { Notifier.ask() }
-        ask(id, q, answerId: UUID(), attempt: 0)
+        toAi()
     }
 
     /// Các lệnh gần đây, mới nhất trước, để xuất ra tệp. Không gồm nội dung trò chuyện với AI.
@@ -729,22 +734,37 @@ final class AppModel {
         return all.sorted { $0.0 > $1.0 }.prefix(200).map(\.1)
     }
 
-    /// Làm ngay trên iPhone, không gọi AI.
-    private func runLocal(_ m: LocalMatch, in id: UUID) {
+    /// Lumi hỏi lại nếu câu dễ nhầm, rồi làm ngay trên iPhone hoặc nhờ AI.
+    private func quick(_ g: LocalGuess, in id: UUID, _ toAi: @escaping @MainActor () -> Void) {
         Task {
-            let r = await local.run(m)
-            edit(id) { $0.messages.append(Message(fromUser: false, text: r.text, by: LocalActions.label, failed: !r.ok, device: "iPhone này", at: Date(), image: r.image, tier: m.tier)) }
-            sounds.sfx(r.ok ? "done" : "confused_tilt")
-            if r.ok, id == current.id { celebrate() }
+            switch await local.decide(g) {
+            case .run(let m): await runLocal(m, in: id)
+            case .stop(let r): add(r, g.best, in: id)
+            case .ai: toAi()
+            }
         }
     }
 
-    /// Bấm một gợi ý: làm ngay, không gọi AI.
+    /// Làm ngay trên iPhone, không gọi AI.
+    private func runLocal(_ m: LocalMatch, in id: UUID) async {
+        let r = await local.run(m)
+        add(r, m, in: id)
+        sounds.sfx(r.ok ? "done" : "confused_tilt")
+        if r.ok, id == current.id { celebrate() }
+    }
+
+    private func add(_ r: LocalRunner.Reply, _ m: LocalMatch, in id: UUID) {
+        edit(id) { $0.messages.append(Message(fromUser: false, text: r.text, by: LocalActions.label, failed: !r.ok, device: "iPhone này", at: Date(), image: r.image, tier: m.tier)) }
+    }
+
+    /// Bấm một gợi ý: làm ngay, chỉ gọi AI khi người dùng chọn "Để AI xử lý" trên thẻ hỏi lại.
     func run(chip say: String) {
-        guard !busy, let m = VoiceRouter.instant(say, local.actions) else { return }
+        guard !busy, let g = VoiceRouter.instant(say, local.actions) else { return }
         edit(current.id) { $0.messages.append(Message(fromUser: true, text: say)) }
         clearProblem(current.id)
-        runLocal(m, in: current.id)
+        let id = current.id
+        let q = Question(mode: current.mode, turns: Self.turns(current.messages))
+        quick(g, in: id) { [self] in ask(id, q, answerId: UUID(), attempt: 0) }
     }
 
     /// Khung trợ lý đang che thì đóng lại trước, iPhone không mở hai lớp cùng lúc được.

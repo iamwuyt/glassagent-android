@@ -90,7 +90,7 @@ private fun DailyRow(s: Skill) {
                 GText(s.name, size = 11f, weight = FontWeight.SemiBold, maxLines = 1)
                 GText("Nói: \"$say\"", size = 9.5f, alpha = 0.7f, maxLines = 2)
             }
-            GText(if (open) "▴" else "▾", modifier = Modifier.tap { open = !open }.padding(4.dp), size = 10f, sub = true, maxLines = 1)
+            FoldGlyph(open, Modifier.tap { open = !open }.padding(4.dp))
             GBtn("Chạy", { run() }, warm = true, size = 10f, h = 10.dp, v = 4.dp)
         }
         if (open) {
