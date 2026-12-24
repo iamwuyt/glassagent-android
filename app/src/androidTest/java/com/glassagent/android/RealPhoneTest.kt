@@ -51,6 +51,7 @@ class RealPhoneTest {
             AppState.tapRandom.set(false)
             AppState.tapFixed.set(0.3f)
             AppState.durationSec.set(60)
+            AppState.targetLimitOn.set(false) // mặc định dừng sau 15 lượt, bài kiểm chạy lâu hơn thế
         }
         openPad()
     }
