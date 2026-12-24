@@ -3,11 +3,13 @@ package com.glassagent.android.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.glassagent.android.ai.KeyHealth
-import com.glassagent.android.ai.KeySource
 import com.glassagent.android.ai.KeySlots
+import com.glassagent.android.ai.KeySource
 import com.glassagent.android.ai.KeySources
 import com.glassagent.android.ai.LiveModels
+import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.ModelCatalog
+import com.glassagent.android.ai.ModelQuota
 import com.glassagent.android.ai.ProviderRouter
 import com.glassagent.android.ai.SubAgentSlot
 import org.json.JSONArray
@@ -84,6 +86,8 @@ class AppKeySource(private val sp: SharedPreferences) : KeySource {
             instance = src
             KeySources.default = src
             ModelCatalog.cached = { p -> src.cachedModels(p) }
+            LlmGateway.quota.load(src.sp.getString("model_quota", null))
+            LlmGateway.quota.onChange = { src.sp.edit().putString("model_quota", it).apply() }
             LiveModels.onFetched = { p, ids -> if (ids.isNotEmpty()) src.saveModels(p, ids) }
         }
 
@@ -96,7 +100,9 @@ class AppKeySource(private val sp: SharedPreferences) : KeySource {
             if (liveChatModels.isEmpty()) return
             listOf(AppState.roleChat, AppState.roleCode, AppState.roleAgent).forEach { pref ->
                 val cur = ProviderRouter.migrate(pref.value)
-                if (ProviderRouter.providerOf(cur) == provider && !liveChatModels.contains(cur)) pref.set(model)
+                if (ProviderRouter.providerOf(cur) == provider && !ModelQuota.isAuto(cur) && !liveChatModels.contains(cur)) {
+                    pref.set(ModelQuota.AUTO[provider] ?: model)
+                }
             }
         }
     }

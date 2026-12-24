@@ -8,6 +8,7 @@ object KeyHints {
             k.startsWith("AIza") -> "gemini"
             k.startsWith("sk-ant-") -> "anthropic"
             k.startsWith("gsk_") -> "groq"
+            k.startsWith("sk-or-") -> "openrouter"
             k.startsWith("sk-proj-") -> null // key OpenAI, app chưa hỗ trợ
             k.startsWith("sk-") && k.length in 30..40 -> "deepseek"
             else -> null

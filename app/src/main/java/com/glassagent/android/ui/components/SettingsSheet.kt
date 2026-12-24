@@ -127,7 +127,7 @@ private fun PageList() {
     val bugs by BugReports.state.collectAsState()
     val keys = ProviderRouter.providers.sumOf { AppState.keys.keys(it).size }
     val missing = rights(ctx).count { !it.ok }
-    PageRow(SettingsPage.MODEL, AppState.roleChat.value)
+    PageRow(SettingsPage.MODEL, ProviderRouter.modelLabel(AppState.roleChat.value))
     PageRow(SettingsPage.KEYS, if (keys == 0) "Chưa có" else "$keys")
     Spacer(Modifier.height(20.dp))
     PageRow(

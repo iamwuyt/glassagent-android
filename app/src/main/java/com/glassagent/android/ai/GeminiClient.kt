@@ -8,10 +8,15 @@ object GeminiClient {
 
     private fun textPart(t: String): JSONObject = JSONObject().put("text", t)
 
-    fun chat(key: String, model: String, turns: List<ChatTurn>, system: String?, web: Boolean, json: Boolean = false): Reply {
+    fun chat(
+        key: String, model: String, turns: List<ChatTurn>, system: String?, web: Boolean, json: Boolean = false, retryBusy: Boolean = true,
+    ): Reply {
+        // Gemma nhận lời dặn chung trong tin đầu và không có chế độ JSON, giống cách gọi của PC.
+        val gemma = model.startsWith("gemma")
         val contents = JSONArray()
-        Turns.normalize(turns).forEach {
+        Turns.normalize(turns).forEachIndexed { i, it ->
             val parts = JSONArray()
+            if (gemma && i == 0 && !system.isNullOrBlank()) parts.put(textPart(system))
             if (it.text.isNotBlank()) parts.put(textPart(it.text))
             it.images.forEach { b64 ->
                 parts.put(JSONObject().put("inline_data", JSONObject().put("mime_type", "image/jpeg").put("data", b64)))
@@ -23,12 +28,12 @@ object GeminiClient {
             )
         }
         val body = JSONObject().put("contents", contents)
-        if (!system.isNullOrBlank()) {
+        if (!gemma && !system.isNullOrBlank()) {
             body.put("systemInstruction", JSONObject().put("parts", JSONArray().put(textPart(system))))
         }
-        if (json) body.put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
+        if (json && !gemma) body.put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
         if (web) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
-        val res = Http.postJson(BASE + model + ":generateContent", mapOf("x-goog-api-key" to key), body)
+        val res = Http.postJson(BASE + model + ":generateContent", mapOf("x-goog-api-key" to key), body, retryBusy)
         val cand = res.optJSONArray("candidates")?.optJSONObject(0)
         val parts = cand?.optJSONObject("content")?.optJSONArray("parts")
         val sb = StringBuilder()

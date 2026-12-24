@@ -68,7 +68,18 @@ interface KeySource {
 }
 
 /** Một lần thử: hãng + model + key + vai. */
-data class Attempt(val provider: String, val model: String, val key: KeyRef, val role: String)
+data class Attempt(
+    val provider: String,
+    val model: String,
+    val key: KeyRef,
+    val role: String,
+    /** Chặng thử, xem [ModelQuota.Step]. */
+    val stage: Int = 0,
+    /** Model do người dùng tự chọn: không áp bảng miễn phí, chỉ nghỉ khi hãng báo. */
+    val picked: Boolean = false,
+    /** Lần thử này có tìm Google. */
+    val web: Boolean = false,
+)
 
 object KeyRouter {
     const val ROLE_COORDINATOR = "Điều phối"
@@ -79,6 +90,7 @@ object KeyRouter {
     fun modelFor(provider: String, preferredModel: String, src: KeySource): String {
         val pref = ProviderRouter.migrate(preferredModel)
         if (pref.isNotBlank() && ProviderRouter.providerOf(pref) == provider) return pref
+        ModelQuota.AUTO[provider]?.let { return it }
         val tested = src.testedModel(provider)?.let { ProviderRouter.migrate(it) }
         if (!tested.isNullOrBlank()) return tested
         return ProviderRouter.models(provider).first().id
@@ -127,6 +139,38 @@ object KeyRouter {
         }
         if (!src.autoRotate) return out.take(1)
         return sortByHealth(out, src, now)
+    }
+
+    /**
+     * Mỗi key Gemini, Groq, OpenRouter được thử lần lượt nhiều model theo loại việc [kind]. Model người dùng tự chọn
+     * luôn đứng trước; "Tự xoay key" tắt thì chỉ dùng đúng model đó. Hết lượt tìm Google thì các lần thử không tìm web
+     * đứng cuối. [image]: có ảnh nên chỉ thử model đọc được ảnh.
+     */
+    fun spread(
+        plan: List<Attempt>, kind: String, sizes: (String) -> Int, web: Boolean, image: Boolean, rotate: Boolean, quota: ModelQuota,
+    ): List<Attempt> {
+        val out = ArrayList<Attempt>()
+        for (a in plan) {
+            val auto = ModelQuota.AUTO[a.provider]
+            if (auto == null) {
+                out.add(a)
+                continue
+            }
+            val picked = a.model != auto
+            // Danh sách model miễn phí của OpenRouter đổi thường xuyên, nên bỏ model không còn trong danh sách đã tải.
+            val live = if (a.provider == "openrouter") ModelCatalog.cached(a.provider) else emptyList()
+            val google = web && a.provider == "gemini"
+            for (search in if (google) listOf(true, false) else listOf(false)) {
+                val late = if (google && !search) 3 else 0
+                val blind = image && rotate && !ModelQuota.canSee(a.provider, a.model)
+                if (picked && !blind) out.add(a.copy(stage = late, picked = true, web = search))
+                if (picked && !rotate) continue
+                ModelQuota.ladder(a.provider, kind, sizes(a.provider), search, image) { quota.spent(a.key.ref, it) }
+                    .filter { it.model != a.model && (live.isEmpty() || it.model in live || it.model == ModelQuota.OPENROUTER_ANY) }
+                    .forEach { out.add(a.copy(model = it.model, stage = late + it.stage, web = search)) }
+            }
+        }
+        return out.sortedBy { it.stage }
     }
 
     /** Key Gemini để tạo ảnh, theo đúng phân vai; ưu tiên key khỏe còn lượt gọi trong phút này. */

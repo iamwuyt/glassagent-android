@@ -174,8 +174,8 @@ class LearnedRunTest : LocalDevice() {
         assertEquals(listOf("tìm", "gõ loa kéo", "kết quả", "món loa kéo", "bấm Thêm vào giỏ"), FakeShop.log.toList())
         assertEquals(0, asked.size)
         assertTrue(lastWords(), "0 token" in lastWords())
+        until("ghi số lần chạy") { AppState.findSkill(s.id)!!.runs == 1 } // ghi sau khi lượt chạy đã báo xong
         val kept = AppState.findSkill(s.id)!!
-        assertEquals(1, kept.runs)
         assertEquals(s.tokens, kept.saved)
         assertNull("Kĩ Năng chạy lại thì không đề nghị lưu nữa", AppState.skillOffers[sid]?.takeIf { it.id != s.id })
     }
@@ -187,7 +187,7 @@ class LearnedRunTest : LocalDevice() {
         ask("tìm loa kéo trên shopee rồi thêm vào giỏ")
         assertEquals(1, asked.size)
         assertEquals("bấm Thêm vào giỏ", FakeShop.log.last())
-        assertEquals("Bạn muốn mua gì", AppState.findSkill(s.id)!!.steps[1].targetText)
+        until("nhớ nút mới") { AppState.findSkill(s.id)!!.steps[1].targetText == "Bạn muốn mua gì" }
         FakeShop.screen = "đầu"
         FakeShop.typed = ""
         ask("tìm quạt trên shopee rồi thêm vào giỏ")

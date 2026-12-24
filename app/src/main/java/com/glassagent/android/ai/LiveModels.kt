@@ -40,6 +40,9 @@ object LiveModels {
             }
             "anthropic" -> idsOf(Http.getJson(Endpoints.anthropic + "/v1/models?limit=100", mapOf("anthropic-version" to "2023-06-01", "x-api-key" to key)))
             "deepseek" -> idsOf(Http.getJson(Endpoints.deepseek + "/models", mapOf("Authorization" to "Bearer $key")))
+            // Danh sách của OpenRouter có hàng trăm model trả phí, điện thoại chỉ hiện model miễn phí.
+            "openrouter" -> idsOf(Http.getJson(Endpoints.openrouter + "/v1/models", mapOf("Authorization" to "Bearer $key")))
+                .filter { it.endsWith(":free") || it == ModelQuota.OPENROUTER_ANY }
             else -> idsOf(Http.getJson(Endpoints.groq + "/v1/models", mapOf("Authorization" to "Bearer $key")))
         }
     }
@@ -70,6 +73,7 @@ object LiveModels {
             "anthropic" -> listOf("sonnet", "haiku", "opus")
             "gemini" -> listOf("flash", "hydrogen", "helium", "neon", "pro")
             "deepseek" -> listOf("flash", "chat", "pro")
+            "openrouter" -> listOf(ModelQuota.OPENROUTER_ANY, "glm", "nemotron", "gemma", "qwen")
             else -> listOf("gpt-oss", "qwen", "llama")
         }
         for (h in hint) usable.firstOrNull { it.contains(h) }?.let { return it }

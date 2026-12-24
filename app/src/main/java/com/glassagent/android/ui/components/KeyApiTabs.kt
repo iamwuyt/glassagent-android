@@ -33,6 +33,7 @@ import com.glassagent.android.ai.KeyTester
 import com.glassagent.android.ai.LiveModels
 import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.ModelCatalog
+import com.glassagent.android.ai.ModelQuota
 import com.glassagent.android.ai.ProviderRouter
 import com.glassagent.android.ai.SubAgentSlot
 import com.glassagent.android.data.AppKeySource
@@ -62,7 +63,9 @@ private fun healthColor(h: KeyHealth): Color {
 /** Kiểm tra 1 key và ghi trạng thái, model chạy được (giống PC). */
 internal fun runTest(k: KeyRef, model: String?): KeyTestResult {
     LlmGateway.limiter.record(k.id) // lượt kiểm tra cũng tính vào giới hạn mỗi phút
+    LlmGateway.quota.forgetBlocks(k.ref) // người dùng muốn thử lại ngay
     val r = KeyTester.test(k.provider, k.key, model)
+    if (k.provider == "gemini" && r.ok) LlmGateway.quota.succeeded(k.id, r.modelTested)
     val src = AppKeySource.instance
     if (src != null) {
         val now = System.currentTimeMillis()
@@ -92,7 +95,7 @@ fun ModelTab() {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val all = ProviderRouter.providers.flatMap { pr ->
             ModelCatalog.available(pr).filter { !free || it.free }
-                .map { it.id to (ProviderRouter.providerLabel(pr) + " · " + it.id + if (it.free) " (Miễn phí)" else "") }
+                .map { it.id to (ProviderRouter.providerLabel(pr) + " · " + ProviderRouter.modelLabel(it.id) + if (it.free) " (Miễn phí)" else "") }
         }
         RoleRow("Trò chuyện", AppState.roleChat.value, all) { AppState.roleChat.set(it) }
         RoleRow("Agent", AppState.roleAgent.value, all) { AppState.roleAgent.set(it) }
@@ -111,7 +114,7 @@ private fun ModelCheck() {
     var status by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
     ProviderPick(prov) { prov = it; status = ""; model = "" }
-    val list = ModelCatalog.available(prov).filter { !AppState.onlyFree.value || it.free }
+    val list = ModelCatalog.available(prov).filter { (!AppState.onlyFree.value || it.free) && !ModelQuota.isAuto(it.id) }
     val cur = if (list.any { it.id == model }) model else list.firstOrNull()?.id ?: ""
     SelectBox(cur, list.map { it.id to (it.id + if (it.free) " (Miễn phí)" else "") }, { model = it }, Modifier.fillMaxWidth())
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -147,13 +150,21 @@ private fun ModelCheck() {
     StatusBox(status)
 }
 
+/** Các hãng xếp ba nút một hàng để tên dài như OpenRouter không bị cắt. */
 @Composable
-private fun ProviderPick(prov: String, onPick: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ProviderRouter.providers.forEach { pr ->
-            OptionBtn(ProviderRouter.providerLabel(pr), prov == pr, { AppState.provider.set(pr); onPick(pr) }, Modifier.weight(1f), size = 12.5f, v = 7.dp)
+fun ProviderButtons(picked: String, onPick: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ProviderRouter.providers.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { OptionBtn(ProviderRouter.providerLabel(it), picked == it, { onPick(it) }, Modifier.weight(1f), size = 12.5f, v = 7.dp) }
+            }
         }
     }
+}
+
+@Composable
+private fun ProviderPick(prov: String, onPick: (String) -> Unit) {
+    ProviderButtons(prov) { AppState.provider.set(it); onPick(it) }
 }
 
 /** Mọi key của các hãng trong một danh sách; chạm vào một key để kiểm tra, dùng hoặc xóa. */
@@ -314,7 +325,7 @@ fun KeyModeTab() {
             val keyOpts = listOf("" to "Key tự động") + all.filter { it.ref != coordRef && it.ref !in taken }.map { it.ref to name(it) }
             SelectBox(if (own) s.key else "", keyOpts, { save(i, s.copy(key = it, model = "")) }, Modifier.fillMaxWidth())
             if (own) {
-                val models = (listOf(s.model) + ModelCatalog.available(f!!.key.provider).map { it.id }).filter { it.isNotBlank() }.distinct()
+                val models = (listOf(s.model) + ModelCatalog.available(f!!.key.provider).map { it.id }).filter { it.isNotBlank() && !ModelQuota.isAuto(it) }.distinct()
                 SelectBox(s.model, listOf("" to "Model tự động") + models.map { it to it }, { save(i, s.copy(model = it)) }, Modifier.fillMaxWidth())
             }
             RpmRow(s.rpm) { save(i, s.copy(rpm = it)) }

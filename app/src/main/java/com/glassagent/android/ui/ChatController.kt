@@ -12,6 +12,7 @@ import com.glassagent.android.ai.AiProblem
 import com.glassagent.android.ai.ChatTurn
 import com.glassagent.android.ai.ContextPacker
 import com.glassagent.android.ai.DocText
+import com.glassagent.android.ai.ModelQuota
 import com.glassagent.android.ai.ImageFallbackClient
 import com.glassagent.android.ai.KeyRouter
 import com.glassagent.android.ai.LlmGateway
@@ -223,7 +224,7 @@ object ChatController {
         AppState.addMsg(Msg("user", text), sid)
         val turns = turns(sid, text, emptyList())
         launch(sid, "code") {
-            val r = LlmGateway.complete(AppState.roleCode.value, turns, CODE_SYSTEM, false, AppState.thinking.value)
+            val r = LlmGateway.complete(AppState.roleCode.value, turns, CODE_SYSTEM, false, AppState.thinking.value, kind = ModelQuota.DEEP)
             val html = extractHtml(r.text)
             if (html != null) AppState.setCodeHtml(html, sid)
             val shown = if (html != null) r.text.replace(Regex("```html[\\s\\S]*?```", RegexOption.IGNORE_CASE), "").trim().ifBlank { "Đã tạo trang. Mở Xem trước để xem kết quả." } else r.text

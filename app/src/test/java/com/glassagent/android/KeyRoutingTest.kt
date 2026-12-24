@@ -61,8 +61,11 @@ class KeyRoutingTest {
     }
 
     @Test fun testedModelUsedForOtherProviders() {
-        val src = MemoryKeySource(mapOf("gemini" to listOf("a1")), tested = mapOf("gemini" to "gemini-3.8-flash"))
-        assertEquals("gemini-3.8-flash", KeyRouter.plan("claude-sonnet-5-6", src, now)[0].model)
+        val src = MemoryKeySource(mapOf("deepseek" to listOf("d1")), tested = mapOf("deepseek" to "deepseek-v4-pro"))
+        assertEquals("deepseek-v4-pro", KeyRouter.plan("claude-sonnet-5-6", src, now)[0].model)
+        // Gemini, Groq, OpenRouter không bám vào model vừa kiểm tra mà tự xoay.
+        val gem = MemoryKeySource(mapOf("gemini" to listOf("a1")), tested = mapOf("gemini" to "gemini-3.8-flash"))
+        assertEquals("gemini-auto", KeyRouter.plan("claude-sonnet-5-6", gem, now)[0].model)
     }
 
     @Test fun healthPolicyRecordsQuotaRecoveryTime() {
