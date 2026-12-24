@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -21,10 +22,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -42,6 +44,9 @@ private val TABS = listOf("Model AI", "Kĩ Năng", "Kết nối PC LAN", "Giao d
 
 /** Trang Báo lỗi, mở thẳng được từ lịch sử phiên. */
 const val BUG_PAGE = 8
+
+/** Trung tâm Hướng dẫn, mở từ trang Quyền nên không có nút riêng trên thanh trang. */
+const val GUIDE_PAGE = 9
 
 /** Các trang trong mục Quyền hệ thống: số trang (AppState.settingsTab) và tên. */
 private val SYSTEM_PAGES = listOf(5 to "Quyền", 7 to "Trợ lý", 6 to "Cập nhật", BUG_PAGE to "Báo lỗi")
@@ -103,11 +108,16 @@ private fun SheetBody() {
         }
         if (AppState.settingsTab >= 5) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((page, name) in SYSTEM_PAGES) TabBtn(name, AppState.settingsTab == page, Modifier.weight(1f)) { AppState.settingsTab = page }
+                for ((page, name) in SYSTEM_PAGES) TabBtn(name, AppState.settingsTab == page || page == 5 && AppState.settingsTab == GUIDE_PAGE, Modifier.weight(1f)) { AppState.settingsTab = page }
             }
         }
+        val scroll = remember(AppState.settingsTab) { ScrollState(0) }
+        LaunchedEffect(AppState.settingsScroll) {
+            AppState.settingsScroll?.let { scroll.animateScrollTo(it) }
+            AppState.settingsScroll = null
+        }
         Column(
-            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 18.dp),
+            Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when (AppState.settingsTab) {
@@ -119,6 +129,7 @@ private fun SheetBody() {
                 6 -> UpdateTab()
                 7 -> AssistTab()
                 BUG_PAGE -> BugTab()
+                GUIDE_PAGE -> GuideTab()
                 else -> PermTab()
             }
         }

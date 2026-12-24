@@ -21,7 +21,7 @@ import com.glassagent.android.sound.Sounds
 @Composable
 fun SoundCard() {
     var browsing by remember { mutableStateOf(false) }
-    SCard("Âm thanh của Lumi") {
+    SCard("Âm thanh của Lumi", Modifier.spot("sound")) {
         ToggleRow("Phát âm thanh khi thao tác", AppState.soundOn.value) {
             AppState.soundOn.set(it)
             if (it) Sounds.sfx("boot") else Sounds.stop()

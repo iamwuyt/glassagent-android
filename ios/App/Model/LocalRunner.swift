@@ -59,16 +59,30 @@ final class LocalRunner {
         case stop(Reply)
     }
 
-    /// Lumi hỏi lại khi câu dễ nhầm (theo cài đặt), rồi mới quyết định chạy lệnh nào. `onAsk` được gọi khi thẻ hỏi vừa hiện.
-    func decide(_ g: LocalGuess, onAsk: (LocalAsk.Question) -> Void = { _ in }) async -> Next {
-        guard g.mustAsk(app.settings.localConfirm) else { return .run(g.best) }
+    /// Lumi hỏi lại khi câu dễ nhầm (theo cài đặt), rồi mới quyết định chạy lệnh nào, và nhớ lựa chọn cho lần sau.
+    /// `learns`: false ở phiên tạm. `onAsk` được gọi khi thẻ hỏi vừa hiện.
+    func decide(_ g: LocalGuess, _ said: String, learns: Bool = true, onAsk: (LocalAsk.Question) -> Void = { _ in }) async -> Next {
+        guard g.mustAsk(app.settings.localConfirm) else {
+            if g.learned { app.habits.used(said) }
+            return .run(g.best)
+        }
+        func learn(_ m: LocalMatch?) {
+            if learns, let actions { app.habits.learn(said, m, actions) }
+        }
         let q = LocalAsk.Question(text: g.question(), others: g.others.map { LocalGuess.label($0) })
         sounds.sfx("curious")
         onAsk(q)
         switch await ask.choose(q) {
-        case .run: return .run(g.best)
-        case .other(let i): return .run(g.others[i])
-        case .ai: return .ai
+        case .run:
+            // Câu rõ ràng mà bấm "Chạy ngay" thì không có gì để học.
+            if g.learned || g.mustAsk(.auto) { learn(g.best) }
+            return .run(g.best)
+        case .other(let i):
+            learn(g.others[i])
+            return .run(g.others[i])
+        case .ai:
+            learn(nil)
+            return .ai
         case .no:
             sounds.sfx("reject_cancel")
             return .stop(.fail("Mình dừng ở đây, chưa làm gì cả."))

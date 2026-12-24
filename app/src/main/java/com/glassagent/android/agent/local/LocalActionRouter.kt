@@ -154,7 +154,8 @@ class LocalActionRouter(json: String, private val platform: String = "android") 
     private fun book(plain: Boolean) = if (plain) unmarked else marked
 
     /** Như [match] nhưng kèm độ tin cậy và tối đa hai lệnh gần nghĩa. [near]: đoán cả câu chưa luật nào khớp trọn. */
-    fun guess(text: String, now: LocalDateTime = LocalDateTime.now(), near: Boolean = true): LocalGuess? = guesser.guess(text, now, near)
+    fun guess(text: String, now: LocalDateTime = LocalDateTime.now(), near: Boolean = true, habits: PersonalHabits? = null): LocalGuess? =
+        guesser.guess(text, now, near, habits)
 
     /** Câu trả lời bằng lời cho câu hỏi của Lumi: "yes", "no", "ai", hoặc rỗng khi không rõ. */
     fun answer(text: String): String {

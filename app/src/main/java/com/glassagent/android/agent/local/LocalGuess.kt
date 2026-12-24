@@ -6,13 +6,16 @@ import java.util.Locale
 
 /**
  * Điều Lumi hiểu từ một câu. [best] đứng đầu, [others] là tối đa hai lệnh gần nghĩa khác. [exact] false: không luật nào khớp trọn câu,
- * [best] chỉ là lệnh có lời nói giống nhất.
+ * [best] chỉ là lệnh có lời nói giống nhất. [learned]: [best] lấy từ thói quen của người dùng, xem PersonalHabits.
  */
-data class LocalGuess(val best: LocalMatch, val others: List<LocalMatch> = emptyList(), val confidence: Int = 100, val exact: Boolean = true) {
+data class LocalGuess(
+    val best: LocalMatch, val others: List<LocalMatch> = emptyList(), val confidence: Int = 100, val exact: Boolean = true, val learned: Boolean = false,
+) {
     /** Có hỏi lại trước khi chạy không. Việc Tầng Cam đã có câu hỏi riêng nên chỉ hỏi thêm khi câu dễ nhầm. */
     fun mustAsk(mode: String, orangeAsks: Boolean = true): Boolean {
         val unsure = confidence < SURE
         return when {
+            learned && best.tier == "green" -> mode == ALWAYS
             !exact -> true
             mode == OFF -> false
             best.tier == "orange" && orangeAsks -> unsure
@@ -49,8 +52,17 @@ class LocalGuesser(private val router: LocalActionRouter) {
         weight = rows.flatMap { it.folded }.groupingBy { it }.eachCount().mapValues { (_, n) -> maxOf(2, 10 - (32 - n.countLeadingZeroBits())) }
     }
 
-    /** Như `match` nhưng kèm độ tin cậy và các lệnh gần nghĩa. [near]: đoán cả câu chưa luật nào khớp trọn. */
-    fun guess(text: String, now: LocalDateTime, near: Boolean): LocalGuess? {
+    /**
+     * Như `match` nhưng kèm độ tin cậy và các lệnh gần nghĩa. [near]: đoán cả câu chưa luật nào khớp trọn.
+     * [habits]: thói quen nói của người dùng, được xét trước mọi luật. Câu đã học là để AI thì trả về null.
+     */
+    fun guess(text: String, now: LocalDateTime, near: Boolean, habits: PersonalHabits? = null): LocalGuess? {
+        habits?.find(text)?.let { h ->
+            if (h.ai) return null
+            val known = habits.match(h, text) ?: return@let
+            val usual = guess(text, now, near)
+            return LocalGuess(known, apart(listOf(known) + listOfNotNull(usual?.best) + usual?.others.orEmpty()).drop(1).take(2), learned = true)
+        }
         val found = router.matches(text)
         val said = LocalActionRouter.clean(text)
         if (found.isEmpty()) {

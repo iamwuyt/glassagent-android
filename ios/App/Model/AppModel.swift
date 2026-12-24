@@ -191,6 +191,8 @@ final class AppModel {
             pushConfig()
         }
     }
+    /// Các câu Lumi đã học từ thẻ hỏi lại, chỉ nằm trong máy này.
+    var habits: PersonalHabits { didSet { if habits != oldValue { Disk.save("habits", habits) } } }
     private(set) var keys: [String: [String]]
     private(set) var health: [String: KeyHealth] = [:]
     /// Model trò chuyện mà key của từng hãng gọi được (sau khi kiểm tra key).
@@ -256,6 +258,7 @@ final class AppModel {
             loaded.speakReplies = false
         }
         settings = loaded
+        habits = Disk.load("habits", as: PersonalHabits.self) ?? PersonalHabits()
         keys = Keychain.load("keys", as: [String: [String]].self) ?? [:]
         liveModels = Disk.load("models", as: [String: [String]].self) ?? [:]
         let saved = Disk.load("conversations", as: [Conversation].self) ?? []
@@ -713,8 +716,8 @@ final class AppModel {
             if mode == .agent { Notifier.ask() }
             ask(id, q, answerId: UUID(), attempt: 0)
         }
-        if mode == .chat || mode == .agent, images.isEmpty, files.isEmpty, let g = VoiceRouter.instant(question, local.actions, near: local.guesses) {
-            quick(g, in: id, toAi)
+        if mode == .chat || mode == .agent, images.isEmpty, files.isEmpty, let g = VoiceRouter.instant(question, local.actions, near: local.guesses, habits: habits) {
+            quick(g, question, in: id, toAi)
             return
         }
         toAi()
@@ -735,9 +738,9 @@ final class AppModel {
     }
 
     /// Lumi hỏi lại nếu câu dễ nhầm, rồi làm ngay trên iPhone hoặc nhờ AI.
-    private func quick(_ g: LocalGuess, in id: UUID, _ toAi: @escaping @MainActor () -> Void) {
+    private func quick(_ g: LocalGuess, _ said: String, in id: UUID, _ toAi: @escaping @MainActor () -> Void) {
         Task {
-            switch await local.decide(g) {
+            switch await local.decide(g, said, learns: id != tempId) {
             case .run(let m): await runLocal(m, in: id)
             case .stop(let r): add(r, g.best, in: id)
             case .ai: toAi()
@@ -759,12 +762,14 @@ final class AppModel {
 
     /// Bấm một gợi ý: làm ngay, chỉ gọi AI khi người dùng chọn "Để AI xử lý" trên thẻ hỏi lại.
     func run(chip say: String) {
-        guard !busy, let g = VoiceRouter.instant(say, local.actions) else { return }
+        guard !busy else { return }
         edit(current.id) { $0.messages.append(Message(fromUser: true, text: say)) }
         clearProblem(current.id)
         let id = current.id
         let q = Question(mode: current.mode, turns: Self.turns(current.messages))
-        quick(g, in: id) { [self] in ask(id, q, answerId: UUID(), attempt: 0) }
+        let toAi: @MainActor () -> Void = { [self] in ask(id, q, answerId: UUID(), attempt: 0) }
+        // nil: người dùng đã chọn để AI lo câu này.
+        if let g = VoiceRouter.instant(say, local.actions, habits: habits) { quick(g, say, in: id, toAi) } else { toAi() }
     }
 
     /// Khung trợ lý đang che thì đóng lại trước, iPhone không mở hai lớp cùng lúc được.

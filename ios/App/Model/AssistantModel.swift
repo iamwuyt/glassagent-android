@@ -248,10 +248,10 @@ final class AssistantModel {
         let outcome: Outcome
         var tier: String?
         do {
-            var quick = VoiceRouter.local(text, actions: app.local.actions, near: allowRemote && app.local.guesses)
+            var quick = VoiceRouter.local(text, actions: app.local.actions, near: allowRemote && app.local.guesses, habits: app.habits)
             if case .local(let g) = quick {
                 tier = g.best.tier
-                switch await settle(g, onAsk) {
+                switch await settle(g, text, onAsk) {
                 case .run(let m): (quick, tier) = (.local(LocalGuess(m)), m.tier)
                 case .ai: (quick, tier) = (nil, nil)
                 case .stop(let r):
@@ -305,12 +305,15 @@ final class AssistantModel {
     private var android: Peer? { app.link.targets.first { $0.platform == "android" } }
 
     /// Hỏi lại nếu câu dễ nhầm.
-    private func settle(_ g: LocalGuess, _ onAsk: ((LocalAsk.Question) -> Void)?) async -> LocalRunner.Next {
+    private func settle(_ g: LocalGuess, _ said: String, _ onAsk: ((LocalAsk.Question) -> Void)?) async -> LocalRunner.Next {
         if let onAsk {
             defer { answered() }
-            return await app.local.decide(g, onAsk: onAsk)
+            return await app.local.decide(g, said, onAsk: onAsk)
         }
-        guard g.mustAsk(app.settings.localConfirm) else { return .run(g.best) }
+        guard g.mustAsk(app.settings.localConfirm) else {
+            if g.learned { app.habits.used(said) }
+            return .run(g.best)
+        }
         return .stop(.init(text: g.question() + " Bạn nói lại rõ hơn, hoặc mở GlassAgent để chọn nhé."))
     }
 

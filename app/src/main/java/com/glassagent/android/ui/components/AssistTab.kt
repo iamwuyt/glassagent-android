@@ -93,6 +93,7 @@ fun AssistTab() {
         ConfirmPick(LocalGuess.OFF, "Chạy ngay lệnh an toàn", "Chỉ hỏi việc Tầng Cam.")
         GText("Khi đang nói với trợ lý, bạn trả lời bằng lời cũng được: \"đúng rồi\", \"hủy\" hoặc \"hỏi AI\".", size = 10f, alpha = 0.65f)
     }
+    HabitsCard()
     SCard("Phím tắt gọi trợ lý") {
         ToggleRow("Giữ phím tăng âm lượng khoảng 1 giây", AppState.assistVolume.value) { AppState.assistVolume.set(it) }
         PermRow("Trợ lý mặc định của máy (giữ phím nguồn, vuốt góc)", isDefaultAssistant(ctx)) {

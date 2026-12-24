@@ -63,6 +63,7 @@ abstract class LocalDevice {
         LocalTimers.cancel(ctx) { true }
         Undo.clear()
         Clips.forget()
+        AppState.habits.clear()
         Calm.view = null
         File(ctx.filesDir, "so-tay.json").delete()
         AppState.riskOrange.set(true)

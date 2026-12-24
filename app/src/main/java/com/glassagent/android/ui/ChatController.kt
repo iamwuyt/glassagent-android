@@ -182,7 +182,7 @@ object ChatController {
 
     /** Câu làm được ngay tại máy thì làm luôn, 0 token; không được thì [ask] nhờ AI. Tin của người dùng đã nằm trong phiên. */
     private fun local(ctx: Context, text: String, sid: String, modeKey: String, ask: () -> Unit) {
-        val g = VoiceRouter.instant(text, AppState.skills.toList() + DailySkills.all, near = AppState.localConfirm.value != LocalGuess.OFF) ?: return ask()
+        val g = VoiceRouter.instant(text, AppState.skills.toList() + DailySkills.all, near = AppState.localConfirm.value != LocalGuess.OFF, habits = AppState.habits) ?: return ask()
         clearProblem(sid)
         scope.launch {
             val r = when (val next = LocalActionExecutor.decide(ctx, g, text, sid)) {

@@ -74,6 +74,7 @@ object Welcome {
     private fun read(ctx: Context, name: String) = ctx.assets.open(name).bufferedReader().use { it.readText() }
     fun intros(ctx: Context) = LumiScript.intros(read(ctx, "intros.json"))
     fun steps(ctx: Context) = LumiScript.tour(read(ctx, "tour.json"))
+    fun guide(ctx: Context) = LumiScript.guide(read(ctx, "guide.json"))
 
     fun still(ctx: Context) = Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 

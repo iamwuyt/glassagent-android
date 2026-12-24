@@ -1,7 +1,7 @@
 import Foundation
 
 /// Điều Lumi hiểu từ một câu. `best` đứng đầu, `others` là tối đa hai lệnh gần nghĩa khác. `exact` false: không luật nào khớp trọn câu,
-/// `best` chỉ là lệnh có lời nói giống nhất.
+/// `best` chỉ là lệnh có lời nói giống nhất. `learned`: `best` lấy từ thói quen của người dùng, xem PersonalHabits.
 public struct LocalGuess: Equatable, Sendable {
     /// Lúc nào thì Lumi hỏi lại trước khi chạy lệnh nhanh.
     public enum Mode: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -34,16 +34,19 @@ public struct LocalGuess: Equatable, Sendable {
     public var others: [LocalMatch] = []
     public var confidence = 100
     public var exact = true
+    public var learned = false
 
-    public init(_ best: LocalMatch, others: [LocalMatch] = [], confidence: Int = 100, exact: Bool = true) {
+    public init(_ best: LocalMatch, others: [LocalMatch] = [], confidence: Int = 100, exact: Bool = true, learned: Bool = false) {
         self.best = best
         self.others = others
         self.confidence = confidence
         self.exact = exact
+        self.learned = learned
     }
 
     /// Có hỏi lại trước khi chạy không. Việc Tầng Cam đã có câu hỏi riêng nên chỉ hỏi thêm khi câu dễ nhầm.
     public func mustAsk(_ mode: Mode) -> Bool {
+        if learned, best.tier == "green" { return mode == .always }
         let unsure = confidence < Self.sure
         if !exact { return true }
         if mode == .off { return false }
@@ -90,8 +93,17 @@ struct LocalGuesser {
         weight = count.mapValues { max(2, 10 - (Int.bitWidth - $0.leadingZeroBitCount)) }
     }
 
-    /// `near`: đoán cả câu chưa luật nào khớp trọn.
-    func guess(_ text: String, _ actions: LocalActions, near: Bool, now: Date, _ cal: Calendar) -> LocalGuess? {
+    /// `near`: đoán cả câu chưa luật nào khớp trọn. `habits`: thói quen nói của người dùng, được xét trước mọi luật.
+    /// Câu đã học là để AI thì trả về nil.
+    func guess(_ text: String, _ actions: LocalActions, near: Bool, habits: PersonalHabits? = nil, now: Date, _ cal: Calendar) -> LocalGuess? {
+        if let habits, let h = habits.find(text) {
+            if h.ai { return nil }
+            if let known = habits.match(h, text, actions) {
+                let usual = guess(text, actions, near: near, now: now, cal)
+                let all = Self.apart([known] + (usual.map { [$0.best] + $0.others } ?? []))
+                return LocalGuess(known, others: Array(all.dropFirst().prefix(2)), learned: true)
+            }
+        }
         let found = actions.matches(text), said = LocalActions.clean(text)
         guard var best = found.first else {
             guard near else { return nil }

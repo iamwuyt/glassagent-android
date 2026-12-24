@@ -329,7 +329,7 @@ object AgentRuntime {
 
     /** Lệnh bằng lời: việc có sẵn tại máy thì làm luôn (0 token, không chen vào việc Agent đang chạy), còn lại giao cho Agent. */
     private fun startFromWords(ctx: Context, prompt: String, onStatus: ((String, String) -> Unit)?) {
-        val g = LocalActionRegistry.router.guess(prompt, near = false) ?: return startPrompt(ctx, prompt, onStatus = onStatus)
+        val g = LocalActionRegistry.router.guess(prompt, near = false, habits = AppState.habits) ?: return startPrompt(ctx, prompt, onStatus = onStatus)
         runLocal(ctx, g.best, prompt, onStatus, unsure = g) { startPrompt(ctx, prompt, onStatus = onStatus) }
     }
 

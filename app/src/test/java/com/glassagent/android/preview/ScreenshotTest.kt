@@ -61,6 +61,8 @@ import com.glassagent.android.ui.preview.PreviewSettingsModel
 import com.glassagent.android.ui.preview.PreviewSettingsPc
 import com.glassagent.android.ui.preview.PreviewSettingsPerm
 import com.glassagent.android.ui.preview.PreviewSettingsSkills
+import com.glassagent.android.ui.preview.PreviewGuide
+import com.glassagent.android.ui.preview.PreviewHabits
 import com.glassagent.android.ui.preview.PreviewTour
 import com.glassagent.android.data.GlassMode
 import com.glassagent.android.ui.preview.PreviewMiniBar
@@ -91,7 +93,7 @@ class ScreenshotTest(private val name: String) {
     @get:Rule(order = 0)
     val tallScreen = object : ExternalResource() {
         override fun before() {
-            if (name.take(2) in setOf("09", "10", "13")) RuntimeEnvironment.setQualifiers("+h2200dp")
+            if (name.take(2) in setOf("09", "10", "13", "67", "68")) RuntimeEnvironment.setQualifiers("+h2200dp")
         }
     }
 
@@ -125,7 +127,7 @@ class ScreenshotTest(private val name: String) {
             "31-het-luot-ai", "32-mat-quyen-tro-nang", "33-nhieu-phien", "34-nhat-ky-agent", "35-mat-mang-toi", "36-sai-key-kinh-long", "37-ghep-bang-pin",
             "38-mini-bar", "39-mini-bar-toi", "40-mini-bar-kinh-long", "41-widget", "42-widget-kinh-long", "43-widget-toi", "44-man-chao-1", "45-man-chao-2", "46-man-chao-toi", "47-cai-dat-cap-nhat",
             "48-kinh-khuc-xa", "49-hai-lumi", "50-ba-lumi-toi", "51-net-mat", "52-net-mat-toi",
-            "53-dinh-kem-tep", "54-bao-loi", "55-bao-loi-toi", "56-hoi-phep-tai-may", "57-tho-478", "58-tap-theo-hiep-toi", "59-dong-ho", "60-ket-noi-ba-may", "61-lech-dai-mang", "62-icon", "63-lumi-hoi-lai", "64-lumi-hoi-lai-toi",
+            "53-dinh-kem-tep", "54-bao-loi", "55-bao-loi-toi", "56-hoi-phep-tai-may", "57-tho-478", "58-tap-theo-hiep-toi", "59-dong-ho", "60-ket-noi-ba-may", "61-lech-dai-mang", "62-icon", "63-lumi-hoi-lai", "64-lumi-hoi-lai-toi", "65-thoi-quen", "66-thoi-quen-toi", "67-huong-dan-chi-tiet", "68-huong-dan-chi-tiet-kinh-long",
         ).map { arrayOf<Any>(it) }
     }
 }
@@ -154,6 +156,10 @@ private fun Screen(name: String) {
         "56-hoi-phep-tai-may" -> PreviewLocalAsk()
         "63-lumi-hoi-lai" -> PreviewLumiAsk("light")
         "64-lumi-hoi-lai-toi" -> PreviewLumiAsk("dark")
+        "65-thoi-quen" -> PreviewHabits("light" to "white")
+        "66-thoi-quen-toi" -> PreviewHabits("dark" to "black")
+        "67-huong-dan-chi-tiet" -> PreviewGuide("light" to "white")
+        "68-huong-dan-chi-tiet-kinh-long" -> PreviewGuide("liquid" to "sunset")
         "57-tho-478" -> CalmScreen(CalmView.Breathe, true, 2.6) { }
         "58-tap-theo-hiep-toi" -> CalmScreen(CalmView.Workout(40, 20, 6), false, 82.0) { }
         "59-dong-ho" -> CalmScreen(CalmView.Clock, true) { }

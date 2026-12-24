@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.glassagent.android.agent.local.LocalActionRegistry
+import com.glassagent.android.agent.local.PersonalHabits
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.LumiEyes
 import com.glassagent.android.ui.lumi.LumiRenderer
@@ -163,6 +165,7 @@ object AppState {
     lateinit var riskGreen: BoolPref
     lateinit var riskOrange: BoolPref
     lateinit var localConfirm: StrPref // auto, always, off: xem LocalGuess
+    lateinit var habits: PersonalHabits
     lateinit var lowBattery: BoolPref
     lateinit var wifiLost: BoolPref
     lateinit var captcha: BoolPref
@@ -240,6 +243,9 @@ object AppState {
     var drawerOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
     var settingsTab by mutableIntStateOf(0)
+    /** Thẻ cần cuộn tới khi trang Cài đặt vừa mở ra, xem Modifier.spot. */
+    var settingsSpot: String? = null
+    var settingsScroll: Int? by mutableStateOf(null)
     var skillsSub by mutableIntStateOf(0)
     var modeMenuOpen by mutableStateOf(false)
     var plusMenuOpen by mutableStateOf(false)
@@ -334,6 +340,7 @@ object AppState {
         riskGreen = BoolPref(sp, "riskGreen", true)
         riskOrange = BoolPref(sp, "riskOrange", true)
         localConfirm = StrPref(sp, "localConfirm", "auto")
+        habits = PersonalHabits(File(app.filesDir, "habits.json")) { LocalActionRegistry.router }
         lowBattery = BoolPref(sp, "lowBattery", true)
         wifiLost = BoolPref(sp, "wifiLost", true)
         captcha = BoolPref(sp, "captcha", true)

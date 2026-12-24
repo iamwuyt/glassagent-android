@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 enum Demo {
     static let name = UserDefaults.standard.string(forKey: "demo")
-    static var group: SettingsGroup? { name == "glass" ? .look : name.flatMap { $0.hasPrefix("settings-") ? SettingsGroup(rawValue: String($0.dropFirst(9))) : nil } }
+    static var group: SettingsGroup? { name == "glass" ? .look : name == "habits" || name?.hasPrefix("guide") == true ? .access : name.flatMap { $0.hasPrefix("settings-") ? SettingsGroup(rawValue: String($0.dropFirst(9))) : nil } }
     static var sheet: RootView.Sheet? { group != nil ? .settings : name == "files" ? .files : name == "history" ? .history : name == "sound" ? .sound : name?.hasPrefix("bug") == true ? .bug : nil }
 
     private static let ready = URL.temporaryDirectory.appending(path: "demo-ready")
@@ -79,6 +79,13 @@ enum Demo {
             c.messages = [Message(fromUser: true, text: "hẹn giờ")]
             if let g = app.local.actions?.guess("hẹn giờ") {
                 app.local.ask.demo(.init(text: g.question(), others: g.others.map { LocalGuess.label($0) }))
+            }
+        case "habits":
+            if let actions = app.local.actions {
+                app.habits = PersonalHabits()
+                app.habits.learn("khóa máy tính", nil, actions)
+                if let g = actions.guess("hẹn giờ") { app.habits.learn("hẹn giờ", g.others[0], actions) }
+                if let m = actions.match("tat wifi") { for _ in 0..<6 { app.habits.learn("tat wifi", m, actions) } }
             }
         case "calm-clock": app.calm = .clock
         case "calm-breathe": app.calm = .breathe

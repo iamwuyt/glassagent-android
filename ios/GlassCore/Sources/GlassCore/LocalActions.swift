@@ -230,12 +230,12 @@ public final class LocalActions: @unchecked Sendable {
     public func match(_ text: String) -> LocalMatch? { matches(text, most: 1).first }
 
     /// Như `match` nhưng kèm độ tin cậy và tối đa hai lệnh gần nghĩa. `near`: đoán cả câu chưa luật nào khớp trọn.
-    public func guess(_ text: String, near: Bool = true, now: Date = Date(), _ cal: Calendar = .local) -> LocalGuess? {
+    public func guess(_ text: String, near: Bool = true, habits: PersonalHabits? = nil, now: Date = Date(), _ cal: Calendar = .local) -> LocalGuess? {
         guessLock.lock()
         let g = guesser ?? LocalGuesser(self)
         guesser = g
         guessLock.unlock()
-        return g.guess(text, self, near: near, now: now, cal)
+        return g.guess(text, self, near: near, habits: habits, now: now, cal)
     }
 
     /// Dựng sẵn bộ luật và bộ câu mẫu ở luồng nền, để câu lệnh đầu tiên không bị khựng.

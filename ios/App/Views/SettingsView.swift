@@ -36,12 +36,29 @@ enum SettingsGroup: String, CaseIterable, Identifiable {
     }
 }
 
+/// Trang con mở thẳng được từ Trung tâm Hướng dẫn.
+enum SettingsPage: String, Hashable {
+    case sound, assistant, habits, keys, bugs
+
+    var group: SettingsGroup {
+        switch self {
+        case .sound: return .look
+        case .keys: return .model
+        case .assistant, .habits, .bugs: return .access
+        }
+    }
+}
+
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var still
     @Namespace private var glass
     @State private var group: SettingsGroup
+    @State private var page: SettingsPage?
+    @State private var guiding = false
+    /// Nút đi tắt vừa bấm trong hướng dẫn, chờ hướng dẫn đóng xong mới mở trang.
+    @State private var next: String?
 
     init(group: SettingsGroup = .model) { _group = State(initialValue: group) }
 
@@ -56,7 +73,7 @@ struct SettingsView: View {
                     case .link: LinkSections()
                     case .look: LookSections()
                     case .log: LogSections()
-                    case .access: AccessSections()
+                    case .access: AccessSections { guiding = true }
                     }
                 }
                 .glassRows()
@@ -68,7 +85,37 @@ struct SettingsView: View {
                 if look == .dark { sounds.track("night") }
             }
             .toolbar { ToolbarItem(placement: .topBarLeading) { Button("Đóng") { dismiss() } } }
+            .navigationDestination(item: $page) { p in
+                switch p {
+                case .sound: SoundPage()
+                case .assistant: AssistantPage()
+                case .habits: HabitsPage()
+                case .keys: KeysPage()
+                case .bugs: BugPage()
+                }
+            }
         }
+        .sheet(isPresented: $guiding, onDismiss: follow) {
+            GuideView { to in
+                next = to
+                guiding = false
+            }
+        }
+        #if DEBUG
+        .onAppear {
+            guiding = Demo.name?.hasPrefix("guide") == true
+            if Demo.name == "habits" { page = .habits }
+        }
+        #endif
+    }
+
+    /// Mở trang mà nút đi tắt trong hướng dẫn trỏ tới.
+    private func follow() {
+        guard let to = next else { return }
+        next = nil
+        let p = SettingsPage(rawValue: to)
+        if let g = p?.group ?? SettingsGroup(rawValue: to) { group = g }
+        page = p
     }
 
     private var tabs: some View {
@@ -295,12 +342,17 @@ extension CommandState {
 
 /// Quyền app đang có, trợ lý Siri và phiên bản.
 private struct AccessSections: View {
+    let openGuide: () -> Void
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
     @Environment(\.openURL) private var openURL
     @State private var rights: [Right] = []
 
     var body: some View {
+        Section("Hướng dẫn") {
+            Button(action: openGuide) { Label("Hướng dẫn sử dụng chi tiết", systemImage: "book") }
+            Button { app.replayTour() } label: { Label("Chạy lại hướng dẫn tương tác từng bước", systemImage: "arrow.counterclockwise") }
+        }
         Section {
             ForEach(rights) { line($0) }
             Button("Mở Cài đặt iPhone để đổi quyền") {
@@ -724,6 +776,9 @@ struct AssistantPage: View {
             Section {
                 ForEach(LocalGuess.Mode.allCases) { confirm($0) }
             } header: { Text("Lumi xác nhận trước khi chạy lệnh nhanh") } footer: { Text("Khi đang nói với trợ lý, bạn trả lời bằng lời cũng được: “đúng rồi”, “hủy” hoặc “hỏi AI”.") }
+            Section {
+                NavigationLink { HabitsPage() } label: { row("Thói quen câu lệnh Lumi đã học", "brain", app.habits.items.isEmpty ? "" : "\(app.habits.items.count) câu") }
+            }
             Section("Gọi bằng Siri") {
                 Text("“Hey Siri, gọi GlassAgent”: mở trợ lý và nghe ngay.")
                 Text("“Hey Siri, hỏi GlassAgent”: hỏi hoặc nhờ việc, Siri đọc kết quả.")

@@ -35,19 +35,19 @@ public enum VoiceRouter {
     }
 
     /// Việc iPhone làm được ngay, không gọi AI. Ứng dụng lạ thì để AI hiểu lại câu nói. `near`: đoán cả câu chưa luật nào khớp trọn.
-    public static func instant(_ heard: String, _ actions: LocalActions?, near: Bool = false) -> LocalGuess? {
+    public static func instant(_ heard: String, _ actions: LocalActions?, near: Bool = false, habits: PersonalHabits? = nil) -> LocalGuess? {
         func known(_ m: LocalMatch) -> Bool { m.id != "171" || AppLink.named(m.args["app"] ?? "") != nil }
-        guard var g = actions?.guess(heard, near: near), known(g.best) else { return nil }
+        guard var g = actions?.guess(heard, near: near, habits: habits), known(g.best) else { return nil }
         g.others = g.others.filter(known)
         return g
     }
 
     /// Phân loại không cần mạng; nil = cần hỏi AI. `actions` là bảng tác vụ tại máy, xét sau lệnh dừng và lệnh cho máy khác.
-    public static func local(_ heard: String, actions: LocalActions? = nil, near: Bool = false) -> VoiceIntent? {
+    public static func local(_ heard: String, actions: LocalActions? = nil, near: Bool = false, habits: PersonalHabits? = nil) -> VoiceIntent? {
         let low = clean(heard)
         if stopWords.contains(low) { return .stop }
         // Việc liên máy có lệnh sẵn: làm từ đây, không nhờ AI của máy kia.
-        let guess = instant(heard, actions, near: near), mine = guess?.exact == true ? guess : nil
+        let guess = instant(heard, actions, near: near, habits: habits), mine = guess?.exact == true ? guess : nil
         if let mine, mine.best.lan { return .local(mine) }
         // Giữ nguyên chữ hoa và dấu câu của lệnh gửi sang máy khác.
         let original = replace(heard.precomposedStringWithCanonicalMapping, #"\s+"#, " ").trimmed.trimmingCharacters(in: CharacterSet(charactersIn: ".!?"))
@@ -60,6 +60,8 @@ public enum VoiceRouter {
         let t = replace(replace(low, polite), tail).trimmed
         if stopWords.contains(t) { return .stop }
         if let mine { return .local(mine) }
+        // Người dùng đã chọn để AI lo câu này.
+        if habits?.find(heard)?.ai == true { return nil }
         if t.range(of: openHead, options: .regularExpression) != nil, let app = AppLink.named(replace(t, openHead)) {
             return .openApp(app, query: "")
         }

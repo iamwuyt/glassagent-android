@@ -5,6 +5,7 @@ import com.glassagent.android.agent.SkillGuide
 import com.glassagent.android.agent.local.LocalActionRegistry
 import com.glassagent.android.agent.local.LocalActionRouter
 import com.glassagent.android.agent.local.LocalGuess
+import com.glassagent.android.agent.local.PersonalHabits
 import com.glassagent.android.data.Skill
 import org.json.JSONObject
 import java.text.Normalizer
@@ -75,8 +76,10 @@ object VoiceRouter {
      * Việc làm được ngay tại máy (0 token), xét trước khi gọi AI. Lệnh dừng, lệnh cho PC và Kĩ Năng người dùng tự đặt được ưu tiên hơn;
      * quy trình có sẵn thì không, vì chúng phải nhờ AI thao tác từng bước. [near]: đoán cả câu chưa luật nào khớp trọn.
      */
-    fun instant(heard: String, skills: List<Skill>, near: Boolean = false, router: LocalActionRouter = LocalActionRegistry.router): LocalGuess? {
-        val g = router.guess(heard, near = near) ?: return null
+    fun instant(
+        heard: String, skills: List<Skill>, near: Boolean = false, router: LocalActionRouter = LocalActionRegistry.router, habits: PersonalHabits? = null,
+    ): LocalGuess? {
+        val g = router.guess(heard, near = near, habits = habits) ?: return null
         val other = local(heard, skills)
         val m = g.best
         return g.takeIf {

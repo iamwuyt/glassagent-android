@@ -205,7 +205,7 @@ object Assistant {
             act(ctx, VoiceIntent.Do(VoiceRouter.followUpGoal(follow.goal, follow.question, text)), close)
             return
         }
-        val local = VoiceRouter.instant(text, skills, near = AppState.localConfirm.value != LocalGuess.OFF)
+        val local = VoiceRouter.instant(text, skills, near = AppState.localConfirm.value != LocalGuess.OFF, habits = AppState.habits)
         if (local == null && quick != null && quick !is VoiceIntent.OpenApp) {
             act(ctx, quick, close)
             return

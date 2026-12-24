@@ -51,6 +51,7 @@ import com.glassagent.android.ui.lumi.LanSceneView
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.LumiMood
 import com.glassagent.android.ui.lumi.lanNames
+import com.glassagent.android.ui.lumi.Welcome
 import com.glassagent.android.ui.theme.LocalGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -371,7 +372,7 @@ private fun ScheduleSub() {
             }
         }, Modifier.fillMaxWidth(), warm = true, size = 11f, v = 7.dp)
     }
-    SCard("3 tầng an toàn theo rủi ro") {
+    SCard("3 tầng an toàn theo rủi ro", Modifier.spot("safety")) {
         RiskRow(Color(0xFF10B981), "Xanh", "Tự chạy đọc, tìm, cuộn", AppState.riskGreen.value) { AppState.riskGreen.set(it) }
         RiskRow(Color(0xFFF97316), "Cam", "Hỏi duyệt gửi, đăng, xóa", AppState.riskOrange.value) { if (it) Sounds.sfx("shield_pulse"); AppState.riskOrange.set(it) }
         RiskRow(Color(0xFFEF4444), "Đỏ", "Luôn khóa tiền, OTP, mật khẩu; bạn tự làm bước này")
@@ -644,6 +645,10 @@ private fun VendorGuideCard() {
 fun PermTab() {
     val ctx = LocalContext.current
     AppState.permTick
+    SCard("Hướng dẫn") {
+        GBtn("Hướng dẫn sử dụng chi tiết", { AppState.settingsTab = GUIDE_PAGE }, Modifier.fillMaxWidth(), warm = true, size = 11f, v = 8.dp)
+        GBtn(REPLAY_TOUR, Welcome::replayTour, Modifier.fillMaxWidth(), size = 11f, v = 8.dp)
+    }
     fun granted(p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
     SCard("Quyền hệ thống") {
         PermRow("Dịch vụ Trợ năng (Accessibility)", GlassAccessibilityService.isEnabled(ctx)) { Pickers.openAccessibility() }

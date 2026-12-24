@@ -77,6 +77,9 @@ import com.glassagent.android.ui.theme.GlassTheme
 import com.glassagent.android.ui.theme.StaticBackground
 import com.glassagent.android.bug.BugReports
 import com.glassagent.android.ui.components.BUG_PAGE
+import com.glassagent.android.ui.components.GUIDE_PAGE
+import com.glassagent.android.agent.local.Habit
+import com.glassagent.android.agent.local.PersonalHabits
 import com.glassagent.android.ui.components.ApartCard
 import com.glassagent.android.ui.components.LocalAskCard
 
@@ -271,6 +274,20 @@ fun PreviewSettingsKeyMode() = GlassPreviewScreen(Mode.CHAT, settingsTab = 0, ke
 @Preview(name = "14 Cài đặt · Trợ lý", device = PHONE)
 @Composable
 fun PreviewSettingsAssist() = GlassPreviewScreen(Mode.CHAT, settingsTab = 7)
+
+/** Thẻ thói quen câu lệnh, [look] là màu giao diện. */
+@Composable
+fun PreviewHabits(look: Pair<String, String>) = GlassPreviewScreen(Mode.CHAT, settingsTab = 7, look = look) {
+    AppState.habits.clear()
+    AppState.habits.restore(Habit("tat wifi", "05", "off", count = 6, last = 3))
+    AppState.habits.restore(Habit("hẹn giờ", "41", say = "hẹn giờ 10 phút", count = 3, last = 2))
+    AppState.habits.restore(Habit("khóa máy tính", PersonalHabits.AI, last = 1))
+    AppState.settingsSpot = "habits"
+}
+
+/** Trung tâm Hướng dẫn. */
+@Composable
+fun PreviewGuide(look: Pair<String, String>) = GlassPreviewScreen(Mode.CHAT, settingsTab = GUIDE_PAGE, look = look)
 
 @Preview(name = "17 Màn hình chính", device = PHONE)
 @Composable
