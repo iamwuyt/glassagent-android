@@ -77,7 +77,7 @@ fun AssistPanel(onOrb: () -> Unit, onSubmit: (String) -> Unit, onFix: (Assistant
             } else if (Assistant.heard.isEmpty() && Assistant.phase == Assistant.Phase.LISTENING) {
                 GText("Ví dụ: \"Đặt báo thức 6 giờ sáng\", \"Đọc thông báo\", \"Mở YouTube tìm nhạc Trịnh\"", size = 11f, sub = true, align = TextAlign.Center)
             }
-            LocalAskCard(showLumi = false)
+            LocalAskCard()
             Assistant.fix?.let { f ->
                 GBtn(
                     when (f) {

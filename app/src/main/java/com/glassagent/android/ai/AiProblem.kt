@@ -20,7 +20,7 @@ data class AiProblem(
 
         fun of(e: Throwable, now: Long = System.currentTimeMillis()): AiProblem {
             if (e is NoKeyException) {
-                return AiProblem(Kind.NO_KEY, "Chưa có key AI nào", "Dán một key vào ô bên dưới để bắt đầu. Groq và Gemini có gói miễn phí.", "groq")
+                return AiProblem(Kind.NO_KEY, "Chưa có key AI nào", "Groq và Gemini có gói miễn phí.", "groq")
             }
             val causes = (e as? AllProvidersFailedException)?.causes.orEmpty().ifEmpty { listOf("" to e) }
             val kinds = causes.map { it.first to kindOf(it.second) }
@@ -36,16 +36,16 @@ data class AiProblem(
                     val waits = same.mapNotNull { (it.second as? ApiException)?.retryAfterSec }
                     AiProblem(
                         kind, if (who != null) "$who đã hết lượt dùng" else "Các nguồn AI đều đã hết lượt",
-                        "Lumi giữ nguyên cuộc trò chuyện. Bạn có thể thêm một key khác hoặc chờ có lượt mới.$others",
+                        "Thêm key khác hoặc chờ có lượt mới.$others",
                         names.firstOrNull() ?: "", waits.minOrNull()?.let { now + (it * 1000).toLong() } ?: 0,
                     )
                 }
                 Kind.AUTH -> AiProblem(
                     kind, if (who != null) "Key $who không dùng được" else "Các key đều không dùng được",
-                    "Key có thể đã hết hạn, bị thu hồi hoặc dán thiếu ký tự. Dán key mới rồi kiểm tra.$others", names.firstOrNull() ?: "",
+                    "Key đã hết hạn, bị thu hồi hoặc dán thiếu ký tự.$others", names.firstOrNull() ?: "",
                 )
-                Kind.BUSY -> AiProblem(kind, "${who ?: "Các nguồn AI"} đang quá tải", "Máy chủ của hãng đang bận, thường chỉ vài phút là hết.$others", names.firstOrNull() ?: "")
-                Kind.NETWORK -> AiProblem(kind, "Mất kết nối tới máy chủ AI", "Lumi giữ nguyên yêu cầu và tự thử lại. Bạn nên kiểm tra Wi-Fi hoặc dữ liệu di động.")
+                Kind.BUSY -> AiProblem(kind, "${who ?: "Các nguồn AI"} đang quá tải", "Thường vài phút là hết.$others", names.firstOrNull() ?: "")
+                Kind.NETWORK -> AiProblem(kind, "Mất kết nối tới máy chủ AI", "Lumi đang tự thử lại. Bạn kiểm tra mạng nhé.")
                 else -> AiProblem(Kind.OTHER, "Lumi chưa trả lời được", Http.friendly(same.first().second).take(300), names.firstOrNull() ?: "")
             }
         }

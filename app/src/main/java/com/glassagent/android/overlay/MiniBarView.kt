@@ -35,18 +35,17 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
     val orb = LumiOrbView(ctx)
     private val side = column()
     private val dot = View(ctx)
-    private val status = label(12f, bold = true)
-    private val time = label(11.5f, bold = true)
-    private val title = label(11f, bold = true)
-    private val desc = label(10.5f)
-    private val note = label(10.5f)
+    private val status = label(13.5f, bold = true)
+    private val time = label(12.5f, bold = true)
+    private val desc = label(12.5f)
+    private val note = label(12.5f)
     private val wave = HarmonicWaveView(ctx)
     private val read = label(10.5f, bold = true)
     private val pause = icon(R.drawable.ic_bar_pause, "Tạm dừng") { on.togglePause() }
     private val glass = icon(R.drawable.ic_bar_glass, "Đổi màu kính") { on.nextGlass() }
     private val stop = icon(R.drawable.ic_bar_stop, "Dừng") { on.stop() }
     private val ask = column()
-    private val askText = label(11.5f)
+    private val askText = label(13.5f, bold = true)
     private val allow = answer { on.allow() }
     private val always = answer { on.always() }
     private val deny = answer { on.deny() }
@@ -88,7 +87,6 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         for (b in listOf(pause, glass, stop)) foot.addView(b, LayoutParams(dp(26), dp(26)).apply { leftMargin = dp(5) })
 
         side.addView(head)
-        side.addView(title)
         side.addView(desc)
         side.addView(note)
         note.maxLines = 2
@@ -96,9 +94,9 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         side.addView(foot, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(3) })
         addView(top)
 
-        ask.setPadding(dp(10), dp(9), dp(10), dp(10))
+        ask.setPadding(dp(4), 0, dp(2), 0)
         ask.visibility = GONE
-        askText.maxLines = 4
+        askText.maxLines = 10 // câu xin phép phải đọc được trọn vẹn
         askText.setPadding(0, 0, 0, dp(8))
         ask.addView(askText)
         val row = LinearLayout(ctx)
@@ -137,13 +135,13 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
             },
             99,
         )
-        title.show(s.title)
-        desc.show(s.desc)
+        desc.show(if (waiting) "" else s.desc.ifBlank { s.title })
         pause.setImageResource(if (s.paused) R.drawable.ic_bar_play else R.drawable.ic_bar_pause)
         pause.contentDescription = if (s.paused) "Tiếp tục" else "Tạm dừng"
         pause.visibility = if (s.running && !waiting) VISIBLE else GONE
         stop.visibility = if (s.running || s.recording) VISIBLE else GONE
-        read.visibility = if (canRead && !s.recording) VISIBLE else GONE
+        read.visibility = if (canRead && !s.recording && !waiting) VISIBLE else GONE
+        glass.visibility = if (waiting) GONE else VISIBLE
         wave.visibility = if (waiting) INVISIBLE else VISIBLE
         if (s.pulse != lastPulse) {
             lastPulse = s.pulse
@@ -204,7 +202,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
             }
             setPadding(dp(10), dp(9), dp(12), dp(9))
         }
-        for (t in listOf(status, time, title, askText, always)) t.setTextColor(main)
+        for (t in listOf(status, time, askText)) t.setTextColor(main)
         desc.setTextColor(sub)
         note.setTextColor(if (light) 0xFFC2410C.toInt() else 0xFFFDBA74.toInt())
         read.setTextColor(main)
@@ -213,12 +211,10 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
             b.background = round(soft, 13)
             b.imageTintList = ColorStateList.valueOf(main)
         }
-        ask.background = round(0x1FF59E0B, 16, 0x47D97706)
         allow.setTextColor(Color.WHITE)
-        allow.background = round(0xFF047857.toInt(), 12)
-        always.background = round(if (light) Color.WHITE else 0x1FFFFFFF, 12, if (light) 0x290F172A else 0x3DFFFFFF)
-        deny.setTextColor(if (light) 0xFF991B1B.toInt() else 0xFFFECACA.toInt())
-        deny.background = round(if (light) 0x24EF4444 else 0x38EF4444, 12, 0x57EF4444)
+        allow.background = round(0xFFD4470C.toInt(), 99)
+        always.setTextColor(sub)
+        deny.setTextColor(sub)
     }
 
     /** Máy không làm mờ được app phía sau thì kính lỏng phải đục hơn để chữ vẫn đọc được. */
@@ -256,7 +252,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         setOnClickListener { tap() }
     }
 
-    private fun answer(tap: () -> Unit) = label(11.5f, bold = true).apply {
+    private fun answer(tap: () -> Unit) = label(13f, bold = true).apply {
         gravity = Gravity.CENTER
         setOnClickListener { tap() }
     }

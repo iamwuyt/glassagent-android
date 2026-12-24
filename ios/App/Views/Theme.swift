@@ -404,10 +404,36 @@ extension View {
         if #available(iOS 26, *) { glassEffectID(id, in: space).glassEffectTransition(.matchedGeometry) } else { self }
     }
 
+    /// Thẻ hỏi và thẻ lỗi: một mặt kính duy nhất, bên trong không có khung nào nữa.
+    func askCard() -> some View {
+        padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 8).frame(maxWidth: .infinity, alignment: .leading).glass(RoundedRectangle(cornerRadius: 24))
+    }
+
     func glassList() -> some View { modifier(GlassList()) }
     fileprivate func plainRows() -> some View { listRowBackground(Color.clear).listRowSeparator(.hidden).textCase(nil) }
     func barSurface() -> some View { modifier(BarSurface()) }
     func replySurface<S: Shape>(_ shape: S) -> some View { modifier(ReplySurface(shape: shape)) }
+}
+
+/// Nút chính của một thẻ: viên thuốc cam đặc, mỗi thẻ một nút.
+struct MainPill: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.body.weight(.semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.85)
+            .padding(.horizontal, 12).frame(maxWidth: .infinity).frame(height: 48)
+            .background(Color.lumiDeep, in: Capsule()).contentShape(Capsule())
+            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.4)
+    }
+}
+
+/// Nút phụ đi cùng `MainPill`: chỉ có chữ, không khung.
+struct QuietPill: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.subheadline.weight(.medium)).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.center)
+            .padding(.horizontal, 8).frame(maxWidth: .infinity).frame(minHeight: 44).contentShape(Rectangle())
+            .opacity(configuration.isPressed ? 0.5 : 1)
+    }
 }
 
 struct RoundButton: View {

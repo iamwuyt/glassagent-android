@@ -11,11 +11,11 @@ final class LocalAsk {
 
     struct Question: Identifiable, Equatable {
         let id = UUID()
-        var title = "Lumi cần bạn cho phép"
+        var title = "Lumi xin phép"
         let text: String
         var yes = "Cho phép"
         /// nil: chỉ có một nút.
-        var no: String? = "Không"
+        var no: String? = "Từ chối"
         /// Khác nil: Lumi hỏi lại vì câu dễ nhầm, kèm tên tối đa hai lệnh gần nghĩa.
         var others: [String]?
     }
@@ -52,58 +52,42 @@ final class LocalAsk {
     #endif
 }
 
+/// Việc Tầng Cam thì xin phép và luôn ghi đủ việc sắp làm; câu dễ nhầm thì hỏi lại, các lệnh gần nghĩa nằm sau nút Ý khác.
 struct LocalAskCard: View {
-    @Environment(\.colorScheme) private var scheme
     let ask: LocalAsk
-    /// Tắt khi quanh đó đã có Lumi khác (khung trợ lý).
-    var showLumi = true
+    /// Câu hỏi đang mở các ý khác.
+    @State private var more: UUID?
 
     var body: some View {
         if let q = ask.question {
-            VStack(alignment: .leading, spacing: 12) {
-                if let others = q.others { again(q, others) } else { permission(q) }
+            VStack(alignment: .leading, spacing: 4) {
+                if q.others == nil { Text(q.title).font(.footnote).foregroundStyle(.secondary) }
+                Text(q.text).font(.headline).fixedSize(horizontal: false, vertical: true).padding(.bottom, 10)
+                Button(q.others == nil ? q.yes : "Chạy ngay") { ask.answer(.run) }.buttonStyle(MainPill())
+                if let others = q.others { again(q, others) } else if let no = q.no { quiet(no, .no) }
             }
-            .padding(18)
-            .glass(RoundedRectangle(cornerRadius: 24))
-            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(Color.lumiOrange.opacity(0.6), lineWidth: 1))
+            .askCard()
             .padding(.horizontal, 14).padding(.bottom, 10)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .accessibilityElement(children: .contain).accessibilityAddTraits(.isModal)
         }
     }
 
-    /// Xin phép một việc Tầng Cam.
-    @ViewBuilder
-    private func permission(_ q: LocalAsk.Question) -> some View {
-        Text(q.title).font(.headline)
-        Text(q.text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-        HStack(spacing: 10) {
-            if let no = q.no { button(no, .no) }
-            button(q.yes, .run, main: true)
-        }
-    }
-
-    /// Hỏi lại câu dễ nhầm.
     @ViewBuilder
     private func again(_ q: LocalAsk.Question, _ others: [String]) -> some View {
-        HStack(spacing: 12) {
-            if showLumi { LumiView(size: 52, light: scheme == .light, mood: .ask) }
-            Text(q.text).font(.subheadline.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-        }
-        button("Chạy ngay", .run, main: true)
-        ForEach(Array(others.enumerated()), id: \.offset) { i, name in button(name.prefix(1).uppercased() + name.dropFirst(), .other(i)) }
-        HStack(spacing: 10) {
-            button("Để AI xử lý", .ai)
-            button("Hủy", .no)
+        if more == q.id {
+            ForEach(Array(others.enumerated()), id: \.offset) { i, name in quiet(name.prefix(1).uppercased() + name.dropFirst(), .other(i)) }
+            quiet("Để AI xử lý", .ai)
+            quiet("Hủy", .no)
+        } else {
+            HStack(spacing: 0) {
+                Button("Ý khác") { more = q.id }.buttonStyle(QuietPill())
+                quiet("Hủy", .no)
+            }
         }
     }
 
-    private func button(_ name: String, _ choice: LocalAsk.Choice, main: Bool = false) -> some View {
-        Button { ask.answer(choice) } label: {
-            Text(name).fontWeight(main ? .semibold : .regular).lineLimit(2).minimumScaleFactor(0.85).multilineTextAlignment(.center)
-                .padding(.horizontal, 12).frame(maxWidth: .infinity).frame(minHeight: 44).contentShape(Capsule())
-        }
-        .buttonStyle(.plain).foregroundStyle(main ? Color.white : Color.primary)
-        .background(main ? Color.lumiDeep : Color.primary.opacity(0.08), in: Capsule())
+    private func quiet(_ name: String, _ choice: LocalAsk.Choice) -> some View {
+        Button(name) { ask.answer(choice) }.buttonStyle(QuietPill())
     }
 }

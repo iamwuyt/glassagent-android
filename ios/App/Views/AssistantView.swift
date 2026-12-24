@@ -51,7 +51,7 @@ struct AssistantView: View {
             .foregroundStyle(app.wallpaper.ink)
         }
         .overlay(alignment: .top) { MemoBar().padding(.top, 48) }
-        .overlay(alignment: .bottom) { LocalAskCard(ask: app.local.ask, showLumi: false) }
+        .overlay(alignment: .bottom) { LocalAskCard(ask: app.local.ask) }
         .animation(.default, value: app.local.ask.question)
         .onAppear { if !Self.demo { assistant.listen() } }
         .onDisappear { assistant.close() }

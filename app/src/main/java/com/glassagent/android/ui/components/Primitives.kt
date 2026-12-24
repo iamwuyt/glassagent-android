@@ -168,6 +168,23 @@ fun MainBtn(text: String, onClick: () -> Unit, enabled: Boolean = true) {
     ) { GText(text, size = 15f, weight = FontWeight.SemiBold, color = Color.White, maxLines = 1) }
 }
 
+/** Nút phụ đi cùng [MainBtn]: chỉ có chữ, không khung. */
+@Composable
+fun QuietBtn(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Box(modifier.alpha(if (enabled) 1f else 0.4f).clip(RoundedCornerShape(50)).tap { if (enabled) onClick() }.padding(horizontal = 8.dp, vertical = 11.dp), contentAlignment = Alignment.Center) {
+        GText(text, size = 14f, sub = true, weight = FontWeight.Medium, maxLines = 1, align = TextAlign.Center)
+    }
+}
+
+/** Nền của thẻ hỏi và thẻ lỗi: một khung duy nhất, viền mảnh. */
+@Composable
+fun Modifier.askSurface(): Modifier {
+    val light = LocalGlass.current.light
+    val shape = RoundedCornerShape(24.dp)
+    return fillMaxWidth().clip(shape).background(if (light) Color(0xFCFFFFFF) else Color(0xF7101726)).border(1.dp, if (light) Color(0x1A0F172A) else Color(0x24FFFFFF), shape)
+        .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 8.dp)
+}
+
 /** Nút lựa chọn: đang chọn = nút cam, chưa chọn = viền mờ (.border bg-white/8). */
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {

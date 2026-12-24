@@ -17,10 +17,10 @@ struct ProblemCard: View {
 
     var body: some View {
         let p = pending.problem
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                LumiView(size: 64, light: look.scheme(over: app.wallpaper) == .light, mood: p.kind == .network || p.kind == .busy ? .curious : .ask)
-                VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                LumiView(size: 48, light: look.scheme(over: app.wallpaper) == .light, mood: p.kind == .network || p.kind == .busy ? .curious : .ask)
+                VStack(alignment: .leading, spacing: 3) {
                     Text(p.title).font(.headline)
                     Text(p.body).font(.subheadline).foregroundStyle(.secondary)
                 }
@@ -32,22 +32,21 @@ struct ProblemCard: View {
             if askingKey {
                 NewKeyForm(start: p.provider.isEmpty ? "groq" : p.provider) { app.retry(id) }
             } else if p.kind == .quota {
-                main("Thêm key khác") { askingKey = true }
+                Button("Thêm key khác") { askingKey = true }.buttonStyle(MainPill())
             } else {
-                main(pending.autoAt == nil ? "Gửi lại" : "Thử lại ngay") { app.retry(id) }
+                Button(pending.autoAt == nil ? "Gửi lại" : "Thử lại ngay") { app.retry(id) }.buttonStyle(MainPill())
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 0) {
                 if askingKey || p.kind == .quota {
-                    second("Gửi lại") { app.retry(id) }
+                    Button("Gửi lại") { app.retry(id) }
                 } else if p.kind == .busy || p.kind == .other {
-                    second("Thêm key khác") { askingKey = true }
+                    Button("Thêm key khác") { askingKey = true }
                 }
-                second("Để sau") { app.dismissProblem(id) }
+                Button("Để sau") { app.dismissProblem(id) }
             }
+            .buttonStyle(QuietPill())
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .replySurface(RoundedRectangle(cornerRadius: 24))
+        .askCard()
     }
 
     private func fact(_ name: String, _ value: String) -> some View {
@@ -57,27 +56,6 @@ struct ProblemCard: View {
             Text(value).fontWeight(.semibold).monospacedDigit()
         }
         .font(.subheadline)
-    }
-
-    private func main(_ text: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { MainLabel(text: text) }.buttonStyle(.plain)
-    }
-
-    private func second(_ text: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text).font(.subheadline.weight(.medium)).frame(maxWidth: .infinity).frame(height: 44)
-                .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 14)).contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-private struct MainLabel: View {
-    let text: String
-
-    var body: some View {
-        Text(text).font(.subheadline.weight(.bold)).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 48)
-            .background(Color.lumiDeep, in: RoundedRectangle(cornerRadius: 14)).contentShape(Rectangle())
     }
 }
 
@@ -107,8 +85,7 @@ private struct NewKeyForm: View {
                     if let p = Providers.guess(key: Providers.clean(key: t)) { provider = p }
                 }
             if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(.red) }
-            Button(action: check) { MainLabel(text: testing ? "Đang kiểm tra…" : "Kiểm tra key và gửi lại") }
-                .buttonStyle(.plain).disabled(testing || text.trimmed.isEmpty).opacity(testing || text.trimmed.isEmpty ? 0.5 : 1)
+            Button(testing ? "Đang kiểm tra…" : "Dùng key này", action: check).buttonStyle(MainPill()).disabled(testing || text.trimmed.isEmpty)
         }
     }
 
