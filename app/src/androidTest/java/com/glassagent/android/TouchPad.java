@@ -10,7 +10,8 @@ import android.widget.TextView;
  * Viết bằng Java vì tiến trình của gói kiểm thử không có thư viện Kotlin.
  */
 public class TouchPad extends Activity {
-    private int count;
+    /** Dùng chung cho cả tiến trình, vì mở lại từ biểu tượng có thể tạo màn hình mới. */
+    private static int count;
     private TextView label;
 
     @Override
