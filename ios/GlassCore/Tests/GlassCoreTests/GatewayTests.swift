@@ -43,13 +43,10 @@ final class GatewayTests: XCTestCase {
         let g = ai.gateway(KeyConfig(keys: ["groq": ["g1", "g2"]]))
         let r = try await ask(g)
         XCTAssertEqual(r.text, "xin chào")
-        XCTAssertEqual(ai.calls.map(\.key), ["g1", "g2"])
+        // Groq tính lượt theo từng model nên key g1 được thử thêm một model khác rồi mới tới g2.
+        XCTAssertEqual(ai.calls.map(\.key), ["g1", "g1", "g2"])
         _ = try await ask(g)
-        XCTAssertEqual(ai.calls.last?.key, "g2")
-        XCTAssertEqual(ai.calls.count, 3)
-        let h = await g.health[KeyRef(provider: "groq", key: "g1").id]
-        XCTAssertEqual(h?.status, .quota)
-        XCTAssertEqual(h?.cooldownUntil, 1040)
+        XCTAssertEqual(ai.calls.map(\.key), ["g1", "g1", "g2", "g2"])
     }
 
     func testRetiredModelIsReplaced() async throws {
@@ -89,8 +86,8 @@ final class GatewayTests: XCTestCase {
     func testImagesOnlyGoToVisionProviders() async throws {
         let ai = FakeAI()
         ai.respond = { _ in (200, FakeAI.gemini("một con mèo"), [:]) }
-        let g = ai.gateway(KeyConfig(keys: ["groq": ["g1"], "gemini": ["k"]]))
-        let r = try await g.complete(preferred: "openai/gpt-oss-120b", ChatRequest(turns: [ChatTurn(.user, "ảnh gì", images: ["QUJD"])]))
+        let g = ai.gateway(KeyConfig(keys: ["deepseek": ["d1"], "gemini": ["k"]]))
+        let r = try await g.complete(preferred: "deepseek-flash", ChatRequest(turns: [ChatTurn(.user, "ảnh gì", images: ["QUJD"])]))
         XCTAssertEqual(r.text, "một con mèo")
         XCTAssertEqual(ai.calls.map(\.key), ["k"])
     }

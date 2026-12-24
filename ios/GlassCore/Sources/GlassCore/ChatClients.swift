@@ -57,14 +57,21 @@ public struct ChatRequest: Sendable {
     public var json: Bool
     /// Gói hội thoại vào 8.000 token theo từng hãng.
     public var fit: Bool
+    /// Loại việc để chọn model (xem ModelQuota); nil thì tự suy ra.
+    public var kind: ModelQuota.Work?
 
-    public init(turns: [ChatTurn], system: String? = nil, web: Bool = false, think: Bool = false, json: Bool = false, fit: Bool = false) {
+    var work: ModelQuota.Work { kind ?? (think ? .deep : json ? .step : .chat) }
+
+    public init(
+        turns: [ChatTurn], system: String? = nil, web: Bool = false, think: Bool = false, json: Bool = false, fit: Bool = false, kind: ModelQuota.Work? = nil
+    ) {
         self.turns = turns
         self.system = system
         self.web = web
         self.think = think
         self.json = json
         self.fit = fit
+        self.kind = kind
     }
 }
 
@@ -74,6 +81,7 @@ enum ChatClients {
     static let anthropic = "https://api.anthropic.com/v1"
     static let deepseek = "https://api.deepseek.com"
     static let groq = "https://api.groq.com/openai/v1"
+    static let openrouter = "https://openrouter.ai/api/v1"
     static let empty = "(Mô hình không trả về nội dung)"
 
     static func headers(_ provider: String, _ key: String) -> [String: String] {
@@ -93,14 +101,16 @@ enum ChatClients {
         }
         switch provider {
         case "gemini":
-            var body: JSONObject = ["contents": turns.map { t in
+            // Gemma nhận lời dặn chung trong tin đầu và không có chế độ JSON, giống cách gọi của PC.
+            let gemma = model.hasPrefix("gemma")
+            var body: JSONObject = ["contents": turns.enumerated().map { i, t in
                 [
                     "role": t.role == .assistant ? "model" : "user",
-                    "parts": (t.text.isEmpty ? [] : [["text": t.text]]) + t.images.map { ["inline_data": ["mime_type": "image/jpeg", "data": $0]] as JSONObject },
+                    "parts": (gemma && i == 0 && !system.isEmpty ? [["text": system]] : []) + (t.text.isEmpty ? [] : [["text": t.text]]) + t.images.map { ["inline_data": ["mime_type": "image/jpeg", "data": $0]] as JSONObject },
                 ] as JSONObject
             }]
-            if !system.isEmpty { body["systemInstruction"] = ["parts": [["text": system]]] }
-            if request.json { body["generationConfig"] = ["responseMimeType": "application/json"] }
+            if !gemma && !system.isEmpty { body["systemInstruction"] = ["parts": [["text": system]]] }
+            if !gemma && request.json { body["generationConfig"] = ["responseMimeType": "application/json"] }
             if request.web { body["tools"] = [["google_search": JSONObject()]] }
             return geminiReply(try await post("\(gemini)/models/\(model):generateContent", body))
         case "anthropic":
@@ -123,12 +133,18 @@ enum ChatClients {
             return Reply(text: text.isEmpty ? empty : text, thinking: thinking.isEmpty ? nil : thinking)
         default:
             var messages: [JSONObject] = system.isEmpty ? [] : [["role": "system", "content": system]]
-            messages += turns.map { ["role": $0.role.rawValue, "content": $0.text.isEmpty ? "(ảnh)" : $0.text] }
+            let sees = ModelQuota.canSee(provider, model)
+            messages += turns.map { t in
+                let text = t.text.isEmpty ? "(ảnh)" : t.text
+                if !sees || t.images.isEmpty { return ["role": t.role.rawValue, "content": text] }
+                let images = t.images.map { ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + $0]] as JSONObject }
+                return ["role": t.role.rawValue, "content": [["type": "text", "text": text] as JSONObject] + images]
+            }
             var body: JSONObject = ["model": model, "messages": messages]
             // DeepSeek bật suy luận mặc định, phải tắt rõ ràng để trả lời nhanh và rẻ.
             if provider == "deepseek" { body["thinking"] = ["type": request.think ? "enabled" : "disabled"] }
             if request.json { body["response_format"] = ["type": "json_object"] }
-            let res = try await post((provider == "deepseek" ? deepseek : groq) + "/chat/completions", body)
+            let res = try await post((["deepseek": deepseek, "openrouter": openrouter][provider] ?? groq) + "/chat/completions", body)
             let msg = res.list("choices").first?.obj("message") ?? [:]
             let text = msg.str("content").trimmed
             let thinking = msg.str("reasoning_content", msg.str("reasoning")).trimmed
@@ -156,7 +172,7 @@ public enum LiveModels {
     static func fetch(_ send: HTTPSend, provider: String, key: String) async throws -> [String] {
         let h = ChatClients.headers(provider, key)
         let base = ["gemini": ChatClients.gemini + "/models?pageSize=200", "anthropic": ChatClients.anthropic + "/models?limit=100",
-                    "deepseek": ChatClients.deepseek + "/models"][provider] ?? ChatClients.groq + "/models"
+                    "deepseek": ChatClients.deepseek + "/models", "openrouter": ChatClients.openrouter + "/models"][provider] ?? ChatClients.groq + "/models"
         let res = try await Http.json(send, Http.request(base, headers: h))
         if provider == "gemini" {
             return res.list("models").filter { m in
@@ -164,7 +180,9 @@ public enum LiveModels {
                 return methods.isEmpty || methods.contains("generateContent")
             }.map { $0.str("name").replacingOccurrences(of: "models/", with: "") }
         }
-        return res.list("data").map { $0.str("id") }.filter { !$0.isEmpty }
+        let ids = res.list("data").map { $0.str("id") }.filter { !$0.isEmpty }
+        // Danh sách của OpenRouter có hàng trăm model trả phí, điện thoại chỉ hiện model miễn phí.
+        return provider == "openrouter" ? ids.filter { $0.hasSuffix(":free") || $0 == ModelQuota.openRouterAny } : ids
     }
 
     private static let notChat = [
@@ -179,9 +197,13 @@ public enum LiveModels {
     /// Ưu tiên model cài sẵn còn sống, rồi model trò chuyện phù hợp đầu tiên.
     static func pick(_ provider: String, from ids: [String], broken: String = "") -> String? {
         let usable = ids.filter { $0 != broken && isChat($0) }
+        // Ưu tiên model nhẹ, đừng tốn 20 lượt mỗi ngày của model Gemini mạnh cho việc kiểm tra key.
+        for tier in ["lite", "small", "strong"] {
+            if let m = ModelQuota.of(provider).first(where: { $0.tier == tier && usable.contains($0.id) }) { return m.id }
+        }
         if let m = Providers.models(provider).first(where: { usable.contains($0.id) }) { return m.id }
         let hints = ["anthropic": ["sonnet", "haiku", "opus"], "gemini": ["flash", "hydrogen", "helium", "neon", "pro"],
-                     "deepseek": ["flash", "chat", "pro"]][provider] ?? ["gpt-oss", "qwen", "llama"]
+                     "deepseek": ["flash", "chat", "pro"], "openrouter": [ModelQuota.openRouterAny, "glm", "nemotron", "gemma", "qwen"]][provider] ?? ["gpt-oss", "qwen", "llama"]
         for h in hints { if let m = usable.first(where: { $0.contains(h) }) { return m } }
         return usable.first
     }

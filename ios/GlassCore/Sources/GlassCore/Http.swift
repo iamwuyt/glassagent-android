@@ -7,12 +7,15 @@ public struct ApiError: Error, Equatable {
     public let code: Int
     public let detail: String
     /// Số giây hãng yêu cầu chờ; nil nếu không có.
-    public let retryAfter: Double?
+    public var retryAfter: Double?
+    /// Nội dung lỗi gần như nguyên vẹn: Gemini ghi loại hạn mức và số giây phải chờ ở phần cuối.
+    public let body: String
 
-    public init(code: Int, detail: String, retryAfter: Double? = nil) {
+    public init(code: Int, detail: String, retryAfter: Double? = nil, body: String? = nil) {
         self.code = code
         self.detail = detail
         self.retryAfter = retryAfter
+        self.body = body ?? detail
     }
 
     private func has(_ s: String) -> Bool { detail.range(of: s, options: .caseInsensitive) != nil }
@@ -121,7 +124,7 @@ public enum Http {
         let (data, code, headers) = try await send(req)
         guard (200..<300).contains(code) else {
             let raw = String(decoding: data, as: UTF8.self)
-            throw ApiError(code: code, detail: errorMessage(raw), retryAfter: retryAfter(header: headers["retry-after"], body: raw))
+            throw ApiError(code: code, detail: errorMessage(raw), retryAfter: retryAfter(header: headers["retry-after"], body: raw), body: String(raw.prefix(8000)))
         }
         guard let o = Json.object(data) else { throw ApiError(code: code, detail: "Phản hồi không phải JSON") }
         return o

@@ -152,6 +152,16 @@ public struct Attempt: Equatable, Sendable {
     public var model: String
     public let key: KeyRef
     public let role: String
+    /// Chặng thử, xem `ModelQuota.Step`.
+    var stage = 0
+    /// Model do người dùng tự chọn: không áp bảng miễn phí, chỉ nghỉ khi hãng báo.
+    var picked = false
+    /// Lần thử này có tìm Google.
+    var web = false
+
+    init(provider: String, model: String, key: KeyRef, role: String) {
+        (self.provider, self.model, self.key, self.role) = (provider, model, key, role)
+    }
 }
 
 public enum KeyRouter {
@@ -162,6 +172,7 @@ public enum KeyRouter {
 
     static func model(_ provider: String, preferred: String, health: KeyHealth?) -> String {
         if !preferred.isEmpty, Providers.providerOf(preferred) == provider { return preferred }
+        if let auto = ModelQuota.auto[provider] { return auto }
         if let m = health?.model, !m.isEmpty { return m }
         return Providers.models(provider)[0].id
     }
@@ -204,6 +215,40 @@ public enum KeyRouter {
         return list.enumerated()
             .map { ($0.offset, health[$0.element.key.id]?.rank(now) ?? 0, $0.element) }
             .sorted { ($0.1, $0.0) < ($1.1, $1.0) }.map { $0.2 }
+    }
+
+    /// Mỗi key Gemini, Groq, OpenRouter được thử lần lượt nhiều model theo loại việc. Model người dùng tự chọn luôn
+    /// đứng trước; "Tự xoay key" tắt thì chỉ dùng đúng model đó. Hết lượt tìm Google thì các lần thử không tìm web
+    /// đứng cuối. `image`: có ảnh nên chỉ thử model đọc được ảnh. `live`: model miễn phí OpenRouter đang có.
+    static func spread(
+        _ plan: [Attempt], kind: ModelQuota.Work, sizes: (String) -> Int, web: Bool, image: Bool, rotate: Bool, live: [String],
+        spent: (KeyRef, String) -> Int
+    ) -> [Attempt] {
+        var out: [Attempt] = []
+        for a in plan {
+            guard let auto = ModelQuota.auto[a.provider] else {
+                if !image || ModelQuota.canSee(a.provider, a.model) { out.append(a) }
+                continue
+            }
+            func add(_ model: String, _ stage: Int, picked: Bool, web: Bool) {
+                var b = a
+                (b.model, b.stage, b.picked, b.web) = (model, stage, picked, web)
+                out.append(b)
+            }
+            let google = web && a.provider == "gemini", picked = a.model != auto
+            // Danh sách model miễn phí của OpenRouter đổi thường xuyên, nên bỏ model không còn trong danh sách đã tải.
+            let only = a.provider == "openrouter" && !live.isEmpty ? Set(live + [ModelQuota.openRouterAny]) : nil
+            for search in google ? [true, false] : [false] {
+                let late = google && !search ? 3 : 0
+                if picked && (!image || ModelQuota.canSee(a.provider, a.model)) { add(a.model, late, picked: true, web: search) }
+                if picked && !rotate { continue }
+                for s in ModelQuota.ladder(a.provider, kind, tokens: sizes(a.provider), web: search, image: image, spent: { spent(a.key, $0) })
+                where s.model != a.model && only?.contains(s.model) != false {
+                    add(s.model, late + s.stage, picked: false, web: search)
+                }
+            }
+        }
+        return out.enumerated().sorted { ($0.element.stage, $0.offset) < ($1.element.stage, $1.offset) }.map(\.element)
     }
 }
 

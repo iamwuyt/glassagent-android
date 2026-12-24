@@ -120,8 +120,10 @@ struct Settings: Codable, Equatable {
     var lumiEyes = LumiEyes.auto
     /// Màu giao diện. Bản trước Lumi chưa có mục này.
     var look = Look.light
-    var chatModel = "gemini-4-hydrogen"
-    var agentModel = "gemini-4-hydrogen"
+    var chatModel = "gemini-auto"
+    var agentModel = "gemini-auto"
+    /// Bản trước 24/12/2026 tự đặt gemini-4-hydrogen và chưa có mục này.
+    var autoModels = true
     var imageModel = ImageMaker.models[0]
     var imageRatio = ImageMaker.ratios[0].0
     var imageStyle = ImageMaker.styles[0]
@@ -263,6 +265,10 @@ final class AppModel {
             loaded.theme = .white
             loaded.speakReplies = false
         }
+        if !Disk.has("settings", key: "autoModels") {
+            if loaded.chatModel == "gemini-4-hydrogen" { loaded.chatModel = "gemini-auto" }
+            if loaded.agentModel == "gemini-4-hydrogen" { loaded.agentModel = "gemini-auto" }
+        }
         settings = loaded
         habits = Disk.load("habits", as: PersonalHabits.self) ?? PersonalHabits()
         keys = Keychain.load("keys", as: [String: [String]].self) ?? [:]
@@ -275,6 +281,10 @@ final class AppModel {
         if holdHint { settings.holdHints += 1 }
         Disk.save("settings", settings) // giữ deviceKey cố định từ lần mở đầu tiên
         LumiDrawing.eyes = settings.lumiEyes
+        let used = Disk.load("quota", as: Data.self), free = liveModels["openrouter"] ?? []
+        Task { [gateway] in
+            await gateway.remember(used, liveFree: free) { d in Task { @MainActor in Disk.save("quota", d) } }
+        }
         pushConfig()
         Task { [weak self] in
             while !Task.isCancelled {
@@ -438,7 +448,7 @@ final class AppModel {
     func models(_ provider: String) -> [String] {
         let builtIn = Providers.models(provider).map(\.id)
         guard let live = liveModels[provider], !live.isEmpty else { return builtIn }
-        return builtIn.filter(live.contains) + live.filter { !builtIn.contains($0) }
+        return builtIn.filter { ModelQuota.isAuto($0) || live.contains($0) } + live.filter { !builtIn.contains($0) }
     }
 
     // MARK: Cuộc trò chuyện
@@ -906,7 +916,7 @@ final class AppModel {
             // Câu trả lời đã lưu không còn mã trang, nên đưa trang đang có vào để AI sửa tiếp.
             let page = (current.id == id ? current : conversations.first { $0.id == id })?.html
             let system = WebPage.system + (page.map { "\n\nTrang hiện tại, hãy sửa trên trang này:\n```html\n\($0)\n```" } ?? "")
-            r = try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: q.turns, system: system, web: s.web, think: s.think))
+            r = try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: q.turns, system: system, web: s.web, think: s.think, kind: .deep))
         default:
             r = try await McpTalk.answer(Self.chatSystem, q.turns, tools: await mcp.hub.tools, run: { [self] call in
                 try await McpTalk.run(call, on: mcp.hub) { await self.allowTool($0, in: id) }
