@@ -12,7 +12,7 @@ import UserNotifications
 enum SettingsPage: String, Hashable {
     case model, keys, roles
     case link, access, safety, assistant
-    case look, wallpaper, greetings, sound, skills, habits, log
+    case look, wallpaper, greetings, sound, skills, mcp, habits, log
     case guide, bugs, update
 
     var title: String {
@@ -29,6 +29,7 @@ enum SettingsPage: String, Hashable {
         case .greetings: return "Câu chào"
         case .sound: return "Âm thanh"
         case .skills: return "Kĩ Năng"
+        case .mcp: return "Cổng kết nối MCP"
         case .habits: return "Lumi đã học"
         case .log: return "Nhật ký"
         case .guide: return "Hướng dẫn"
@@ -75,6 +76,7 @@ struct SettingsView: View {
         case .greetings: GreetingsPage()
         case .sound: SoundPage()
         case .skills: SkillsPage { dismiss() }
+        case .mcp: McpPage()
         case .habits: HabitsPage()
         case .log: LogPage()
         case .guide: GuideList()
@@ -110,6 +112,7 @@ private struct PageList: View {
 
     var body: some View {
         let keys = app.config.allKeys.count
+        let tools = app.mcp.servers.reduce(0) { $0 + $1.tools.count }
         let skills = link.playbooks.count + link.skills.values.reduce(0) { $0 + $1.count }
         SettingsList {
             Section {
@@ -125,6 +128,7 @@ private struct PageList: View {
             Section {
                 PageRow(page: .look, value: app.settings.look.label)
                 PageRow(page: .skills, value: skills == 0 ? "" : "\(skills)")
+                PageRow(page: .mcp, value: tools == 0 ? "" : "\(tools) công cụ")
                 PageRow(page: .habits)
                 PageRow(page: .log)
             }
@@ -146,12 +150,10 @@ private struct SkillsPage: View {
 
     var body: some View {
         let phones = link.peers.filter { !(link.skills[$0.id] ?? []).isEmpty }
+        let learned = link.playbooks.filter(\.learned), flows = link.playbooks.filter { !$0.learned }
         SettingsList {
-            if !link.playbooks.isEmpty {
-                Section(link.name(of: "pc")) {
-                    ForEach(link.playbooks) { p in item(p.title) { link.command("", to: "pc", playbook: p) } }
-                }
-            }
+            if !learned.isEmpty { Section("Kĩ Năng máy tính") { ForEach(learned) { p in item(p.title) { link.command("", to: "pc", playbook: p) } } } }
+            if !flows.isEmpty { Section("Quy trình máy tính") { ForEach(flows) { p in item(p.title) { link.command("", to: "pc", playbook: p) } } } }
             ForEach(phones) { p in
                 Section(p.name) {
                     ForEach(link.skills[p.id] ?? []) { s in item(s.name) { link.command("", to: p.id, skill: s) } }
@@ -634,11 +636,7 @@ private struct AssistantPage: View {
                     Text("“Hey Siri, hỏi GlassAgent”: hỏi hoặc nhờ việc, Siri đọc kết quả.")
                     Text("“Hey Siri, bảo máy tính bằng GlassAgent”: ra lệnh cho máy tính.")
                 }
-                Fold("Nút Tác vụ") { Text("Mở Cài đặt iPhone, chọn Nút Tác vụ, vuốt tới Phím tắt, chọn “Mở trợ lý” của GlassAgent.") }
-                Fold("Chạm vào mặt sau") {
-                    Text("1. Trong ứng dụng Phím tắt, tạo phím tắt có “Mở trợ lý GlassAgent”.")
-                    Text("2. Mở Cài đặt iPhone, Trợ năng, Cảm ứng, Chạm vào mặt sau rồi chọn phím tắt đó.")
-                }
+                NavigationLink("Gọi Lumi nhanh", value: "call")
                 Fold("Câu nói mẫu") {
                     Text("Trên máy tính mở Chrome tìm giá vàng hôm nay")
                     Text("Nhắc tôi uống thuốc lúc 9 giờ tối")

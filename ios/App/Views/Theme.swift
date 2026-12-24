@@ -410,7 +410,7 @@ extension View {
     }
 
     func glassList() -> some View { modifier(GlassList()) }
-    fileprivate func plainRows() -> some View { listRowBackground(Color.clear).listRowSeparator(.hidden).textCase(nil) }
+    func plainRows() -> some View { listRowBackground(Color.clear).listRowSeparator(.hidden).textCase(nil) }
     func barSurface() -> some View { modifier(BarSurface()) }
     func replySurface<S: Shape>(_ shape: S) -> some View { modifier(ReplySurface(shape: shape)) }
 }

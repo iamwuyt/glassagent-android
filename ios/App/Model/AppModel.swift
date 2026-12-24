@@ -248,6 +248,7 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var local = LocalRunner(app: self)
     @ObservationIgnored private(set) lazy var bugs = BugModel(app: self)
     @ObservationIgnored private(set) lazy var talk = TalkModel(app: self)
+    @ObservationIgnored private(set) lazy var mcp = McpModel(app: self)
     @ObservationIgnored private var jobs: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var retries: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var emptying: Task<Void, Never>?
@@ -518,15 +519,37 @@ final class AppModel {
             settings.target = "pc"
             start(.device)
         case "clip":
-            skipWelcome()
-            Task {
-                // App vừa mở thì chờ nối lại rồi mới gửi.
-                _ = await link.waitOnline(seconds: 8)
-                run(chip: "gửi clipboard sang máy tính")
-            }
+            sendClipboardToPc()
         case "shortcut": local.finished(url)
         default: break
         }
+    }
+
+    func sendClipboardToPc() {
+        skipWelcome()
+        Task {
+            // App vừa mở thì chờ nối lại rồi mới gửi.
+            _ = await link.waitOnline(seconds: 8)
+            run(chip: "gửi clipboard sang máy tính")
+        }
+    }
+
+    /// Việc gọi từ Trung tâm điều khiển, màn hình khóa, Phím tắt giọng nói. Trả về câu để Siri đọc.
+    func quick(_ job: QuickCall.Job) async -> String {
+        guard job == .stop else {
+            skipWelcome()
+            assistant.forPc = job == .pc
+            // Khung trợ lý mở ra là tự nghe; đang mở sẵn thì nghe lại từ đầu.
+            if showAssistant { assistant.listen() } else { showAssistant = true }
+            return ""
+        }
+        let here = !busyIds.isEmpty || showAssistant, away = link.runs.contains { !$0.state.finished }
+        busyIds.forEach(halt)
+        showAssistant = false
+        let sent = await link.stopRuns()
+        sounds.sfx("reject_cancel")
+        if away { return sent ? "Đã dừng." : "Chưa kết nối được với máy tính nên chưa dừng được việc ở đó." }
+        return here ? "Đã dừng." : "Lumi đang rảnh, không có việc nào để dừng."
     }
 
     func start(_ mode: Mode) {
@@ -885,7 +908,11 @@ final class AppModel {
             let system = WebPage.system + (page.map { "\n\nTrang hiện tại, hãy sửa trên trang này:\n```html\n\($0)\n```" } ?? "")
             r = try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: q.turns, system: system, web: s.web, think: s.think))
         default:
-            r = try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: q.turns, system: Self.chatSystem, web: s.web, think: s.think, fit: true))
+            r = try await McpTalk.answer(Self.chatSystem, q.turns, tools: await mcp.hub.tools, run: { [self] call in
+                try await McpTalk.run(call, on: mcp.hub) { await self.allowTool($0, in: id) }
+            }, ask: { [gateway] system, turns in
+                try await gateway.complete(preferred: s.chatModel, ChatRequest(turns: turns, system: system, web: s.web, think: s.think, fit: true))
+            })
         }
         var answer = Message(id: answerId, fromUser: false, text: r.text)
         answer.thinking = r.thinking
@@ -897,6 +924,12 @@ final class AppModel {
             if let html, !Task.isCancelled { edit(id) { $0.html = html } }
         }
         return answer
+    }
+
+    /// Công cụ MCP Tầng Cam: hỏi trên thẻ, app đang ẩn thì báo ra màn hình khóa.
+    private func allowTool(_ what: String, in id: UUID) async -> Bool {
+        if settings.notify { Notifier.post("Lumi cần bạn duyệt", what, open: id) }
+        return await local.ask.allowed(.init(text: what))
     }
 
     private func draw(_ q: Question, _ answerId: UUID) async throws -> Message {

@@ -330,6 +330,13 @@ final class LocalRunner {
         return Reply(text: "Độ sáng đang ở \(want)%.")
     }
 
+    /// Bật đèn pin nếu đang tắt, tắt nếu đang bật.
+    func flipTorch() -> Reply {
+        let on = AVCaptureDevice.default(for: .video)?.isTorchActive == true
+        guard let m = actions?.match(on ? "tắt đèn pin" : "bật đèn pin") else { return .fail("Máy này không có đèn pin.") }
+        return torch(m)
+    }
+
     private func torch(_ m: LocalMatch) -> Reply {
         guard let cam = AVCaptureDevice.default(for: .video), cam.hasTorch else { return .fail("Máy này không có đèn pin.") }
         do {

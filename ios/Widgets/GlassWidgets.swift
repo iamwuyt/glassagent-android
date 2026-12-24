@@ -10,6 +10,11 @@ struct GlassWidgets: WidgetBundle {
         LumiWidget()
         TalkWidget()
         PcRemoteWidget()
+        if #available(iOS 18.0, *) {
+            CallLumiControl()
+            PcCommandControl()
+            StopLumiControl()
+        }
     }
 }
 

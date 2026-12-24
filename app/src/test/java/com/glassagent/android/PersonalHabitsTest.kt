@@ -152,7 +152,7 @@ class PersonalHabitsTest : LocalDevice() {
     // ---------- Trung tâm Hướng dẫn ----------
     @Test fun guideIsCompleteAndEveryLinkOpensAPage() {
         val guide = Welcome.guide(ctx)
-        assertEquals(listOf("lumi", "quick", "safety", "lan", "tips", "fix"), guide.map { it.id })
+        assertEquals(listOf("lumi", "quick", "call", "skills", "safety", "lan", "tips", "fix"), guide.map { it.id })
         val raw = ctx.assets.open("guide.json").bufferedReader().use { it.readText() }
         assertFalse(raw.any { it in "&\u2014\u2013" || Character.getType(it) == Character.OTHER_SYMBOL.toInt() || it.isSurrogate() })
         for (s in guide) {
@@ -164,7 +164,7 @@ class PersonalHabitsTest : LocalDevice() {
             mapOf(
                 "look" to SettingsPage.LOOK, "sound" to SettingsPage.LOOK, "assist" to SettingsPage.ASSIST, "habits" to SettingsPage.HABITS,
                 "safety" to SettingsPage.SAFETY, "link" to SettingsPage.DEVICES, "access" to SettingsPage.ACCESS, "model" to SettingsPage.KEYS,
-                "log" to SettingsPage.LOG, "bugs" to SettingsPage.BUGS,
+                "skills" to SettingsPage.SKILLS, "mcp" to SettingsPage.MCP, "log" to SettingsPage.LOG, "bugs" to SettingsPage.BUGS,
             ), tabs,
         )
     }}

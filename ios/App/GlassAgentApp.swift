@@ -11,6 +11,8 @@ struct GlassAgentApp: App {
         Demo.applyIfAsked()
         #endif
         _ = AppModel.shared.link
+        _ = AppModel.shared.mcp
+        QuickCall.perform = { await AppModel.shared.quick($0) }
         Notifier.start()
         _ = PowerWatch.shared
     }

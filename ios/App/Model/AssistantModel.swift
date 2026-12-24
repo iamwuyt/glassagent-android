@@ -29,6 +29,8 @@ final class AssistantModel {
     /// Ảnh kèm câu trả lời, như mã QR vừa tạo.
     private(set) var picture: String?
     private(set) var level: Float = 0
+    /// Mở bằng nút Điều khiển PC: mọi câu nói đều giao thẳng cho máy tính.
+    var forPc = false
     /// Đang thiếu quyền, cần nút mở Cài đặt iPhone.
     private(set) var needsPermission = false
 
@@ -121,6 +123,7 @@ final class AssistantModel {
         reply = ""
         picture = nil
         waiting = nil
+        forPc = false
     }
 
     private func fail(_ text: String) {
@@ -181,7 +184,8 @@ final class AssistantModel {
         picture = nil
         phase = .thinking
         job = Task {
-            let o = await perform(text, allowRemote: true) { [weak self] in self?.askAloud($0, about: text) }
+            let o: Outcome
+            if forPc { o = await order(text) } else { o = await perform(text, allowRemote: true) { [weak self] in self?.askAloud($0, about: text) } }
             guard !Task.isCancelled else { return }
             if let c = o.command, o.ok {
                 // Kết quả có thể đã về trước khi tới đây.
@@ -200,6 +204,12 @@ final class AssistantModel {
                 show(o.text, ok: o.ok || o.stopped)
             }
         }
+    }
+
+    /// App vừa mở thì chờ nối lại rồi mới giao.
+    private func order(_ text: String) async -> Outcome {
+        _ = await app.link.waitOnline(seconds: 8)
+        return await act(.remote(.pc, command: text), allowRemote: true)
     }
 
     private func show(_ text: String, ok: Bool) {
