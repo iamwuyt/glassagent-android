@@ -800,7 +800,7 @@ object AgentRuntime {
             // "Mất Wi-Fi" là đang có rồi mất: bắt đầu bằng dữ liệu di động thì không tính.
             // Trợ lý giọng nói hay dùng lúc ra ngoài: chạy được bằng dữ liệu di động và khi pin yếu.
             // Quy trình có sẵn chỉ chạy một việc ngắn, và có việc chính là tắt Wi-Fi hoặc bật tiết kiệm pin.
-            AppState.lowBattery.value && !req.voice && !guided, 
+            AppState.lowBattery.value && !req.voice && !guided,
             AppState.wifiLost.value && !req.voice && !guided && SmartStopMonitor.snapshot(ctx, "", 0).wifiConnected, AppState.captcha.value, req.targetLimit,
         )
         say(sessionId, "Bắt đầu: ${req.label}")
@@ -867,6 +867,7 @@ object AgentRuntime {
             if (if (pkg.isNotEmpty()) top == pkg else top != null && top != ctx.packageName) break
         }
         waitStable(svc, 3000L)
+        if (svc.currentPackage() == ctx.packageName) throw RunStop("Không mở được ứng dụng đã ghi nên chưa bấm gì. Hãy mở sẵn ứng dụng đó rồi chạy lại.", false)
     }
 
     private fun checkStop(ctx: Context, svc: GlassAccessibilityService, cfg: StopConfig) {

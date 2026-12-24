@@ -141,6 +141,16 @@ class AutoClickTest : LocalDevice() {
         assertFalse(AgentRuntime.ui.value.running)
     }
 
+    /** Ứng dụng đã ghi bị gỡ và GlassAgent vẫn ở trước: thà dừng còn hơn bấm bừa vào chính mình. */
+    @Test fun autoClickNeverTapsGlassAgentItself() {
+        AppState.upsertSkill(recorded(SkillStep(1, "tap", xRatio = 0.5, yRatio = 0.5)).copy(appPackage = "com.da.go"))
+        idle()
+        AgentRuntime.startCurrentScript(ctx, sid)
+        until("dừng lại") { phoneLives(); !AgentRuntime.ui.value.running }
+        until("báo lý do") { "Không mở được ứng dụng đã ghi" in words() }
+        assertTrue(taps.isEmpty())
+    }
+
     @Test fun missingRightsShowACardInsteadOfNothing() {
         grant(false)
         AgentRuntime.startRecording(ctx)

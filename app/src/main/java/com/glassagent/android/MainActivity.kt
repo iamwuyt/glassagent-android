@@ -93,6 +93,7 @@ private const val ONE_HAND = 0.3f
 
 class MainActivity : ComponentActivity() {
     private var streamer: RemoteMicCamStreamer? = null
+    private val stepBack: () -> Unit = { moveTaskToBack(true) }
 
     private var imageCb: ((Uri?) -> Unit)? = null
     private var mediaCb: ((List<Uri>) -> Unit)? = null
@@ -164,7 +165,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         streamer = RemoteMicCamStreamer(this)
-        AppForeground.leave = { moveTaskToBack(true) }
+        AppForeground.leave = stepBack
 
         Pickers.pickImage = { cb -> imageCb = cb; imageLauncher.launch("image/*") }
         Pickers.pickMedia = { cb ->
@@ -310,6 +311,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         streamer?.stopAll()
+        if (AppForeground.leave === stepBack) AppForeground.leave = null
         super.onDestroy()
     }
 
