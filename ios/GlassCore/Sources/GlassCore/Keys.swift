@@ -217,11 +217,11 @@ public enum KeyRouter {
             .sorted { ($0.1, $0.0) < ($1.1, $1.0) }.map { $0.2 }
     }
 
-    /// Mỗi key Gemini, Groq, OpenRouter được thử lần lượt nhiều model theo loại việc. Model người dùng tự chọn luôn
-    /// đứng trước; "Tự xoay key" tắt thì chỉ dùng đúng model đó. Hết lượt tìm Google thì các lần thử không tìm web
+    /// Mỗi key Gemini, Groq, OpenRouter được thử lần lượt nhiều model theo loại việc, kể cả khi tắt đổi key. Model người
+    /// dùng tự chọn đứng trước, trừ khi `ModelQuota.savesPicked`. Hết lượt tìm Google thì các lần thử không tìm web
     /// đứng cuối. `image`: có ảnh nên chỉ thử model đọc được ảnh. `live`: model miễn phí OpenRouter đang có.
     static func spread(
-        _ plan: [Attempt], kind: ModelQuota.Work, sizes: (String) -> Int, web: Bool, image: Bool, rotate: Bool, live: [String],
+        _ plan: [Attempt], kind: ModelQuota.Work, sizes: (String) -> Int, web: Bool, image: Bool, live: [String],
         spent: (KeyRef, String) -> Int
     ) -> [Attempt] {
         var out: [Attempt] = []
@@ -235,15 +235,14 @@ public enum KeyRouter {
                 (b.model, b.stage, b.picked, b.web) = (model, stage, picked, web)
                 out.append(b)
             }
-            let google = web && a.provider == "gemini", picked = a.model != auto
+            let google = web && a.provider == "gemini", picked = a.model != auto && !ModelQuota.savesPicked(a.provider, kind, a.model)
             // Danh sách model miễn phí của OpenRouter đổi thường xuyên, nên bỏ model không còn trong danh sách đã tải.
             let only = a.provider == "openrouter" && !live.isEmpty ? Set(live + [ModelQuota.openRouterAny]) : nil
             for search in google ? [true, false] : [false] {
                 let late = google && !search ? 3 : 0
                 if picked && (!image || ModelQuota.canSee(a.provider, a.model)) { add(a.model, late, picked: true, web: search) }
-                if picked && !rotate { continue }
                 for s in ModelQuota.ladder(a.provider, kind, tokens: sizes(a.provider), web: search, image: image, spent: { spent(a.key, $0) })
-                where s.model != a.model && only?.contains(s.model) != false {
+                where !(picked && s.model == a.model) && only?.contains(s.model) != false {
                     add(s.model, late + s.stage, picked: false, web: search)
                 }
             }

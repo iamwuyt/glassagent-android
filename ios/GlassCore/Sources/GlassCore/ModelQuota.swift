@@ -8,6 +8,8 @@ import Foundation
 ///   OpenRouter từ https://openrouter.ai/docs/api_reference/limits.
 /// - Gemini: việc khó dùng model mạnh trước, từng bước của Agent dùng Flash-Lite trước, việc vặt dùng Gemma trước.
 ///   Groq và OpenRouter có số lượt như nhau ở mọi model nên luôn dùng model tốt trước, trừ việc vặt.
+/// - Trò chuyện đi từ model nhẹ lên mạnh theo độ khó của câu (Quýt chọn): câu dễ (`quick`) Gemma, câu vừa (`mid`) Flash-Lite,
+///   câu khó hoặc bật suy nghĩ kĩ (`hard`) theo `hardOrder`. Groq là 20B, Qwen, 120B. `chatKind` đoán độ khó ngay tại máy.
 /// - Lượt đếm tại máy chỉ để chọn model còn chỗ. Hãng báo hết thì tin hãng: nghỉ đúng thời gian được báo, hoặc tới lúc
 ///   sang ngày mới (Gemini: 0 giờ theo giờ Thái Bình Dương, OpenRouter: 0 giờ UTC).
 ///
@@ -25,7 +27,15 @@ public struct ModelQuota: Sendable {
     }
 
     /// Loại việc.
-    public enum Work: String, Sendable { case deep, chat, step, quick }
+    public enum Work: String, Sendable { case deep, chat, plan, step, tap, quick, mid, hard }
+
+    /// Việc khó: Flash đời thấp trước, không được mới tới Helium và Hydrogen.
+    private static let hardOrder = ["gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen"]
+    /// Model lập kế hoạch của Groq; bấm nút chừa lại ngần này lượt mỗi ngày của nó.
+    private static let groqPlanner = "openai/gpt-oss-120b", planReserve = 20
+    private static let agent: Set<Work> = [.plan, .step, .tap]
+    /// Model mạnh theo `hardOrder`, không cần chừa lượt vì chỉ việc khó mới gọi tới trước.
+    private static let rising: Set<Work> = agent.union([.quick, .mid, .hard])
 
     /// Chặng 0 thử ngay trên key này, 1 sau khi các key khác đã thử, 2 là model máy đếm đã đủ lượt trong ngày.
     struct Step: Equatable { let model: String, stage: Int }
@@ -96,23 +106,61 @@ public struct ModelQuota: Sendable {
         }
     }
 
-    private static func order(_ provider: String, _ kind: Work) -> [String] {
-        if kind == .quick { return ["small", "lite", "strong"] }
+    /// Model miễn phí có ít lượt mỗi ngày, nên việc từng bước không dồn vào model mạnh của Gemini hay một model Groq người dùng
+    /// chọn mà theo thang.
+    static func savesPicked(_ provider: String, _ kind: Work, _ model: String) -> Bool {
+        agent.contains(kind) && (provider == "gemini" ? hardOrder.contains(model) : provider == "groq" && find(provider, model) != nil)
+    }
+
+    private static let hardWords = "phan tich|chung minh|ke hoach|chien luoc|lap trinh|thuat toan|code|debug|sua loi|bai toan|giai bai|phuong trinh|" +
+        "toi uu|nghien cuu|chuyen sau|danh gia|uu nhuoc diem|suy luan|tung buoc"
+    private static let someWords = "viet bai|viet cho|viet mot|viet doan|viet thu|viet email|viet lai|soan|dich|tom tat|giai thich|vi sao|tai sao|so sanh|" +
+        "khac nhau|huong dan|lam sao|the nao|cach|goi y|tu van|liet ke|danh sach|y tuong|nen"
+    private static let social = "cam on|ok|chao|tam biet|thanks"
+    /// Từ khóa chỉ tìm ở phần đầu (`askPart`), sau đó thường là nội dung tệp.
+    private static let followUp = 24, longText = 160, hugeText = 4000, askPart = 400
+
+    /// Độ khó của một câu; nil là câu nối tiếp thật ngắn như "chi tiết hơn".
+    private static func level(_ text: String) -> Work? {
+        let plain = LocalText.noTone(text).lowercased().replacingOccurrences(of: "[^a-z0-9]+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+        let head = String(plain.prefix(askPart)), count = plain.utf8.count
+        func has(_ words: String) -> Bool { head.range(of: "\\b(\(words))\\b", options: .regularExpression) != nil }
+        if text.contains("```") || count > hugeText || has(hardWords) { return .hard }
+        if count > longText || has(someWords) { return .mid }
+        return count > followUp || head.range(of: "^(\(social))\\b", options: .regularExpression) != nil ? .quick : nil
+    }
+
+    /// Độ khó của câu cuối trong `said` (các câu người dùng đã nhắn). Câu nối tiếp thật ngắn khó bằng câu trước.
+    public static func chatKind(_ said: [String], think: Bool = false) -> Work {
+        think ? .hard : said.reversed().lazy.compactMap(level).first ?? .quick
+    }
+
+    private static func order(_ provider: String, _ kind: Work, _ image: Bool) -> [String] {
+        // Nhóm small của OpenRouter là để hãng chọn bừa một model nên đứng sau cùng.
+        if (kind == .quick || kind == .mid) && provider == "openrouter" { return ["lite", "strong", "small"] }
+        if kind == .mid || kind == .quick && image && provider == "gemini" { return ["lite", "small", "strong"] }
+        if kind == .quick || kind == .tap && provider == "gemini" { return ["small", "lite", "strong"] }
+        if kind == .tap && provider == "groq" { return ["small", "strong", "lite"] }
         return kind == .step && provider == "gemini" ? ["lite", "small", "strong"] : ["strong", "lite", "small"]
     }
 
     /// Các model nên thử cho loại việc này, theo thứ tự.
     static func ladder(_ provider: String, _ kind: Work, tokens: Int, web: Bool = false, image: Bool = false, spent: (String) -> Int) -> [Step] {
-        let order = order(provider, kind)
+        let order = order(provider, kind, image)
         var first: [Step] = [], reserve: [Step] = [], tail: [Step] = [], full: [Step] = []
+        // Model không có trong thứ tự bước khó đứng nguyên chỗ (sắp xếp ổn định theo vị trí trong bảng).
+        let models = !rising.contains(kind) ? of(provider) : of(provider).enumerated().sorted {
+            (hardOrder.firstIndex(of: $0.element.id) ?? -1, $0.offset) < (hardOrder.firstIndex(of: $1.element.id) ?? -1, $1.offset)
+        }.map(\.element)
         for tier in order {
-            for m in of(provider) where m.tier == tier {
+            for m in models where m.tier == tier {
                 if image && !m.vision { continue }
                 if provider == "gemini" && tier == "small" && (web || tokens > gemmaMaxTokens) { continue }
                 // Gói miễn phí của Helium không có Google Search.
                 if web && m.id == "gemini-helium" { continue }
                 let used = spent(m.id)
-                if used >= m.rpd {
+                if used >= m.rpd - (kind == .tap && m.id == groqPlanner ? planReserve : 0) {
                     full.append(Step(model: m.id, stage: 2))
                 } else if tier == order.last {
                     tail.append(Step(model: m.id, stage: 1))

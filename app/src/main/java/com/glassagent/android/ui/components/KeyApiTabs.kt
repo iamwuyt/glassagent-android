@@ -35,6 +35,8 @@ import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.ModelCatalog
 import com.glassagent.android.ai.ModelQuota
 import com.glassagent.android.ai.ProviderRouter
+import com.glassagent.android.ai.QuotaReport
+import com.glassagent.android.ai.QuotaRow
 import com.glassagent.android.ai.SubAgentSlot
 import com.glassagent.android.data.AppKeySource
 import com.glassagent.android.data.AppState
@@ -43,6 +45,9 @@ import com.glassagent.android.ui.theme.LocalGlass
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val AmberC = Color(0xFFF59E0B)
 private val SlateC = Color(0xFF94A3B8)
@@ -65,7 +70,7 @@ internal fun runTest(k: KeyRef, model: String?): KeyTestResult {
     LlmGateway.limiter.record(k.id) // lượt kiểm tra cũng tính vào giới hạn mỗi phút
     LlmGateway.quota.forgetBlocks(k.ref) // người dùng muốn thử lại ngay
     val r = KeyTester.test(k.provider, k.key, model)
-    if (k.provider == "gemini" && r.ok) LlmGateway.quota.succeeded(k.id, r.modelTested)
+    if (r.ok) LlmGateway.quota.succeeded(k.ref, r.modelTested)
     val src = AppKeySource.instance
     if (src != null) {
         val now = System.currentTimeMillis()
@@ -234,6 +239,41 @@ fun KeysTab() {
     }
     PageRow(SettingsPage.ROLES, if (AppState.keyRolesEnabled.value) "Bật" else "Tắt")
 }
+
+/** Lượt đã dùng hôm nay của từng model, gộp mọi key cùng hãng. */
+@Composable
+fun QuotaTab() {
+    AppState.keysTick
+    AppState.keyHealthTick
+    val src = AppKeySource.instance ?: return
+    val now = System.currentTimeMillis()
+    val groups = QuotaReport.of(src, LlmGateway.quota, now)
+    if (groups.isEmpty()) GText("Chưa có key nào", size = 13.5f, sub = true)
+    groups.forEach { g ->
+        SCard(ProviderRouter.providerLabel(g.provider) + if (g.keys > 1) ", ${g.keys} key" else "", trailing = {
+            if (g.resetAt != null) GText("Có lượt mới lúc " + clockText(g.resetAt, now), size = 12.5f, sub = true, maxLines = 1)
+        }) {
+            g.shared?.let { QuotaLine("Mọi model miễn phí", it, now, g.resetAt) }
+            g.rows.filter { it.limit != null || it.used > 0 || it.restUntil > 0 }.forEach { QuotaLine(it.model, it, now, g.resetAt) }
+            if (g.shared == null && g.rows.isEmpty()) GText("Hôm nay chưa dùng", size = 13.5f, sub = true)
+        }
+    }
+}
+
+@Composable
+private fun QuotaLine(name: String, r: QuotaRow, now: Long, resetAt: Long?) {
+    val out = r.restUntil > now || r.limit != null && r.used >= r.limit
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Dot(if (out) AmberC else if (r.used > 0) EmeraldC else SlateC, 7)
+        GText(name.removeSuffix(":free").substringAfter('/'), Modifier.weight(1f), size = 14f, maxLines = 1)
+        // Nghỉ tới ngày mới thì dòng đầu nhóm đã ghi giờ.
+        val rest = if (r.restUntil > now && (resetAt == null || r.restUntil < resetAt - 60_000L)) "nghỉ tới " + clockText(r.restUntil, now) + " · " else ""
+        GText(rest + r.used + if (r.limit != null) "/${r.limit}" else " lượt", size = 13f, sub = true, maxLines = 1)
+    }
+}
+
+private fun clockText(at: Long, now: Long): String =
+    SimpleDateFormat(if (at - now < 60_000L) "HH:mm:ss" else "HH:mm", Locale.US).format(Date(at))
 
 private fun keyName(k: KeyRef, i: Int) = ProviderRouter.providerLabel(k.provider) + " " + (i + 1)
 

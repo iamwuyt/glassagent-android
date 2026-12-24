@@ -40,6 +40,15 @@ final class ModelQuotaTests: XCTestCase {
         }
     }
 
+    func testChatDifficultyMatchesPc() throws {
+        let cases = shared.list("chat")
+        XCTAssertGreaterThan(cases.count, 12)
+        for c in cases {
+            let said = try XCTUnwrap(c["said"] as? [String])
+            XCTAssertEqual(ModelQuota.chatKind(said, think: c.bool("think")).rawValue, c.str("want"), String((said.last ?? "").prefix(60)))
+        }
+    }
+
     func testErrorsAndMidnightMatchPc() throws {
         for e in shared.list("errors") {
             let body = e.str("body")
@@ -202,16 +211,16 @@ final class ModelQuotaTests: XCTestCase {
         XCTAssertEqual(back.model, "gemini-helium")
     }
 
-    func testPickedModelGoesFirstAndRotationOffKeepsIt() async throws {
+    func testPickedModelGoesFirstAndModelsRotateWithoutTheKeySwitch() async throws {
         let google = FakeGoogle()
         google.used("k1", "gemini-3.6-flash", 20)
         let r = try await ask(google.gateway(one()), "gemini-3.6-flash")
         XCTAssertEqual([google.calls[0], r.model], ["gemini-3.6-flash", "gemini-helium"])
         google.calls = []
-        do {
-            _ = try await ask(google.gateway(one(rotate: false)), "gemini-3.6-flash")
-            XCTFail("phải báo hết lượt")
-        } catch { XCTAssertEqual(google.calls, ["gemini-3.6-flash"]) }
+        let off = try await ask(google.gateway(one(rotate: false)), "gemini-3.6-flash")
+        XCTAssertEqual([google.calls[0], off.model], ["gemini-3.6-flash", "gemini-helium"])
+        let step = try await ask(google.gateway(one(rotate: false)), "gemini-4-hydrogen", .step)
+        XCTAssertEqual(step.model, "gemini-3.5-flash-lite")
         google.used("k1", "gemini-helium", 20)
         let auto = try await ask(google.gateway(one(rotate: false)))
         XCTAssertEqual(auto.model, "gemini-4-hydrogen")
@@ -258,7 +267,9 @@ final class ModelQuotaTests: XCTestCase {
         let google = FakeGoogle()
         _ = try await ask(google.gateway(one()), "gemma-4-31b-it", json: true)
         let b = try XCTUnwrap(google.bodies.last)
-        XCTAssertTrue(b["systemInstruction"] == nil && b["generationConfig"] == nil)
+        let config = b.obj("generationConfig") ?? [:]
+        XCTAssertTrue(b["systemInstruction"] == nil && config["responseMimeType"] == nil)
+        XCTAssertEqual(config.obj("thinkingConfig")?.str("thinkingLevel"), "minimal")
         XCTAssertEqual(b.list("contents").first?.list("parts").first?.str("text"), "sys")
     }
 
@@ -325,10 +336,8 @@ final class ModelQuotaTests: XCTestCase {
         XCTAssertEqual(parts.last?.obj("image_url")?.str("url"), "data:image/jpeg;base64,QUJD")
         let o = try await ask(ai.gateway(KeyConfig(keys: ["openrouter": ["x1"]])), images: ["QUJD"])
         XCTAssertEqual(o.model, "nvidia/nemotron-3.5-super-vl:free")
-        do {
-            _ = try await ask(ai.gateway(KeyConfig(keys: ["groq": ["x1"]], autoRotate: false)), "openai/gpt-oss-120b", images: ["QUJD"])
-            XCTFail("model này không đọc được ảnh")
-        } catch { XCTAssertTrue(friendly(error).contains("Đọc ảnh"), friendly(error)) }
+        let off = try await ask(ai.gateway(KeyConfig(keys: ["groq": ["x1"]], autoRotate: false)), "openai/gpt-oss-120b", images: ["QUJD"])
+        XCTAssertEqual(off.model, "qwen/qwen3.8-27b")
     }
 
     func testOpenRouterChangesAJammedModelAndStopsWhenTheAccountIsOut() async throws {

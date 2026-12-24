@@ -15,6 +15,8 @@ import com.glassagent.android.ai.MemoryKeySource
 import com.glassagent.android.ai.ModelCatalog
 import com.glassagent.android.ai.ModelQuota
 import com.glassagent.android.ai.ProviderRouter
+import com.glassagent.android.ai.QuotaRow
+import com.glassagent.android.ai.QuotaReport
 import com.glassagent.android.ai.Reply
 import java.io.File
 import java.time.Instant
@@ -42,6 +44,7 @@ class ModelQuotaTest {
 
     /** Máy chủ Google giả: đếm lượt theo từng cặp key, model và từ chối khi quá bảng. */
     private inner class FakeGoogle : Dispatcher() {
+        var silent = setOf<String>()
         val calls = ArrayList<String>()
         val refused = ArrayList<String>()
         val bodies = ArrayList<JSONObject>()
@@ -71,6 +74,7 @@ class ModelQuotaTest {
             val log = sent.getOrPut("$key|$model") { ArrayList() }
             val quota = "You exceeded your current quota, please check your plan and billing details. " + "x".repeat(400)
             return when {
+                model in silent -> MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.NO_RESPONSE)
                 key in badKeys -> error(400, "API key not valid. Please pass a valid API key.")
                 model in missing -> error(404, "models/$model is not found")
                 model in busy -> error(503, "The model is overloaded.")
@@ -139,6 +143,12 @@ class ModelQuotaTest {
     }
 
     @Test fun errorsAndMidnightMatchPc() {
+        val chats = shared.getJSONArray("chat")
+        for (i in 0 until chats.length()) {
+            val c = chats.getJSONObject(i)
+            val said = c.getJSONArray("said").toList().map { it.toString() }
+            assertEquals(said.lastOrNull()?.take(60), c.getString("want"), ModelQuota.chatKind(said, c.getBoolean("think")))
+        }
         val errors = shared.getJSONArray("errors")
         for (i in 0 until errors.length()) {
             val e = errors.getJSONObject(i)
@@ -231,15 +241,35 @@ class ModelQuotaTest {
         assertEquals("gemini-3.6-flash", google.calls.first())
     }
 
-    @Test fun rotationOffKeepsThePickedModelButAutoStillRotates() {
+    @Test fun agentStepsSaveThePickedStrongModelForHardMoments() {
+        val src = one(rotate = false)
+        val screen = "Nút Mua ngay ở giữa màn hình. ".repeat(300) // khoảng 3.000 token, như một màn hình thật
+        val used = (1..300).map { ask(src, "gemini-helium", kind = ModelQuota.TAP, json = true, text = screen).model.also { now += 3_000L } }
+        assertEquals("15 phút, 300 bước, không bị từ chối lượt nào", emptyList<String>(), google.refused)
+        assertEquals("dùng cả hai Gemma, dư mới sang Flash-Lite", listOf("gemma-4-31b-it", "gemma-4-26b-a4b-it"), used.distinct().take(2))
+        assertTrue(used.distinct().toString(), used.all { ModelQuota.tierOf("gemini", it) != "strong" })
+        val lite = used.indexOfFirst { "lite" in it }
+        assertTrue("sang phút sau quay lại Gemma", lite > 0 && "gemma-4-31b-it" in used.drop(lite))
+        assertEquals("nhìn ảnh thì dùng Flash-Lite", "gemini-3.5-flash-lite", ask(src, "gemini-helium", kind = ModelQuota.STEP).model)
+        assertEquals("gemini-helium", ask(src, "gemini-helium", kind = ModelQuota.DEEP).model)
+        for (m in GEMINI.filter { it.tier != "strong" }) google.missing.add(m.id)
+        assertEquals("hết model nhiều lượt thì theo thứ tự bước khó", "gemini-3-flash-preview", ask(src, "gemini-helium", kind = ModelQuota.STEP).model)
+    }
+
+    @Test fun aStuckStepClimbsFromGemmaToFlashLiteToStrong() {
+        val src = one()
+        val used = LinkedHashSet<String>()
+        repeat(7) {
+            used.add(LlmGateway.completeBlocking(ModelQuota.GEMINI_AUTO, listOf(ChatTurn("user", "x")), "sys", false, false, src, json = true, kind = ModelQuota.TAP, avoid = ModelQuota.outgrown(used)).model)
+        }
+        assertEquals(listOf("gemma-4-31b-it", "gemini-3.5-flash-lite") + ModelQuota.HARD_ORDER, used.toList())
+    }
+
+    @Test fun changingModelsInsideAKeyDoesNotNeedTheKeySwitch() {
         google.sent["k1|gemini-3.6-flash"] = ArrayList(List(20) { now - 3_600_000L })
         google.sent["k1|gemini-helium"] = ArrayList(List(20) { now - 3_600_000L })
-        try {
-            ask(one(rotate = false), "gemini-3.6-flash")
-            fail("phải báo hết lượt")
-        } catch (e: AllProvidersFailedException) {
-            assertEquals(listOf("gemini-3.6-flash"), google.calls)
-        }
+        assertEquals("gemini-4-hydrogen", ask(one(rotate = false), "gemini-3.6-flash").model)
+        assertEquals("gemini-3.6-flash", google.calls.first())
         assertEquals("gemini-4-hydrogen", ask(one(rotate = false)).model)
     }
 
@@ -415,6 +445,83 @@ class ModelQuotaTest {
         } finally {
             ModelCatalog.cached = { emptyList() }
         }
+    }
+
+    @Test fun modelThatDidNotHelpGoesLast() {
+        val src = one()
+        fun step(vararg avoid: String) = LlmGateway.completeBlocking(
+            ModelQuota.GEMINI_AUTO, listOf(ChatTurn("user", "x")), "sys", false, false, src, json = true, kind = ModelQuota.DEEP, avoid = avoid.toSet(),
+        ).model
+        assertEquals("gemini-helium", step())
+        assertEquals("gemini-3.8-flash", step("gemini-helium", "gemini-4-hydrogen"))
+        assertEquals("tránh hết thì vẫn phải trả lời", "gemini-helium", step(*GEMINI.map { it.id }.toTypedArray()))
+        // Model người dùng tự chọn cũng nhường khi nó đang làm kẹt.
+        assertEquals("gemini-helium", LlmGateway.completeBlocking(
+            "gemini-3.6-flash", listOf(ChatTurn("user", "x")), "sys", false, false, src, kind = ModelQuota.DEEP, avoid = setOf("gemini-3.6-flash"),
+        ).model)
+    }
+
+    @Test fun silentModelIsReplacedButADeadNetworkDoesNotTryTheWholeTable() {
+        val src = one()
+        google.silent = setOf("gemini-helium")
+        Http.briefWaitSec = 1
+        try {
+            assertEquals("gemini-4-hydrogen", ask(src, kind = ModelQuota.DEEP, json = true).model)
+            now += 60_000
+            google.calls.clear()
+            google.silent = GEMINI.map { it.id }.toSet()
+            try {
+                ask(src, kind = ModelQuota.DEEP, json = true)
+                fail("phải báo mất kết nối")
+            } catch (e: AllProvidersFailedException) {
+                assertEquals(AiProblem.Kind.NETWORK, AiProblem.of(e, now).kind)
+            }
+            assertEquals(2, google.calls.size)
+        } finally {
+            Http.briefWaitSec = 60
+        }
+    }
+
+    @Test fun reportShowsUsedModelsLimitsAndRests() {
+        val src = MemoryKeySource(mapOf("gemini" to listOf("k1", "k2"), "deepseek" to listOf("d1")))
+        google.sent["k1|gemini-helium"] = ArrayList(List(20) { now - 3_600_000L })
+        google.sent["k2|gemini-helium"] = ArrayList(List(20) { now - 3_600_000L })
+        repeat(3) { ask(src, kind = ModelQuota.DEEP) }
+        val g = QuotaReport.of(src, LlmGateway.quota, now)
+        assertEquals(listOf("gemini", "deepseek"), g.map { it.provider })
+        assertEquals(3, g[0].used)
+        val helium = g[0].rows.first { it.model == "gemini-helium" }
+        assertEquals(listOf(0, 40), listOf(helium.used, helium.limit))
+        assertEquals("k2 chưa hỏi Helium lần nào nên chưa báo nghỉ", 0L, helium.restUntil)
+        val alone = QuotaReport.of(one(), LlmGateway.quota, now).single()
+        assertEquals(alone.resetAt, alone.rows.first { it.model == "gemini-helium" }.restUntil)
+        assertEquals(3, g[0].rows.first { it.model == "gemini-4-hydrogen" }.used)
+        assertEquals(emptyList<QuotaRow>(), g[1].rows)
+        assertEquals(0L, LlmGateway.untilFree(ModelQuota.GEMINI_AUTO, src))
+        assertEquals(null, LlmGateway.untilFree(ModelQuota.GEMINI_AUTO, MemoryKeySource(emptyMap())))
+    }
+
+    @Test fun reportKeepsOpenRouterAccountAndEachModel() {
+        val src = compat("openrouter")
+        repeat(2) { ask(src) }
+        val g = QuotaReport.of(src, LlmGateway.quota, now).single()
+        assertEquals(listOf(2, 50), listOf(g.shared!!.used, g.shared!!.limit))
+        assertEquals(listOf("z-ai/glm-5.3:free" to 2), g.rows.filter { it.used > 0 }.map { it.model to it.used })
+    }
+
+    @Test fun groqAgentFollowsItsOwnOrder() {
+        val src = compat("groq")
+        fun next(kind: String, image: Boolean = false) = LlmGateway.completeBlocking(
+            "openai/gpt-oss-120b", listOf(ChatTurn("user", "x", if (image) listOf("QUJD") else emptyList())), "sys", false, false, src, vision = image, kind = kind,
+        ).model
+        assertEquals("openai/gpt-oss-120b", next(ModelQuota.PLAN))
+        assertEquals("qwen/qwen3.8-27b", next(ModelQuota.STEP, image = true))
+        assertEquals("openai/gpt-oss-20b", next(ModelQuota.TAP))
+        LlmGateway.quota.note("groq:" + src.allKeys().single().ref.substringAfter(':'), "openai/gpt-oss-20b", 6500)
+        assertEquals("hết token phút này", "openai/gpt-oss-120b", next(ModelQuota.TAP))
+        now += 61_000
+        assertEquals("openai/gpt-oss-20b", next(ModelQuota.TAP))
+        assertEquals("groq", LlmGateway.leads("openai/gpt-oss-120b", src))
     }
 
     @Test fun openRouterKeyAndModelsAreRecognised() {

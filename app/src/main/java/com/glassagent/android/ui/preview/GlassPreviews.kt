@@ -45,6 +45,7 @@ import com.glassagent.android.ai.AllProvidersFailedException
 import com.glassagent.android.ai.ApiException
 import com.glassagent.android.ai.KeyRef
 import com.glassagent.android.ai.KeySlots
+import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.SubAgentSlot
 import com.glassagent.android.assist.AssistPanel
 import com.glassagent.android.assist.Assistant
@@ -616,6 +617,22 @@ fun PreviewSettingsList(look: Pair<String, String> = "light" to "white") = Glass
 
 @Composable
 fun PreviewSettingsPage(page: SettingsPage, look: Pair<String, String> = "light" to "white") = GlassPreviewScreen(Mode.CHAT, settingsPage = page, look = look)
+
+/** Key đã chạy việc cả buổi: vài model nghỉ, vài model còn lượt. */
+@Composable
+fun PreviewQuota() = GlassPreviewScreen(Mode.CHAT, settingsPage = SettingsPage.QUOTA) {
+    fun used(provider: String, model: String, times: Int) = AppState.keys.keys(provider).forEach { k ->
+        repeat(times) { LlmGateway.quota.succeeded(KeyRef(provider, k).ref, model) }
+    }
+    if (AppState.keys.keys("gemini").isEmpty()) AppState.keys.add("gemini", "gemini-xem-truoc-1")
+    LlmGateway.quota.clear()
+    used("gemini", "gemini-helium", 20)
+    used("gemini", "gemini-3.5-flash-lite", 64)
+    used("gemini", "gemma-4-31b-it", 212)
+    used("gemini", "gemma-4-26b-a4b-it", 180)
+    used("groq", "openai/gpt-oss-120b", 31)
+    AppState.keys.keys("gemini").forEach { LlmGateway.quota.blockUntilTomorrow(KeyRef("gemini", it).ref, "gemini-helium") }
+}
 
 /** Một máy chủ nối thẳng, một máy chủ đang nối trên máy tính. */
 @Composable

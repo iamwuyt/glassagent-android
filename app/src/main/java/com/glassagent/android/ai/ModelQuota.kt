@@ -2,9 +2,11 @@ package com.glassagent.android.ai
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.Locale
 
 /**
  * Xoay giữa các model trong cùng một key miễn phí (Gemini, Groq, OpenRouter) để công việc không bị ngắt quãng.
@@ -13,8 +15,14 @@ import java.time.ZoneOffset
  * OpenRouter tính chung mọi model miễn phí của tài khoản, nên đổi model chỉ giúp khi model đó đang nghẽn ở hãng gốc.
  * - Bảng [MODELS]: Gemini chép từ các ảnh Quýt gửi ngày 24/12/2026, Groq từ https://console.groq.com/docs/rate-limits,
  *   OpenRouter từ https://openrouter.ai/docs/api_reference/limits.
- * - Gemini: việc khó dùng model mạnh trước, từng bước của Agent dùng Flash-Lite trước, việc vặt dùng Gemma trước.
- *   Groq và OpenRouter có số lượt như nhau ở mọi model nên luôn dùng model tốt trước, trừ việc vặt.
+ * - Gemini: việc khó dùng model mạnh trước. Bước của Agent chỉ đọc chữ ([TAP]) và việc vặt dùng hai model Gemma trước,
+ *   bước cần nhìn ảnh ([STEP]) dùng Flash-Lite trước. Model mạnh chỉ có 20 lượt mỗi ngày nên để dành lúc khó:
+ *   lập kế hoạch ([PLAN]) hoặc bước đang kẹt, theo thứ tự [HARD_ORDER] Quýt chọn.
+ * - Trò chuyện đi từ model nhẹ lên mạnh theo độ khó của câu (Quýt chọn): câu dễ ([QUICK]) Gemma, câu vừa ([MID])
+ *   Flash-Lite, câu khó hoặc bật suy nghĩ kĩ ([HARD]) theo [HARD_ORDER]. Groq là 20B, Qwen, 120B. [chatKind] đoán độ khó
+ *   ngay tại máy, không tốn lượt gọi.
+ * - Groq khi chạy Agent (Quýt chọn): lập kế hoạch 120B, nhìn ảnh Qwen, bấm nút 20B rồi 120B. Các việc khác của Groq và mọi
+ *   việc của OpenRouter dùng model tốt trước, trừ việc vặt, vì model nào cũng có số lượt như nhau.
  * - Lượt đếm tại máy chỉ để chọn model còn chỗ. Hãng báo hết thì tin hãng: nghỉ đúng thời gian được báo, hoặc tới lúc
  *   sang ngày mới (Gemini: 0 giờ theo giờ Thái Bình Dương, OpenRouter: 0 giờ UTC).
  *
@@ -68,6 +76,13 @@ class ModelQuota(private val clock: () -> Long) {
     fun spent(key: String, model: String): Int =
         spent[counter(key, model)]?.takeIf { it.first == quotaDay(providerOf(key), clock()) }?.second ?: 0
 
+    /** Các model key này đã dùng hôm nay và số lượt của từng model. */
+    @Synchronized
+    fun usage(key: String): Map<String, Int> {
+        val day = quotaDay(providerOf(key), clock())
+        return spent.filter { (k, v) -> k.startsWith("$key|") && !k.endsWith("|*") && v.first == day }.entries.associate { it.key.substringAfter('|') to it.value.second }
+    }
+
     /** Số mili giây model này còn phải nghỉ theo lời hãng. */
     @Synchronized
     fun blockedFor(key: String, model: String): Long = ((blocked["$key|$model"] ?: 0L) - clock()).coerceAtLeast(0L)
@@ -102,7 +117,11 @@ class ModelQuota(private val clock: () -> Long) {
 
     @Synchronized
     fun succeeded(key: String, model: String) {
-        spent[counter(key, model)] = quotaDay(providerOf(key), clock()) to spent(key, model) + 1
+        val day = quotaDay(providerOf(key), clock())
+        spent[counter(key, model)] = day to spent(key, model) + 1
+        // OpenRouter tính chung mọi model, nên ghi thêm lượt của riêng model này để người dùng xem.
+        val own = "$key|$model"
+        if (counter(key, model) != own) spent[own] = day to (spent[own]?.takeIf { it.first == day }?.second ?: 0) + 1
         blocked.remove("$key|$model")
         save()
     }
@@ -182,8 +201,19 @@ class ModelQuota(private val clock: () -> Long) {
 
         const val DEEP = "deep"
         const val CHAT = "chat"
+        const val PLAN = "plan"
         const val STEP = "step"
+        const val TAP = "tap"
         const val QUICK = "quick"
+        const val MID = "mid"
+        const val HARD = "hard"
+        private val AGENT = listOf(PLAN, STEP, TAP)
+
+        /** Model mạnh theo [HARD_ORDER], không cần chừa lượt vì chỉ việc khó mới gọi tới trước. */
+        private val RISING = AGENT + listOf(QUICK, MID, HARD)
+
+        /** Việc khó: Flash đời thấp trước, không được mới tới Helium và Hydrogen. */
+        val HARD_ORDER = listOf("gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen")
 
         /** Trò chuyện chừa lại ngần này lượt mỗi ngày của từng model mạnh cho việc khó. */
         private const val CHAT_RESERVE = 5
@@ -225,6 +255,28 @@ class ModelQuota(private val clock: () -> Long) {
 
         private fun providerOf(key: String): String = key.substringBefore(':')
 
+        /** Gỡ rối trên Groq luôn hỏi model này, sau khi model nhìn ảnh đã mô tả màn hình. */
+        const val GROQ_PLANNER = "openai/gpt-oss-120b"
+
+        /** Bấm nút trên Groq chừa lại ngần này lượt mỗi ngày của model lập kế hoạch. */
+        private const val PLAN_RESERVE = 20
+
+        /** Model miễn phí có ít lượt mỗi ngày, nên Agent không dồn mọi bước vào model mạnh của Gemini hay một model Groq người dùng chọn mà theo thang. */
+        fun savesPicked(provider: String, kind: String, model: String): Boolean =
+            kind in AGENT && if (provider == "gemini") model in HARD_ORDER else provider == "groq" && find(provider, model) != null
+
+        /** Các model không nên hỏi tiếp khi [used] chưa làm được việc: model nhẹ thì bỏ cả nhóm và nhóm kém hơn. */
+        fun outgrown(used: Set<String>): Set<String> {
+            val weak = MODELS.filter { it.id in used }.flatMap { m ->
+                when (m.tier) {
+                    "small" -> listOf("small")
+                    "lite" -> listOf("small", "lite")
+                    else -> emptyList()
+                }.map { m.provider to it }
+            }
+            return used + MODELS.filter { it.provider to it.tier in weak }.map { it.id }
+        }
+
         fun tierOf(provider: String, model: String): String = find(provider, model)?.tier ?: "strong"
 
         /** Model này đọc được ảnh. Model lạ của Groq coi như không, vì Groq chỉ có một model đọc ảnh. */
@@ -234,8 +286,47 @@ class ModelQuota(private val clock: () -> Long) {
             else -> false
         }
 
-        private fun order(provider: String, kind: String): List<String> = when {
-            kind == QUICK -> listOf("small", "lite", "strong")
+        private val hardWords = Regex(
+            "\\b(" + "phan tich|chung minh|ke hoach|chien luoc|lap trinh|thuat toan|code|debug|sua loi|bai toan|giai bai|phuong trinh|" +
+                "toi uu|nghien cuu|chuyen sau|danh gia|uu nhuoc diem|suy luan|tung buoc" + ")\\b",
+        )
+        private val someWords = Regex(
+            "\\b(" + "viet bai|viet cho|viet mot|viet doan|viet thu|viet email|viet lai|soan|dich|tom tat|giai thich|vi sao|tai sao|so sanh|" +
+                "khac nhau|huong dan|lam sao|the nao|cach|goi y|tu van|liet ke|danh sach|y tuong|nen" + ")\\b",
+        )
+        private val social = Regex("^(cam on|ok|chao|tam biet|thanks)\\b")
+        private val marks = Regex("\\p{Mn}+")
+        private val junk = Regex("[^a-z0-9]+")
+        private const val FOLLOW_UP = 24
+        private const val LONG_TEXT = 160
+        private const val HUGE_TEXT = 4000
+
+        /** Từ khóa chỉ tìm ở phần đầu, sau đó thường là nội dung tệp. */
+        private const val ASK_PART = 400
+
+        /** Độ khó của một câu; null là câu nối tiếp thật ngắn như "chi tiết hơn". */
+        private fun level(text: String): String? {
+            val flat = Normalizer.normalize(text.lowercase(Locale.ROOT).replace('đ', 'd'), Normalizer.Form.NFD).replace(marks, "")
+            val plain = flat.replace(junk, " ").trim()
+            val head = plain.take(ASK_PART)
+            return when {
+                "```" in text || plain.length > HUGE_TEXT || hardWords.containsMatchIn(head) -> HARD
+                plain.length > LONG_TEXT || someWords.containsMatchIn(head) -> MID
+                plain.length > FOLLOW_UP || social.containsMatchIn(plain) -> QUICK
+                else -> null
+            }
+        }
+
+        /** Độ khó của câu cuối trong [said] (các câu người dùng đã nhắn). Câu nối tiếp thật ngắn khó bằng câu trước. */
+        fun chatKind(said: List<String>, think: Boolean = false): String =
+            if (think) HARD else said.asReversed().firstNotNullOfOrNull { level(it) } ?: QUICK
+
+        private fun order(provider: String, kind: String, image: Boolean): List<String> = when {
+            // Nhóm small của OpenRouter là để hãng chọn bừa một model nên đứng sau cùng.
+            (kind == QUICK || kind == MID) && provider == "openrouter" -> listOf("lite", "strong", "small")
+            kind == MID || kind == QUICK && image && provider == "gemini" -> listOf("lite", "small", "strong")
+            kind == QUICK || kind == TAP && provider == "gemini" -> listOf("small", "lite", "strong")
+            kind == TAP && provider == "groq" -> listOf("small", "strong", "lite")
             kind == STEP && provider == "gemini" -> listOf("lite", "small", "strong")
             else -> listOf("strong", "lite", "small")
         }
@@ -244,21 +335,22 @@ class ModelQuota(private val clock: () -> Long) {
         fun ladder(
             provider: String, kind: String, tokens: Int, web: Boolean = false, image: Boolean = false, spent: (String) -> Int,
         ): List<Step> {
-            val order = order(provider, kind)
+            val order = order(provider, kind, image)
             val first = ArrayList<Step>()
             val reserve = ArrayList<Step>()
             val tail = ArrayList<Step>()
             val full = ArrayList<Step>()
-            for (tier in order) for (m in modelsOf(provider).filter { it.tier == tier }) {
+            val models = modelsOf(provider).let { all -> if (kind in RISING) all.sortedBy { HARD_ORDER.indexOf(it.id) } else all }
+            for (tier in order) for (m in models.filter { it.tier == tier }) {
                 if (image && !m.vision) continue
                 if (provider == "gemini" && tier == "small" && (web || tokens > GEMMA_MAX_TOKENS)) continue
                 // Gói miễn phí của Helium không có Google Search.
                 if (web && m.id == "gemini-helium") continue
                 val used = spent(m.id)
                 when {
-                    used >= m.rpd -> full.add(Step(m.id, 2))
+                    used >= m.rpd - (if (kind == TAP && m.id == GROQ_PLANNER) PLAN_RESERVE else 0) -> full.add(Step(m.id, 2))
                     tier == order.last() -> tail.add(Step(m.id, 1))
-                    kind !in listOf(DEEP, STEP, QUICK) && tier == "strong" && used >= m.rpd - CHAT_RESERVE -> reserve.add(Step(m.id, 0))
+                    kind != DEEP && kind !in RISING && tier == "strong" && used >= m.rpd - CHAT_RESERVE -> reserve.add(Step(m.id, 0))
                     else -> first.add(Step(m.id, 0))
                 }
             }

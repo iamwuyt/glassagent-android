@@ -9,7 +9,7 @@ object OpenAICompatClient {
      * @param deepseekThinking chỉ dùng cho DeepSeek: model mới bật suy luận mặc định, nên phải tắt rõ ràng
      *   khi người dùng không bật "Suy nghĩ" để trả lời nhanh và rẻ. null = không gửi tham số (Groq, OpenRouter).
      * @param images gửi kèm ảnh, chỉ bật với model đọc được ảnh.
-     * @param retryBusy xem [Http.postJson].
+     * @param retryBusy, waitSec xem [Http.postJson].
      */
     fun chat(
         url: String,
@@ -21,6 +21,7 @@ object OpenAICompatClient {
         json: Boolean = false,
         images: Boolean = false,
         retryBusy: Boolean = true,
+        waitSec: Long? = null,
     ): Reply {
         val msgs = JSONArray()
         if (!system.isNullOrBlank()) msgs.put(JSONObject().put("role", "system").put("content", system))
@@ -38,7 +39,7 @@ object OpenAICompatClient {
             body.put("thinking", JSONObject().put("type", if (deepseekThinking) "enabled" else "disabled"))
         }
         if (json) body.put("response_format", JSONObject().put("type", "json_object"))
-        val res = Http.postJson(url, mapOf("Authorization" to "Bearer $key"), body, retryBusy)
+        val res = Http.postJson(url, mapOf("Authorization" to "Bearer $key"), body, retryBusy, waitSec)
         val msg = res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")
         val text = msg?.optString("content", "")?.takeIf { it != "null" }?.trim() ?: ""
         // DeepSeek trả "reasoning_content", Groq (gpt-oss, qwen) trả "reasoning".

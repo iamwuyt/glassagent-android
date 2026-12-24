@@ -40,9 +40,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.ProviderRouter
+import com.glassagent.android.ai.QuotaReport
 import com.glassagent.android.bridge.PcBridge
 import com.glassagent.android.bug.BugReports
+import com.glassagent.android.data.AppKeySource
 import com.glassagent.android.data.AppState
 import com.glassagent.android.data.GlassMode
 import com.glassagent.android.data.SettingsPage
@@ -98,6 +101,7 @@ private fun Pages() {
                 SettingsPage.LIST -> PageList()
                 SettingsPage.MODEL -> ModelTab()
                 SettingsPage.KEYS -> KeysTab()
+                SettingsPage.QUOTA -> QuotaTab()
                 SettingsPage.ROLES -> KeyModeTab()
                 SettingsPage.DEVICES -> PcTab()
                 SettingsPage.ACCESS -> PermTab()
@@ -129,6 +133,9 @@ private fun PageList() {
     val missing = rights(ctx).count { !it.ok }
     PageRow(SettingsPage.MODEL, ProviderRouter.modelLabel(AppState.roleChat.value))
     PageRow(SettingsPage.KEYS, if (keys == 0) "Chưa có" else "$keys")
+    AppState.keyHealthTick
+    val used = AppKeySource.instance?.let { src -> QuotaReport.of(src, LlmGateway.quota).sumOf { it.used } } ?: 0
+    PageRow(SettingsPage.QUOTA, "$used lượt hôm nay")
     Spacer(Modifier.height(20.dp))
     PageRow(
         SettingsPage.DEVICES, if (PcBridge.connected) PcBridge.pcName else if (PcBridge.wanted) "Đang nối lại" else "",

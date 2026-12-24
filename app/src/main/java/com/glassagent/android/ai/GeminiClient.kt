@@ -10,6 +10,7 @@ object GeminiClient {
 
     fun chat(
         key: String, model: String, turns: List<ChatTurn>, system: String?, web: Boolean, json: Boolean = false, retryBusy: Boolean = true,
+        waitSec: Long? = null,
     ): Reply {
         // Gemma nhận lời dặn chung trong tin đầu và không có chế độ JSON, giống cách gọi của PC.
         val gemma = model.startsWith("gemma")
@@ -33,7 +34,7 @@ object GeminiClient {
         }
         if (json && !gemma) body.put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
         if (web) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
-        val res = Http.postJson(BASE + model + ":generateContent", mapOf("x-goog-api-key" to key), body, retryBusy)
+        val res = Http.postJson(BASE + model + ":generateContent", mapOf("x-goog-api-key" to key), body, retryBusy, waitSec)
         val cand = res.optJSONArray("candidates")?.optJSONObject(0)
         val parts = cand?.optJSONObject("content")?.optJSONArray("parts")
         val sb = StringBuilder()

@@ -50,6 +50,8 @@ object RunLog {
         /** Điểm chạm theo tỷ lệ 0 đến 1; âm = bước không chạm vào đâu. */
         val x: Float = -1f,
         val y: Float = -1f,
+        /** Model AI đã quyết định bước này; trống = bước không cần AI. */
+        val model: String = "",
     )
 
     data class Run(
@@ -79,13 +81,13 @@ object RunLog {
 
     fun add(
         step: String, action: String, ok: Boolean, ms: Long, note: String = "", shot: Bitmap? = null,
-        tier: Tier = Tier.GREEN, x: Float = -1f, y: Float = -1f,
+        tier: Tier = Tier.GREEN, x: Float = -1f, y: Float = -1f, model: String = "",
     ) {
         val r = current ?: return
         val small = shot?.let { thumb(it) }
         synchronized(r) {
             val n = (r.entries.lastOrNull()?.n ?: 0) + 1
-            r.entries.add(Entry(System.currentTimeMillis(), step, action, ok, ms, note.take(200), small, tier, n, x, y))
+            r.entries.add(Entry(System.currentTimeMillis(), step, action, ok, ms, note.take(200), small, tier, n, x, y, model))
             if (r.entries.size > MAX_ENTRIES) r.entries.subList(0, MAX_ENTRIES / 2).clear()
         }
         changed.update { it + 1 }
@@ -148,6 +150,7 @@ object RunLog {
                 val o = JSONObject().put("time", e.t).put("step", e.step).put("action", e.action).put("ok", e.ok)
                     .put("ms", e.ms).put("note", e.note).put("tier", e.tier.key).put("n", e.n)
                 if (e.x >= 0) o.put("x", e.x.toDouble()).put("y", e.y.toDouble())
+                if (e.model.isNotEmpty()) o.put("model", e.model)
                 if (e.thumb != null) o.put("thumbJpegBase64", e.thumb)
                 a.put(o)
             }
@@ -165,7 +168,7 @@ object RunLog {
                 Entry(
                     e.optLong("time"), e.optString("step"), e.optString("action"), e.optBoolean("ok", true), e.optLong("ms"), e.optString("note"),
                     e.optString("thumbJpegBase64").ifEmpty { null }, Tier.of(e.optString("tier")), e.optInt("n", i + 1),
-                    e.optDouble("x", -1.0).toFloat(), e.optDouble("y", -1.0).toFloat(),
+                    e.optDouble("x", -1.0).toFloat(), e.optDouble("y", -1.0).toFloat(), e.optString("model"),
                 )
             },
             o.optString("sessionId"),
@@ -180,6 +183,10 @@ object RunLog {
             r.entries.count { !it.ok }.let { if (it > 0) "$it bước không thành công" else "" }, r.summary,
         ).filter { it.isNotBlank() }.joinToString("\n")
     }
+
+    /** Các model đã làm việc này và số bước của từng model, nhiều nhất trước. */
+    fun models(r: Run): String = r.entries.filter { it.model.isNotEmpty() }.groupingBy { it.model }.eachCount()
+        .entries.sortedByDescending { it.value }.joinToString(", ") { "${it.key} ${it.value} bước" }
 
     fun duration(r: Run, now: Long = System.currentTimeMillis()): String {
         val s = ((if (r.endedAt > 0) r.endedAt else now) - r.startedAt).coerceAtLeast(0) / 1000
