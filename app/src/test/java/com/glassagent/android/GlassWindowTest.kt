@@ -68,6 +68,8 @@ class GlassWindowTest {
             override fun allow() = Unit
             override fun always() = Unit
             override fun deny() = Unit
+            override fun chat(open: Boolean) = Unit
+            override fun send(text: String) = Unit
         }
         val bar = MiniBarView(ctx, none)
         val w = FloatWindow(ctx, bar) {}

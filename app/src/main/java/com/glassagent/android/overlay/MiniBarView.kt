@@ -5,10 +5,15 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.InputType
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.animation.DecelerateInterpolator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -30,6 +35,10 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         fun allow()
         fun always()
         fun deny()
+
+        /** Ô chat vừa mở hoặc đóng: cửa sổ cần nhận bàn phím khi mở và trả lại khi đóng. */
+        fun chat(open: Boolean)
+        fun send(text: String)
     }
 
     val orb = LumiOrbView(ctx)
@@ -42,6 +51,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
     private val wave = HarmonicWaveView(ctx)
     private val read = label(10.5f, bold = true)
     private val pause = icon(R.drawable.ic_bar_pause, "Tạm dừng") { on.togglePause() }
+    private val chat = icon(R.drawable.ic_bar_chat, "Nhắn thêm cho Lumi") { openChat(!chatting) }
     private val glass = icon(R.drawable.ic_bar_glass, "Đổi màu kính") { on.nextGlass() }
     private val stop = icon(R.drawable.ic_bar_stop, "Dừng") { on.stop() }
     private val ask = column()
@@ -49,15 +59,29 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
     private val allow = answer { on.allow() }
     private val always = answer { on.always() }
     private val deny = answer { on.deny() }
+    private val write = LinearLayout(ctx)
+    private val field = Field(ctx)
+    private val send = LumiOrbView(ctx).apply {
+        arrow = true
+        contentDescription = "Gửi"
+        setOnClickListener { submit() }
+    }
     private var asking = false
+    private var last: RunUi? = null
+    private var canRead = false
     private var lastPulse = -1
     private var light = true
     private var mode = GlassMode.LIGHT
     private var blurred = false
 
+    /** Ô chat đang mở. Đóng mà chưa gửi thì chữ đang viết vẫn còn. */
+    var chatting = false
+        private set
+
     var bubble = false
         set(v) {
             if (field == v) return
+            if (v) openChat(false)
             field = v
             layoutParts()
             paint()
@@ -84,7 +108,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         read.setPadding(dp(10), 0, dp(10), 0)
         read.setOnClickListener { on.read() }
         foot.addView(read, LayoutParams(LayoutParams.WRAP_CONTENT, dp(26)).apply { leftMargin = dp(6) })
-        for (b in listOf(pause, glass, stop)) foot.addView(b, LayoutParams(dp(26), dp(26)).apply { leftMargin = dp(5) })
+        for (b in listOf(chat, pause, glass, stop)) foot.addView(b, LayoutParams(dp(26), dp(26)).apply { leftMargin = dp(5) })
 
         side.addView(head)
         side.addView(desc)
@@ -105,12 +129,42 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         }
         ask.addView(row)
         addView(ask, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+
+        // Một viên thuốc viền mảnh, mũi tên giữa vòng Lumi nằm bên trong, như thanh nhập của app.
+        write.gravity = Gravity.CENTER_VERTICAL
+        write.setPadding(0, dp(1), dp(4), dp(1))
+        write.addView(field, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        write.addView(send, LayoutParams(dp(44), dp(44)))
+        addView(write, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
         layoutParts()
+    }
+
+    fun openChat(open: Boolean) {
+        if (chatting == open) return
+        chatting = open
+        layoutParts()
+        if (!open) field.letGo()
+        on.chat(open)
+        if (open) field.requestFocus()
+        last?.let { bind(it, canRead) }
+    }
+
+    private fun submit() {
+        val text = field.text.toString().trim()
+        if (text.isEmpty()) return
+        field.text.clear()
+        on.send(text)
+        openChat(false)
     }
 
     fun bind(s: RunUi, canRead: Boolean) {
         val step = s.approvalKind == "step"
         val waiting = s.approvalText != null
+        last = s
+        this.canRead = canRead
+        // Đóng ô chat sẽ vẽ lại cả thanh theo trạng thái mới.
+        if (chatting && (waiting || s.recording)) return openChat(false)
+        val question = !s.running && !s.recording && s.end == RunEnd.QUESTION
         orb.mood = LumiOrbView.moodOf(s)
         val number = LumiOrbView.numberOf(s)
         orb.number = if (bubble) number else ""
@@ -120,28 +174,32 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
             waiting && step -> "Chạy thử, chờ bấm Tiếp"
             waiting -> "Cần xác nhận"
             s.recording -> "Đang ghi thao tác"
+            s.running && chatting -> "Lumi chờ bạn nhắn"
             s.paused -> "Đang tạm dừng"
             s.running && s.totalRounds == 0 && s.infinite -> "Lumi đang xử lý, vòng ${s.rounds + 1}"
             s.running -> "Lumi đang xử lý"
             s.end == RunEnd.LOCKED -> "Tầng Đỏ đã khóa"
             s.end == RunEnd.HALTED -> "Smart Stop đã dừng"
+            question -> "Lumi hỏi bạn"
             else -> "Đã kết thúc"
         }
         dot.background = round(
             when {
-                waiting || s.recording -> 0xFFF59E0B.toInt()
-                s.paused -> 0xFF94A3B8.toInt()
+                waiting || s.recording || question -> 0xFFF59E0B.toInt()
+                s.paused || s.running && chatting -> 0xFF94A3B8.toInt()
                 else -> 0xFF10B981.toInt()
             },
             99,
         )
+        desc.maxLines = if (question) 4 else 1 // câu hỏi phải đọc được trọn vẹn
         desc.show(if (waiting) "" else s.desc.ifBlank { s.title })
         pause.setImageResource(if (s.paused) R.drawable.ic_bar_play else R.drawable.ic_bar_pause)
         pause.contentDescription = if (s.paused) "Tiếp tục" else "Tạm dừng"
         pause.visibility = if (s.running && !waiting) VISIBLE else GONE
         stop.visibility = if (s.running || s.recording) VISIBLE else GONE
-        read.visibility = if (canRead && !s.recording && !waiting) VISIBLE else GONE
-        glass.visibility = if (waiting) GONE else VISIBLE
+        read.visibility = if (canRead && !s.recording && !waiting && !chatting) VISIBLE else GONE
+        chat.visibility = if (waiting || s.recording) GONE else VISIBLE
+        glass.visibility = if (waiting || chatting) GONE else VISIBLE
         wave.visibility = if (waiting) INVISIBLE else VISIBLE
         if (s.pulse != lastPulse) {
             lastPulse = s.pulse
@@ -181,6 +239,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
     private fun layoutParts() {
         side.visibility = if (bubble) GONE else VISIBLE
         ask.visibility = if (asking && !bubble) VISIBLE else GONE
+        write.visibility = if (chatting && !bubble) VISIBLE else GONE
         orb.number = if (bubble) numberText else ""
         orb.backed = bubble
         orb.contentDescription = if (bubble) "Mở Mini-Bar" else "Thu nhỏ còn Lumi"
@@ -207,10 +266,14 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         note.setTextColor(if (light) 0xFFC2410C.toInt() else 0xFFFDBA74.toInt())
         read.setTextColor(main)
         read.background = round(soft, 13)
-        for (b in listOf(pause, glass, stop)) {
+        for (b in listOf(chat, pause, glass, stop)) {
             b.background = round(soft, 13)
             b.imageTintList = ColorStateList.valueOf(main)
         }
+        field.setTextColor(main)
+        field.setHintTextColor(sub)
+        write.background = round(if (mode == GlassMode.LIQUID) soft else if (light) Color.WHITE else 0xF219191B.toInt(), 23, if (light) 0x290F172A else 0x3DFFFFFF)
+        send.light = light
         allow.setTextColor(Color.WHITE)
         allow.background = round(0xFFD4470C.toInt(), 99)
         always.setTextColor(sub)
@@ -232,6 +295,46 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         scaleX = 0.88f
         scaleY = 0.88f
         animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    /** Ô nhập của phần chat: tự gọi bàn phím khi cửa sổ nổi được nhận phím, bấm Quay lại thì đóng. */
+    private inner class Field(ctx: Context) : EditText(ctx) {
+        private val keys = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+
+        init {
+            hint = "Nhắn thêm cho Lumi"
+            textSize = 13f
+            typeface = resources.getFont(R.font.inter_regular)
+            background = null
+            includeFontPadding = false
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(8), dp(6), dp(8))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN
+            // Câu dài xuống dòng nhưng phím Enter vẫn là Gửi.
+            setHorizontallyScrolling(false)
+            maxLines = 3
+            setOnEditorActionListener { _, id, _ -> (id == EditorInfo.IME_ACTION_SEND).also { if (it) submit() } }
+        }
+
+        fun letGo() {
+            keys.hideSoftInputFromWindow(windowToken, 0)
+            clearFocus()
+        }
+
+        override fun onWindowFocusChanged(has: Boolean) {
+            super.onWindowFocusChanged(has)
+            if (has && chatting) post {
+                requestFocus()
+                keys.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+            }
+        }
+
+        override fun onKeyPreIme(code: Int, e: KeyEvent): Boolean {
+            if (code != KeyEvent.KEYCODE_BACK || !chatting) return super.onKeyPreIme(code, e)
+            if (e.action == KeyEvent.ACTION_UP) openChat(false)
+            return true
+        }
     }
 
     private fun column() = LinearLayout(context).apply { orientation = VERTICAL }

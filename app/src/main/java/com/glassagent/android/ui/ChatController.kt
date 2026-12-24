@@ -30,6 +30,7 @@ import com.glassagent.android.data.DailySkills
 import com.glassagent.android.data.Msg
 import com.glassagent.android.data.PendingProblem
 import com.glassagent.android.data.UnreadableFile
+import com.glassagent.android.overlay.AppForeground
 import com.glassagent.android.sound.Sounds
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -194,6 +195,7 @@ object ChatController {
                 Decision.ToAi -> return@launch ask()
             }
             AppState.addMsg(r.msg, sid, modeKey)
+            aside(ctx, r.msg.text)
             Sounds.sfx(if (r.ok) "done" else if (r.stopped) "reject_cancel" else "confused_tilt")
         }
     }
@@ -253,7 +255,12 @@ object ChatController {
         }
     }
 
-    private fun agent(ctx: Context, text: String, sid: String) {
+    /** Nhắn từ Mini-Bar khi đang ở ứng dụng khác thì không thấy khung chat, nên nói thêm một câu ngắn trên màn hình. */
+    private fun aside(ctx: Context, text: String) {
+        if (!AppForeground.inApp.value) Toast.makeText(ctx, text.take(160), Toast.LENGTH_LONG).show()
+    }
+
+    fun agent(ctx: Context, text: String, sid: String) {
         clearProblem(sid)
         AppState.skillOffers.remove(sid)
         AppState.addMsg(Msg("user", text), sid, "agent")
@@ -262,7 +269,7 @@ object ChatController {
 
     private fun startAgent(ctx: Context, text: String, sid: String) {
         // Thẻ hướng dẫn cấp quyền hiện ngay dưới tin nhắn; đủ quyền thì bấm một nút là chạy.
-        if (AgentRuntime.askRights(ctx, text, sid) { startAgent(ctx, text, sid) }) return
+        if (AgentRuntime.askRights(ctx, text, sid) { startAgent(ctx, text, sid) }) return aside(ctx, "Lumi thiếu quyền để làm việc này. Mở GlassAgent để bật.")
         val next = AgentRuntime.continueAsk(sid, text)
         if (next != null) AgentRuntime.startPrompt(ctx, next, sid, label = text) else AgentRuntime.startAsk(ctx, text, sid)
     }
