@@ -108,7 +108,7 @@
         {"k": "3", "t": "Hai Lumi gặp nhau là xong. Máy thứ ba quét cùng mã đó."}
       ]},
       {"title": "Không quét được thì dùng mã PIN", "steps": true, "rows": [
-        {"k": "1", "t": "Trên PC, bấm “Tạo mã PIN để nhập tay”."},
+        {"k": "1", "t": "Trên PC, bấm “Tạo mã PIN”."},
         {"k": "2", "t": "Trên điện thoại, nhập địa chỉ và mã PIN 6 số mà PC hiện ra."},
         {"k": "3", "t": "Bấm “Kết nối bằng mã PIN”."}
       ]},
