@@ -68,7 +68,9 @@ fun Tour(steps: List<LumiScript.Step>, light: Boolean, start: Int = 0, onDone: (
     var origin by remember { mutableStateOf(Rect.Zero) }
     val step = steps[at]
     val last = at == steps.lastIndex
-    val target = step.target?.let { spots[it] }?.translate(-origin.left, -origin.top)
+    // Khung hình đầu chưa đo xong màn hình nên chưa tính được chỗ đặt thẻ.
+    val measured = !origin.isEmpty
+    val target = step.target?.takeIf { measured }?.let { spots[it] }?.translate(-origin.left, -origin.top)
     val glide by animateRectAsState(target ?: Rect.Zero, tween(350), label = "spot")
     // Lần đầu có nút để chỉ thì khoanh ngay tại chỗ, không trượt từ góc màn hình tới.
     var settled by remember { mutableStateOf(false) }
@@ -113,9 +115,9 @@ fun Tour(steps: List<LumiScript.Step>, light: Boolean, start: Int = 0, onDone: (
                 low -> target!!.bottom.toDp() + 20.dp
                 high -> (origin.height - target!!.top).toDp() + 20.dp
                 else -> 0.dp
-            }
+            }.coerceAtLeast(0.dp)
         }
-        Row(
+        if (measured) Row(
             Modifier.align(if (low) Alignment.TopCenter else if (high) Alignment.BottomCenter else Alignment.Center)
                 .then(if (target == null) Modifier.statusBarsPadding().navigationBarsPadding() else Modifier)
                 .padding(start = 14.dp, end = 14.dp, top = if (low) gap else 0.dp, bottom = if (high) gap else 0.dp).fillMaxWidth(),
