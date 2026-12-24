@@ -12,7 +12,6 @@ struct HabitsPage: View {
         SettingsList {
             Section {
                 ForEach(items) { line($0) }
-                if items.isEmpty { Text("Chưa có câu nào. Khi Lumi hỏi lại và bạn chọn một lệnh, câu đó sẽ hiện ở đây.").foregroundStyle(.secondary) }
                 if let gone {
                     HStack {
                         Text("Đã xóa “\(gone.habit.said)”.").font(.subheadline)
@@ -24,10 +23,10 @@ struct HabitsPage: View {
                         .fontWeight(.semibold)
                     }
                 }
-            } footer: { Text("Lumi nhớ cách bạn chọn trên thẻ hỏi lại, lần sau nói đúng câu đó thì làm luôn. Danh sách chỉ nằm trong máy này. Việc Tầng Cam vẫn luôn hỏi.") }
-            if !items.isEmpty { Section { Button("Xóa tất cả thói quen", role: .destructive) { sure = true } } }
+            }
+            if !items.isEmpty { Section { Button("Xóa tất cả", role: .destructive) { sure = true } } }
         }
-        .navigationTitle("Thói quen câu lệnh").navigationBarTitleDisplayMode(.inline)
+        .overlay { if items.isEmpty && gone == nil { Text("Chưa có câu nào").foregroundStyle(.secondary) } }
         .alert("Xóa cả \(items.count) câu?", isPresented: $sure) {
             Button("Xóa hết", role: .destructive) {
                 app.habits.clear()
@@ -45,7 +44,7 @@ struct HabitsPage: View {
             }
             Spacer(minLength: 8)
             Text("\(h.count) lần").font(.footnote).foregroundStyle(.secondary)
-            Button { remove(h) } label: { Image(systemName: "trash").foregroundStyle(Color.lumiAccent).frame(width: 44, height: 44).contentShape(Rectangle()) }
+            Button { remove(h) } label: { Image(systemName: "trash").foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle()) }
                 .buttonStyle(.plain).accessibilityLabel("Xóa thói quen \(h.said)")
         }
     }

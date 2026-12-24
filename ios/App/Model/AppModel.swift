@@ -666,6 +666,8 @@ final class AppModel {
         self.unseen = unseen
         self.trash = trash
     }
+
+    func demo(keys: [String: [String]]) { self.keys = keys }
     #endif
 
     static var chatSystem: String { ContextPacker.chatSystem() }

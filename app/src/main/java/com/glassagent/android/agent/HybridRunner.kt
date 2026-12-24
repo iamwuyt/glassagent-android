@@ -221,7 +221,7 @@ object AgentRuntime {
     // ---------------- Điều kiện sẵn sàng ----------------
     fun ready(ctx: Context): String? {
         if (!GlassAccessibilityService.isEnabled(ctx) || GlassAccessibilityService.instance == null) {
-            return "Chưa bật Dịch vụ Trợ năng. Mở Cài đặt, mục Quyền hệ thống để bật."
+            return "Chưa bật Dịch vụ Trợ năng. Mở Cài đặt, mục Quyền để bật."
         }
         return null
     }

@@ -125,7 +125,6 @@ object AppState {
     lateinit var reserveRpm: IntPref
     lateinit var subAgents: StrPref // JSON 5 ô, xem KeySlots
     var keyHealthTick by mutableIntStateOf(0)
-    var modelSub by mutableIntStateOf(0)
 
     // ----- Độ bền khi chạy Kĩ Năng -----
     lateinit var waitSmart: BoolPref
@@ -259,11 +258,15 @@ object AppState {
     // ----- Điều hướng giao diện -----
     var drawerOpen by mutableStateOf(false)
     var settingsOpen by mutableStateOf(false)
-    var settingsTab by mutableIntStateOf(0)
+    var settingsPage by mutableStateOf(SettingsPage.LIST)
     /** Thẻ cần cuộn tới khi trang Cài đặt vừa mở ra, xem Modifier.spot. */
     var settingsSpot: String? = null
     var settingsScroll: Int? by mutableStateOf(null)
-    var skillsSub by mutableIntStateOf(0)
+
+    fun openSettings(page: SettingsPage = SettingsPage.LIST) {
+        settingsPage = page
+        settingsOpen = true
+    }
     var modeMenuOpen by mutableStateOf(false)
     var plusMenuOpen by mutableStateOf(false)
     var composerDraft: String by mutableStateOf("")

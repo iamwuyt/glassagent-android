@@ -21,6 +21,7 @@ import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.assist.AssistActivity
 import com.glassagent.android.assist.AssistTileService
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.SettingsPage
 import com.glassagent.android.data.ScheduleRepository
 import com.glassagent.android.data.StrPref
 import com.glassagent.android.overlay.AppForeground
@@ -37,7 +38,6 @@ import kotlinx.coroutines.withContext
 import java.text.Normalizer
 
 private const val PORTRAIT = 1000
-private const val LOOK_TAB = 3
 private val RUN_MODES = mapOf("hybrid" to "kết hợp kịch bản và AI", "script" to "thuần kịch bản, không gọi AI", "ai" to "thuần AI")
 private val EYES = mapOf("auto" to "tự đổi theo màu nền", "white" to "màu trắng", "black" to "màu đen")
 private val GLASSES = mapOf("light" to ("light" to "sáng"), "glass" to ("liquid" to "kính lỏng"), "dark" to ("dark" to "tối"))
@@ -241,8 +241,7 @@ internal val lumiActions: Map<String, LocalHandler> = mapOf(
     },
     "493" to { _, ctx ->
         val opened = toGlass(ctx)
-        AppState.settingsTab = LOOK_TAB
-        AppState.settingsOpen = true
+        AppState.openSettings(SettingsPage.LOOK)
         LocalReply("Đã mở phần nghe thử tiếng và nhạc của Lumi trong Cài đặt, mục Giao diện.", opened)
     },
     "494" to { m, _ -> (m.op == "on").let { on -> flip(m.name, AppState.lumiGaze, on, if (on) "Mắt Lumi sẽ nhìn theo ngón tay bạn." else "Mắt Lumi thôi nhìn theo ngón tay.") } },

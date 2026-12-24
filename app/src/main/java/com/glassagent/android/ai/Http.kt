@@ -48,7 +48,7 @@ class AllProvidersFailedException(
     val causes: List<Pair<String, Throwable>> = emptyList(),
 ) : Exception(message)
 
-class NoKeyException : Exception("Chưa có API Key. Mở Cài đặt, tab Model AI để thêm khóa.")
+class NoKeyException : Exception("Chưa có API Key. Mở Cài đặt, mục API Key để thêm khóa.")
 
 /** Địa chỉ API của từng hãng. Để biến (var) để bộ kiểm thử trỏ sang máy chủ giả trong máy. */
 object Endpoints {

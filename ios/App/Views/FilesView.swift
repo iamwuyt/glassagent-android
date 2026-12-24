@@ -97,7 +97,7 @@ struct ScannerView: View {
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 24))
-                Text(problem.isEmpty ? "Trên máy tính, mở Cài đặt, mục Kết nối điện thoại, rồi đưa mã QR vào khung." : problem)
+                Text(problem.isEmpty ? "Trên máy tính, mở Cài đặt, mục Thiết bị, rồi đưa mã QR vào khung." : problem)
                     .font(.footnote).foregroundStyle(problem.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange)).multilineTextAlignment(.center)
                 PasteButton(payloadType: String.self) { s in Task { @MainActor in use(s.first ?? "") } }
             }

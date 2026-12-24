@@ -8,11 +8,7 @@ struct SoundPage: View {
     var body: some View {
         @Bindable var app = app
         SettingsList {
-            Section {
-                Toggle("Âm thanh của Lumi", isOn: $app.settings.soundOn)
-            } footer: {
-                Text("Gạt nút im lặng của iPhone thì Lumi cũng im.")
-            }
+            Section { Toggle("Âm thanh của Lumi", isOn: $app.settings.soundOn) }
             if app.settings.soundOn {
                 Section("Chất âm") {
                     Picker("Chất âm", selection: $app.settings.soundTimbre) { ForEach(Sounds.timbres, id: \.0) { Text($0.1).tag($0.0) } }
@@ -22,22 +18,23 @@ struct SoundPage: View {
                     volume("Hiệu ứng", $app.settings.soundVolume) { sounds.sfx("done") }
                     volume("Nhạc theo tác vụ", $app.settings.musicVolume) { sounds.track("sunset") }
                 }
-                Section("Nhạc theo tác vụ, phát một lần") {
-                    ForEach(sounds.catalog.tracks) { t in
-                        item(t.name, t.sec.formatted(.number.locale(.vi)) + " giây") { sounds.track(t.id) }
+                Section {
+                    Fold("Nghe thử nhạc") {
+                        ForEach(sounds.catalog.tracks) { t in
+                            item(t.name, t.sec.formatted(.number.locale(.vi)) + " giây") { sounds.track(t.id) }
+                        }
                     }
+                    ForEach(SoundCatalog.groups, id: \.0) { g in effects(g.0, g.1) }
                 }
-                ForEach(SoundCatalog.groups, id: \.0) { g in effects(g.0, g.1) }
             }
         }
-        .navigationTitle("Âm thanh").navigationBarTitleDisplayMode(.inline)
         .onChange(of: app.settings.soundOn) { _, on in if on { sounds.sfx("boot") } else { sounds.stop() } }
         .onChange(of: app.settings.soundTimbre) { sounds.sfx("done") }
         .onDisappear { sounds.stopMusic() }
     }
 
     private func effects(_ group: String, _ title: String) -> some View {
-        Section(title) {
+        Fold(title) {
             ForEach(sounds.catalog.sfx.filter { $0.group == group }) { s in
                 item(s.name, "") {
                     sounds.stopMusic()

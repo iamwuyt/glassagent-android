@@ -1,6 +1,5 @@
 package com.glassagent.android.ui.components
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,26 +31,28 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.SettingsPage
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.LumiScript
 import com.glassagent.android.ui.lumi.Welcome
 import com.glassagent.android.ui.theme.LocalGlass
 
-const val REPLAY_TOUR = "Chạy lại hướng dẫn tương tác từng bước"
+const val REPLAY_TOUR = "Xem lại hướng dẫn từng bước"
 
 /** Nút đi tắt trong hướng dẫn mở trang Cài đặt nào, và cuộn tới thẻ nào. */
 object GuideLinks {
     fun open(target: String) {
-        AppState.settingsTab = when (target) {
-            "model" -> 0.also { AppState.modelSub = 0 }
-            "safety" -> 1.also { AppState.skillsSub = 2 }
-            "link" -> 2
-            "look", "sound" -> 3
-            "log" -> 4
-            "access" -> 5
-            "assist", "habits" -> 7
-            "bugs" -> BUG_PAGE
+        AppState.settingsPage = when (target) {
+            "model" -> SettingsPage.KEYS
+            "safety" -> SettingsPage.SAFETY
+            "link" -> SettingsPage.DEVICES
+            "look", "sound" -> SettingsPage.LOOK
+            "log" -> SettingsPage.LOG
+            "access" -> SettingsPage.ACCESS
+            "assist" -> SettingsPage.ASSIST
+            "habits" -> SettingsPage.HABITS
+            "bugs" -> SettingsPage.BUGS
             else -> error("Không có trang $target")
         }
         AppState.settingsSpot = target
@@ -76,27 +77,21 @@ private val PRISM = Brush.sweepGradient(listOf(Color(0xFF38BDF8), Color(0xFFA78B
 fun GuideTab() {
     val ctx = LocalContext.current
     val sections = remember { Welcome.guide(ctx) }
-    var open by rememberSaveable { mutableStateOf(sections[0].id) }
-    val back = { AppState.settingsTab = 5 }
-    BackHandler(onBack = back)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        GText("Trung tâm Hướng dẫn GlassAgent", Modifier.weight(1f), size = 13.5f, weight = FontWeight.Bold)
-        GBtn("Quay lại", back, size = 10.5f, h = 10.dp, v = 6.dp)
-    }
-    sections.forEachIndexed { i, s ->
-        GlassCard {
+    var open by rememberSaveable { mutableStateOf("") }
+    sections.forEach { s ->
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 Modifier.fillMaxWidth().semantics { stateDescription = if (open == s.id) "Đang mở" else "Đang đóng" }
-                    .tap { open = if (open == s.id) "" else s.id; Sounds.sfx("blink") }.padding(vertical = 4.dp),
+                    .tap { open = if (open == s.id) "" else s.id; Sounds.sfx("blink") },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                GText("${i + 1}", size = 13f, weight = FontWeight.Bold, color = LocalGlass.current.label)
-                GText(s.title, Modifier.weight(1f), size = 12.5f, weight = FontWeight.SemiBold)
+                GText(s.title, Modifier.weight(1f), size = 15f, weight = if (open == s.id) FontWeight.SemiBold else FontWeight.Normal)
+                FoldGlyph(open == s.id)
             }
             if (open == s.id) SectionBody(s)
         }
     }
-    GBtn(REPLAY_TOUR, Welcome::replayTour, Modifier.fillMaxWidth(), size = 11f, v = 8.dp)
+    GBtn(REPLAY_TOUR, Welcome::replayTour, Modifier.fillMaxWidth(), size = 13f, v = 8.dp)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -105,19 +100,19 @@ private fun SectionBody(s: LumiScript.Section) {
     val p = LocalGlass.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Lumi(56.dp, p.light, mood = s.mood)
-        GText(s.lead, Modifier.weight(1f), size = 11.5f, alpha = 0.85f, lineHeight = 16f)
+        GText(s.lead, Modifier.weight(1f), size = 13.5f, alpha = 0.85f, lineHeight = 16f)
     }
     for (b in s.blocks) {
         Divider()
-        GText(b.title, size = 11.5f, weight = FontWeight.Bold)
-        if (b.text.isNotEmpty()) GText(b.text, size = 11.5f, alpha = 0.85f, lineHeight = 16f)
+        GText(b.title, size = 13.5f, weight = FontWeight.Bold)
+        if (b.text.isNotEmpty()) GText(b.text, size = 13.5f, alpha = 0.85f, lineHeight = 16f)
         for (r in b.rows) RowLine(r, b.steps)
         if (b.say.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            b.say.forEach { GText("“$it”", Modifier.background(p.text.copy(alpha = 0.07f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp), size = 11f) }
+            b.say.forEach { GText("“$it”", Modifier.background(p.text.copy(alpha = 0.07f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp), size = 13f) }
         }
     }
     FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        s.links.forEach { (label, to) -> GBtn(label, { GuideLinks.open(to) }, warm = true, size = 11f, h = 12.dp, v = 8.dp) }
+        s.links.forEach { (label, to) -> GBtn(label, { GuideLinks.open(to) }, warm = true, size = 13f, h = 12.dp, v = 8.dp) }
     }
 }
 
@@ -125,12 +120,12 @@ private fun SectionBody(s: LumiScript.Section) {
 private fun RowLine(r: LumiScript.Row, step: Boolean) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
-            step -> GText("${r.k}.", size = 11.5f, weight = FontWeight.Bold, color = LocalGlass.current.label, lineHeight = 16f)
+            step -> GText("${r.k}.", size = 13.5f, weight = FontWeight.Bold, color = LocalGlass.current.label, lineHeight = 16f)
             r.tone.isNotEmpty() -> Box(Modifier.padding(top = 4.dp).size(9.dp).background(DOTS[r.tone]?.let(::SolidColor) ?: PRISM, CircleShape))
         }
         Column(Modifier.weight(1f)) {
-            if (!step) GText(r.k, size = 11.5f, weight = FontWeight.SemiBold, lineHeight = 16f)
-            GText(r.text, size = 11.5f, alpha = 0.85f, lineHeight = 16f)
+            if (!step) GText(r.k, size = 13.5f, weight = FontWeight.SemiBold, lineHeight = 16f)
+            GText(r.text, size = 13.5f, alpha = 0.85f, lineHeight = 16f)
         }
     }
 }

@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.glassagent.android.MainActivity
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.SettingsPage
 import com.glassagent.android.data.GlassMode
 import com.glassagent.android.overlay.MiniBarView
 import com.glassagent.android.sound.Sounds
@@ -115,8 +116,7 @@ class AssistActivity : ComponentActivity() {
             Assistant.Fix.ACCESSIBILITY -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             Assistant.Fix.OVERLAY -> Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)
             Assistant.Fix.KEY -> {
-                AppState.settingsTab = 0
-                AppState.settingsOpen = true
+                AppState.openSettings(SettingsPage.KEYS)
                 Intent(this, MainActivity::class.java)
             }
         }

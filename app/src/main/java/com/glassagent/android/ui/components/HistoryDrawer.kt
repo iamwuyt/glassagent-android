@@ -150,7 +150,7 @@ private fun DrawerBody() {
                     modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp).onFocusChanged { finding = it.isFocused }.semantics { contentDescription = "Tìm phiên" },
                 )
             }
-            IconBtn("Cài đặt", { AppState.drawerOpen = false; AppState.settingsOpen = true; Sounds.sfx("glass_slide") }) { gear(it) }
+            IconBtn("Cài đặt", { AppState.drawerOpen = false; AppState.openSettings(); Sounds.sfx("glass_slide") }) { gear(it) }
         }
     }
 }

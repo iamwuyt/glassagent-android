@@ -1,150 +1,162 @@
 package com.glassagent.android.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.glassagent.android.ai.ProviderRouter
+import com.glassagent.android.bridge.PcBridge
+import com.glassagent.android.bug.BugReports
 import com.glassagent.android.data.AppState
-import com.glassagent.android.ui.theme.backdropBlur
+import com.glassagent.android.data.GlassMode
+import com.glassagent.android.data.SettingsPage
 import com.glassagent.android.ui.theme.LocalGlass
+import com.glassagent.android.ui.theme.backdropBlur
+import com.glassagent.android.update.AppUpdater
+import com.glassagent.android.update.AppUpdater.Phase
 
-private val TABS = listOf("Model AI", "Kĩ Năng", "Kết nối PC LAN", "Giao diện", "Nhật ký", "Quyền hệ thống")
-
-/** Trang Báo lỗi, mở thẳng được từ lịch sử phiên. */
-const val BUG_PAGE = 8
-
-/** Trung tâm Hướng dẫn, mở từ trang Quyền nên không có nút riêng trên thanh trang. */
-const val GUIDE_PAGE = 9
-
-/** Các trang trong mục Quyền hệ thống: số trang (AppState.settingsTab) và tên. */
-private val SYSTEM_PAGES = listOf(5 to "Quyền", 7 to "Trợ lý", 6 to "Cập nhật", BUG_PAGE to "Báo lỗi")
-
+/** Cài đặt: một danh sách, mỗi dòng mở một trang. */
 @Composable
 fun SettingsSheet() {
     val p = LocalGlass.current
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(AppState.settingsOpen, enter = fadeIn(tween(150)), exit = fadeOut(tween(120))) {
-            Box(Modifier.fillMaxSize().background(if (p.liquid || p.light) Color(0x38020617) else Color(0x6B020617)).tap { AppState.settingsOpen = false })
+            Box(Modifier.fillMaxSize().background(if (p.liquid || p.light) Color(0x38020617) else Color(0x6B020617)))
         }
-        // Maket: @keyframes slideFromBottom — trượt 18px từ dưới lên, độ mờ 0.4 → 1 trong 150ms ease-out.
         val shift = with(LocalDensity.current) { 18.dp.roundToPx() }
         AnimatedVisibility(
             AppState.settingsOpen,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            enter = slideInVertically(tween(150, easing = LinearOutSlowInEasing)) { shift } +
+            enter = slideInHorizontally(tween(150, easing = LinearOutSlowInEasing)) { -shift } +
                 fadeIn(tween(150, easing = LinearOutSlowInEasing), initialAlpha = 0.4f),
-            exit = slideOutVertically(tween(120)) { shift } + fadeOut(tween(120)),
+            exit = slideOutHorizontally(tween(120)) { -shift } + fadeOut(tween(120)),
         ) {
-            SheetBody()
+            Pages()
         }
     }
 }
 
 @Composable
-private fun SheetBody() {
+private fun Pages() {
     val p = LocalGlass.current
-    val shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-    // Maket: max-height 82% — bảng co theo nội dung, tối đa 82% chiều cao màn (hợp màn dài 19,5:9 của POCO X8 Pro).
-    val maxH = with(LocalDensity.current) { (LocalView.current.rootView.height * 0.82f).toDp() }
+    val page = AppState.settingsPage
+    val back = { page.parent.let { if (it == null) AppState.settingsOpen = false else AppState.settingsPage = it } }
+    BackHandler(AppState.settingsOpen && page.parent != null && AppState.logRunId == null, onBack = back)
+    val scroll = remember(page) { ScrollState(0) }
+    LaunchedEffect(AppState.settingsScroll) {
+        AppState.settingsScroll?.let { scroll.animateScrollTo(it) }
+        AppState.settingsScroll = null
+    }
     Column(
-        Modifier.fillMaxWidth().heightIn(max = maxH)
-            .backdropBlur(shape).background(p.sheetFill, shape).border(1.25.dp, p.panelBorder, shape).clip(shape)
-            .tap { }
-            .navigationBarsPadding()
-            .padding(start = 14.dp, end = 14.dp, top = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.fillMaxSize().backdropBlur(RectangleShape).background(p.drawerFill).tap { }
+            .statusBarsPadding().navigationBarsPadding().imePadding(),
     ) {
-        Box(Modifier.align(Alignment.CenterHorizontally).width(40.dp).height(4.dp).clip(RoundedCornerShape(50)).background(p.text.copy(alpha = 0.35f)))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GText("Cài đặt hệ thống", modifier = Modifier.weight(1f), size = 14f, weight = FontWeight.Bold, maxLines = 1)
-            GBtn("Xong", { AppState.settingsOpen = false }, size = 11f, shape = RoundedCornerShape(50), h = 12.dp, v = 4.dp)
+        Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconBtn("Quay lại", back) { chevronLeft(it) }
         }
-        val cs = RoundedCornerShape(16.dp)
+        GText(page.title, Modifier.padding(start = 18.dp, top = 4.dp, bottom = 10.dp).semantics { heading() }, size = 24f, weight = FontWeight.Bold, maxLines = 1)
         Column(
-            Modifier.fillMaxWidth().background(p.cardFill, cs).border(1.dp, p.cardBorder, cs).padding(4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            Modifier.weight(1f).verticalScroll(scroll).padding(start = 18.dp, end = 18.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(if (page == SettingsPage.LIST) 0.dp else 22.dp),
         ) {
-            val group = AppState.settingsTab.coerceAtMost(5)
-            for (r in 0 until TABS.size / 3) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    for (c in 0 until 3) {
-                        val i = r * 3 + c
-                        TabBtn(TABS[i], group == i, Modifier.weight(1f)) { AppState.settingsTab = i }
-                    }
-                }
-            }
-        }
-        if (AppState.settingsTab >= 5) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for ((page, name) in SYSTEM_PAGES) TabBtn(name, AppState.settingsTab == page || page == 5 && AppState.settingsTab == GUIDE_PAGE, Modifier.weight(1f)) { AppState.settingsTab = page }
-            }
-        }
-        val scroll = remember(AppState.settingsTab) { ScrollState(0) }
-        LaunchedEffect(AppState.settingsScroll) {
-            AppState.settingsScroll?.let { scroll.animateScrollTo(it) }
-            AppState.settingsScroll = null
-        }
-        Column(
-            Modifier.weight(1f, fill = false).verticalScroll(scroll).padding(bottom = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            when (AppState.settingsTab) {
-                0 -> ModelTab()
-                1 -> SkillsTab()
-                2 -> PcTab()
-                3 -> LookTab()
-                4 -> LogTab()
-                6 -> UpdateTab()
-                7 -> AssistTab()
-                BUG_PAGE -> BugTab()
-                GUIDE_PAGE -> GuideTab()
-                else -> PermTab()
+            when (page) {
+                SettingsPage.LIST -> PageList()
+                SettingsPage.MODEL -> ModelTab()
+                SettingsPage.KEYS -> KeysTab()
+                SettingsPage.ROLES -> KeyModeTab()
+                SettingsPage.DEVICES -> PcTab()
+                SettingsPage.ACCESS -> PermTab()
+                SettingsPage.SAFETY -> SafetyTab()
+                SettingsPage.ASSIST -> AssistTab()
+                SettingsPage.LOOK -> LookTab()
+                SettingsPage.SKILLS -> SkillsTab()
+                SettingsPage.DAILY -> DailySkillsTab()
+                SettingsPage.SCHEDULES -> ScheduleTab()
+                SettingsPage.RUN -> RunTab()
+                SettingsPage.HABITS -> HabitsCard()
+                SettingsPage.LOG -> LogTab()
+                SettingsPage.GUIDE -> GuideTab()
+                SettingsPage.BUGS -> BugTab()
+                SettingsPage.UPDATE -> UpdateTab()
             }
         }
     }
 }
 
 @Composable
-private fun TabBtn(text: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val p = LocalGlass.current
-    val shape = RoundedCornerShape(12.dp)
-    if (selected) {
-        GBtn(text, onClick, modifier, warm = true, size = 10.5f, shape = shape, h = 6.dp, v = 6.dp)
-    } else {
-        Box(modifier.clip(shape).tap(onClick).padding(horizontal = 6.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
-            GText(text, size = 10.5f, weight = FontWeight.SemiBold, alpha = 0.75f, maxLines = 1)
-        }
+private fun PageList() {
+    val ctx = LocalContext.current
+    AppState.permTick
+    AppState.keysTick
+    val bugs by BugReports.state.collectAsState()
+    val keys = ProviderRouter.providers.sumOf { AppState.keys.keys(it).size }
+    val missing = rights(ctx).count { !it.ok }
+    PageRow(SettingsPage.MODEL, AppState.roleChat.value)
+    PageRow(SettingsPage.KEYS, if (keys == 0) "Chưa có" else "$keys")
+    Spacer(Modifier.height(20.dp))
+    PageRow(
+        SettingsPage.DEVICES, if (PcBridge.connected) PcBridge.pcName else if (PcBridge.wanted) "Đang nối lại" else "",
+        dot = if (PcBridge.connected) EmeraldC else if (PcBridge.wanted) Color(0xFFF97316) else null,
+    )
+    PageRow(SettingsPage.ACCESS, if (missing == 0) "" else "Thiếu $missing")
+    PageRow(SettingsPage.SAFETY)
+    PageRow(SettingsPage.ASSIST)
+    Spacer(Modifier.height(20.dp))
+    PageRow(SettingsPage.LOOK, GlassMode.entries.firstOrNull { it.key == AppState.glassMode.value }?.label.orEmpty())
+    PageRow(SettingsPage.SKILLS, "${AppState.skills.size}")
+    PageRow(SettingsPage.HABITS)
+    PageRow(SettingsPage.LOG)
+    Spacer(Modifier.height(20.dp))
+    PageRow(SettingsPage.GUIDE)
+    PageRow(SettingsPage.BUGS, if (bugs.waiting.isEmpty()) "" else "${bugs.waiting.size} chờ gửi")
+    PageRow(SettingsPage.UPDATE, if (AppUpdater.phase == Phase.Available) "Có bản mới" else "")
+}
+
+@Composable
+internal fun PageRow(page: SettingsPage, value: String = "", dot: Color? = null) {
+    Row(
+        Modifier.fillMaxWidth().tap { AppState.settingsPage = page }.padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (dot != null) Dot(dot, 7)
+        GText(page.title, size = 15f, maxLines = 1)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { if (value.isNotEmpty()) GText(value, size = 13.5f, sub = true, maxLines = 1) }
+        val c = LocalGlass.current.text.copy(alpha = 0.35f)
+        Canvas(Modifier.size(13.dp)) { chevronRight(c) }
     }
 }

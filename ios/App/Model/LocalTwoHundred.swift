@@ -253,7 +253,7 @@ extension LocalRunner {
         guard active else { return .fail(Self.wake) }
         guard await ask.allowed(.init(text: "Ngắt kết nối và quên máy tính đã ghép. Muốn nối lại phải quét mã QR mới. Việc này không hoàn tác được.")) else { return .fail("Bạn không cho phép nên mình chưa làm gì cả.") }
         app.link.forget()
-        return Reply(text: "Đã ngắt mọi kết nối. Muốn nối lại, bạn quét mã QR ở mục Kết nối PC LAN.")
+        return Reply(text: "Đã ngắt mọi kết nối. Muốn nối lại, bạn quét mã QR ở mục Thiết bị.")
     }
 
     // MARK: Việc Apple chỉ cho làm bằng tay

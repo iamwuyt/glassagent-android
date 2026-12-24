@@ -11,7 +11,7 @@ import com.glassagent.android.agent.local.LocalGuesser
 import com.glassagent.android.agent.local.PersonalHabits
 import com.glassagent.android.assist.VoiceRouter
 import com.glassagent.android.data.AppState
-import com.glassagent.android.ui.components.BUG_PAGE
+import com.glassagent.android.data.SettingsPage
 import com.glassagent.android.ui.components.GuideLinks
 import com.glassagent.android.ui.lumi.Welcome
 import kotlinx.coroutines.CoroutineScope
@@ -159,8 +159,12 @@ class PersonalHabitsTest : LocalDevice() {
             assertTrue(s.id, s.links.isNotEmpty() && s.blocks.all { it.text.isNotEmpty() || it.rows.isNotEmpty() || it.say.isNotEmpty() })
             for (b in s.blocks) for (say in b.say) assertTrue(say, router.match(say) != null)
         }
-        val tabs = guide.flatMap { it.links }.map { it.second }.distinct().associateWith { GuideLinks.open(it); AppState.settingsTab }
+        val tabs = guide.flatMap { it.links }.map { it.second }.distinct().associateWith { GuideLinks.open(it); AppState.settingsPage }
         assertEquals(
-            mapOf("look" to 3, "sound" to 3, "assist" to 7, "habits" to 7, "safety" to 1, "link" to 2, "access" to 5, "model" to 0, "log" to 4, "bugs" to BUG_PAGE), tabs,
+            mapOf(
+                "look" to SettingsPage.LOOK, "sound" to SettingsPage.LOOK, "assist" to SettingsPage.ASSIST, "habits" to SettingsPage.HABITS,
+                "safety" to SettingsPage.SAFETY, "link" to SettingsPage.DEVICES, "access" to SettingsPage.ACCESS, "model" to SettingsPage.KEYS,
+                "log" to SettingsPage.LOG, "bugs" to SettingsPage.BUGS,
+            ), tabs,
         )
     }}

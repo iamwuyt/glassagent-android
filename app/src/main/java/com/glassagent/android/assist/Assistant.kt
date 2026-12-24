@@ -287,7 +287,7 @@ object Assistant {
                     AppState.addMsg(Msg("ai", t), sessionId(), "agent")
                     if (!AgentRuntime.ui.value.running) Speaker.speak(ctx.applicationContext, t)
                 }
-                if (sent) answer(ctx, "Đã nhờ máy tính làm.") else problem("Chưa kết nối với máy tính. Mở Cài đặt, tab Kết nối PC.")
+                if (sent) answer(ctx, "Đã nhờ máy tính làm.") else problem("Chưa kết nối với máy tính. Mở Cài đặt, mục Thiết bị.")
             }
             is VoiceIntent.OpenApp -> Unit // tác vụ tại máy số 171 lo việc này
             is VoiceIntent.RunSkill -> {

@@ -8,7 +8,8 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(LinkModel.self) private var link
     @State private var sheet: Sheet?
-    @State private var page = SettingsGroup.model
+    /// Trang Cài đặt mở sẵn, để trống là mở danh sách.
+    @State private var page: SettingsPage?
 
     init(sheet: Sheet? = nil) { _sheet = State(initialValue: sheet) }
 
@@ -28,7 +29,7 @@ struct RootView: View {
                     }
                 }
                 if let html = app.current.html { WebPanel(html: html) }
-                if app.current.messages.isEmpty { EmptyState(openFiles: { sheet = .files }, openSettings: openSettings) } else { Transcript() }
+                if app.current.messages.isEmpty { EmptyState(openFiles: { sheet = .files }, addKey: { page = .keys; open(.settings) }) } else { Transcript() }
                 Composer(openFiles: { sheet = .files })
             }
         }
@@ -40,11 +41,11 @@ struct RootView: View {
         .overlay(alignment: .top) { if !link.notice.isEmpty { NoticeBanner() } }
         .sheet(item: $sheet) { s in
             switch s {
-            case .history: HistoryView(openSettings: openSettings)
+            case .history: HistoryView { page = nil; open(.settings) }
             case .settings: settings
             case .files: FilesView()
-            case .sound: NavigationStack { SoundPage() }
-            case .bug: NavigationStack { BugPage() }
+            case .sound: NavigationStack { SoundPage().navigationTitle(SettingsPage.sound.title) }
+            case .bug: NavigationStack { BugPage().navigationTitle(SettingsPage.bugs.title) }
             }
         }
         .overlayPreferenceValue(TourSpots.self) { spots in
@@ -99,10 +100,9 @@ struct RootView: View {
 
     private var settings: SettingsView {
         #if DEBUG
-        SettingsView(group: Demo.group ?? page)
-        #else
-        SettingsView(group: page)
+        if let path = Demo.path { return SettingsView(path: path) }
         #endif
+        return SettingsView(path: NavigationPath(page.map { [$0] } ?? []))
     }
 
     @ViewBuilder
@@ -113,11 +113,6 @@ struct RootView: View {
         case .splash: SplashView(name: app.settings.userName, lan: link.splashLine, light: light) { app.closeSplash() }
         case .done: EmptyView()
         }
-    }
-
-    private func openSettings() {
-        page = .model
-        open(.settings)
     }
 
     private func open(_ s: Sheet) {
@@ -239,7 +234,7 @@ private struct EmptyState: View {
     @State private var pokes = 0
     @State private var winking = false
     let openFiles: () -> Void
-    let openSettings: () -> Void
+    let addKey: () -> Void
 
     private var device: Bool { app.current.mode == .device }
 
@@ -290,7 +285,7 @@ private struct EmptyState: View {
     }
 
     private var keyHint: some View {
-        Button("Thêm API Key để bắt đầu", action: openSettings).font(.subheadline).tint(.lumiAccent)
+        Button("Thêm API Key để bắt đầu", action: addKey).font(.subheadline).tint(.lumiAccent)
     }
 }
 

@@ -62,6 +62,8 @@ internal fun DrawScope.pen(c: Color) {
 
 internal fun DrawScope.chevronLeft(c: Color) = stroke(c, 15f, 4f, 7f, 12f, 15f, 20f)
 
+internal fun DrawScope.chevronRight(c: Color) = stroke(c, 9f, 4f, 17f, 12f, 9f, 20f)
+
 internal fun DrawScope.search(c: Color) {
     val k = size.width / 24f
     drawCircle(c, 7.5f * k, Offset(10.5f * k, 10.5f * k), style = Stroke(1.5.dp.toPx()))

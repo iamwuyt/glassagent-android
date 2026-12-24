@@ -31,36 +31,34 @@ fun HabitsCard() {
         rows = habits.rows()
         sure = false
     }
-    SCard("Thói quen câu lệnh Lumi đã học", Modifier.spot("habits")) {
-        GText("Lumi nhớ cách bạn chọn trên thẻ hỏi lại, lần sau nói đúng câu đó thì làm luôn. Danh sách chỉ nằm trong máy này. Việc Tầng Cam vẫn luôn hỏi.", size = 10.5f, alpha = 0.8f)
-        if (rows.isEmpty()) GText("Chưa có câu nào. Khi Lumi hỏi lại và bạn chọn một lệnh, câu đó sẽ hiện ở đây.", size = 10.5f, alpha = 0.65f)
-        rows.forEachIndexed { i, h ->
-            if (i > 0) Divider()
+    SCard("") {
+        if (rows.isEmpty()) GText("Chưa có câu nào", size = 13.5f, sub = true)
+        rows.forEach { h ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
-                    GText("“${h.said}”", size = 11.5f, weight = FontWeight.SemiBold)
-                    GText(remember(h) { habits.name(h) }, size = 10.5f, alpha = 0.75f)
+                    GText("“${h.said}”", size = 13.5f, weight = FontWeight.SemiBold)
+                    GText(remember(h) { habits.name(h) }, size = 12.5f, alpha = 0.75f)
                 }
-                GText("${h.count} lần", size = 10f, alpha = 0.65f, maxLines = 1)
+                GText("${h.count} lần", size = 12f, alpha = 0.65f, maxLines = 1)
                 GText(
                     "Xóa", Modifier.semantics { contentDescription = "Xóa thói quen ${h.said}" }.tap { change { habits.forget(h.said) }; gone = h }.padding(horizontal = 6.dp, vertical = 8.dp),
-                    size = 10.5f, weight = FontWeight.SemiBold, color = RoseC, maxLines = 1,
+                    size = 12.5f, weight = FontWeight.SemiBold, color = RoseC, maxLines = 1,
                 )
             }
         }
         gone?.let { h ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GText("Đã xóa “${h.said}”.", Modifier.weight(1f), size = 10.5f)
-                GBtn("Hoàn tác", { change { habits.restore(h) }; gone = null }, size = 10.5f, v = 6.dp)
+                GText("Đã xóa “${h.said}”.", Modifier.weight(1f), size = 12.5f)
+                GBtn("Hoàn tác", { change { habits.restore(h) }; gone = null }, size = 12.5f, v = 6.dp)
             }
         }
         if (rows.isEmpty()) return@SCard
-        if (!sure) GBtn("Xóa tất cả thói quen", { sure = true }, Modifier.fillMaxWidth(), size = 10.5f, v = 7.dp)
+        if (!sure) GBtn("Xóa tất cả", { sure = true }, Modifier.fillMaxWidth(), size = 12.5f, v = 7.dp)
         else {
-            GText("Xóa cả ${rows.size} câu? Việc này không hoàn tác được.", size = 10.5f, weight = FontWeight.SemiBold)
+            GText("Xóa cả ${rows.size} câu? Việc này không hoàn tác được.", size = 12.5f, weight = FontWeight.SemiBold)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                GBtn("Giữ lại", { sure = false }, Modifier.weight(1f), size = 10.5f, v = 7.dp)
-                GBtn("Xóa hết", { change { habits.clear() }; gone = null }, Modifier.weight(1f), warm = true, size = 10.5f, v = 7.dp)
+                GBtn("Giữ lại", { sure = false }, Modifier.weight(1f), size = 12.5f, v = 7.dp)
+                GBtn("Xóa hết", { change { habits.clear() }; gone = null }, Modifier.weight(1f), warm = true, size = 12.5f, v = 7.dp)
             }
         }
     }

@@ -102,8 +102,8 @@ final class PersonalHabitsTests: XCTestCase {
         XCTAssertEqual(guide.map(\.id), ["lumi", "quick", "safety", "lan", "tips", "fix"])
         XCTAssertEqual(guide.map(\.mood), [.smile, .wink, .redLock, .happy, .curious, .ask])
         for u in String(decoding: raw, as: UTF8.self).unicodeScalars { XCTAssertFalse(u == "&" || u == "\u{2014}" || u == "\u{2013}" || (u.properties.isEmojiPresentation), "\(u)") }
-        // Tên trang trong SettingsGroup và SettingsPage của app.
-        let pages: Set = ["model", "skills", "link", "look", "log", "access", "sound", "assistant", "habits", "keys", "bugs"]
+        // Tên trang trong SettingsPage của app.
+        let pages: Set = ["model", "skills", "link", "look", "log", "access", "safety", "sound", "assistant", "habits", "keys", "bugs"]
         for s in guide {
             XCTAssertFalse(s.links.isEmpty, s.id)
             XCTAssertEqual(Set(s.links.map(\.to)).count, s.links.count, s.id)

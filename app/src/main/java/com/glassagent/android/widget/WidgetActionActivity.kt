@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import com.glassagent.android.MainActivity
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.SettingsPage
 
 /**
  * Bước đệm từ widget vào app. Không mở được từ bên ngoài, nên ứng dụng khác không thể mượn đường này để bật micro
@@ -14,9 +15,9 @@ class WidgetActionActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         when (intent.action) {
-            SCHEDULES -> settings(1)
-            PC -> settings(2)
-            PASTE -> if (AppState.pcClipboard.isBlank()) settings(2) else {
+            SCHEDULES -> AppState.openSettings(SettingsPage.SCHEDULES)
+            PC -> AppState.openSettings(SettingsPage.DEVICES)
+            PASTE -> if (AppState.pcClipboard.isBlank()) AppState.openSettings(SettingsPage.DEVICES) else {
                 AppState.composerDraft += AppState.pcClipboard
                 AppState.settingsOpen = false
             }
@@ -24,11 +25,6 @@ class WidgetActionActivity : Activity() {
         }
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()
-    }
-
-    private fun settings(tab: Int) {
-        AppState.settingsTab = tab
-        AppState.settingsOpen = true
     }
 
     companion object {

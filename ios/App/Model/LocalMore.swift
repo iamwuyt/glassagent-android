@@ -52,7 +52,7 @@ enum Clips {
 extension LocalRunner {
     static let noClip = "Clipboard chưa có chữ nào, hoặc bạn chưa cho GlassAgent dán. Bạn copy đoạn cần làm rồi ra lệnh lại nhé."
     private static let noLink = "Đoạn vừa copy không có link nào."
-    static let offline = "Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối PC LAN để quét mã QR nhé."
+    static let offline = "Chưa kết nối với máy tính. Mở Cài đặt, mục Thiết bị để quét mã QR nhé."
     private static let daily = [("Gmail", "https://mail.google.com"), ("Drive", "https://drive.google.com"), ("YouTube", "https://www.youtube.com"), ("Maps", "https://www.google.com/maps")]
     private static let looks = ["light": "chuyển giao diện sáng", "liquid": "chuyển giao diện kính lỏng", "dark": "chuyển giao diện tối"]
     private static let maxQR = 1200

@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.data.AppState
+import com.glassagent.android.data.SettingsPage
 import com.glassagent.android.data.Greetings
 import com.glassagent.android.data.Mode
 import com.glassagent.android.data.Msg
@@ -83,7 +84,6 @@ import com.glassagent.android.ui.ImageUtil
 import com.glassagent.android.ui.Pickers
 import com.glassagent.android.ui.components.CapsuleComposer
 import com.glassagent.android.ui.components.CloseGlyph
-import com.glassagent.android.ui.components.DAILY_SUB
 import com.glassagent.android.ui.components.Divider
 import com.glassagent.android.ui.components.FoldGlyph
 import com.glassagent.android.ui.components.GBtn
@@ -285,13 +285,6 @@ private fun PlusChoices(title: String, content: @Composable RowScope.() -> Unit)
     }
 }
 
-/** Mở Cài đặt ở mục Kĩ Năng, trang [sub]. */
-private fun openSkills(sub: Int) {
-    AppState.settingsTab = 1
-    AppState.skillsSub = sub
-    AppState.settingsOpen = true
-}
-
 @Composable
 private fun PendingImages() {
     if (ChatController.pendingImages.isNotEmpty()) {
@@ -485,8 +478,8 @@ fun AgentWorkspace() {
         PlusPanel {
             PlusRow("Chấm thao tác") { if (!AgentRuntime.overlayOk(ctx)) Pickers.requestOverlay() else AgentRuntime.startRecording(ctx) }
             PlusRow("Auto Click") { AgentRuntime.startCurrentScript(ctx, AppState.currentSessionId) }
-            PlusRow("Quy trình có sẵn") { openSkills(DAILY_SUB) }
-            PlusRow("Kĩ Năng") { openSkills(0) }
+            PlusRow("Quy trình có sẵn") { AppState.openSettings(SettingsPage.DAILY) }
+            PlusRow("Kĩ Năng") { AppState.openSettings(SettingsPage.SKILLS) }
             var more by remember { mutableStateOf(false) }
             if (!more) PlusRow("Tùy chọn", stay = true) { more = true } else {
                 Divider()
@@ -498,7 +491,7 @@ fun AgentWorkspace() {
                 PlusRow("Làm xuyên app", checked = AppState.crossApp.value) { AppState.crossApp.set(!AppState.crossApp.value) }
                 if (mode != "ai") {
                     PlusRow("Lặp vô hạn", checked = AppState.loopInfinite.value) { AppState.loopInfinite.set(!AppState.loopInfinite.value) }
-                    if (!AppState.loopInfinite.value) PlusRow("Thời gian chạy", value = "${AppState.durationSec.value / 60} phút") { openSkills(0) }
+                    if (!AppState.loopInfinite.value) PlusRow("Thời gian chạy", value = "${AppState.durationSec.value / 60} phút") { AppState.openSettings(SettingsPage.RUN) }
                 }
             }
         }

@@ -8,17 +8,14 @@ struct BugPage: View {
     @State private var note: BugModel.Note?
 
     var body: some View {
-        Form {
-            Group {
-                WriteSection(note: $note)
-                if app.bugs.account == nil { ConnectSection { note = BugModel.Note(text: "Đã nối kho \(app.bugs.account?.repo ?? "").", ok: true) } }
-                sent
+        SettingsList {
+            WriteSection(note: $note)
+            if app.bugs.account == nil {
+                Section { Fold("Nối kho góp ý, làm một lần") { ConnectRows { note = BugModel.Note(text: "Đã nối kho \(app.bugs.account?.repo ?? "").", ok: true) } } }
             }
-            .glassRows()
+            sent
         }
-        .glassList()
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Báo lỗi").navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder
@@ -44,8 +41,14 @@ struct BugPage: View {
                         if let u = URL(string: x.url) { Link("Xem", destination: u) }
                     }
                 }
-                if linked { Button("Ngắt kho", role: .destructive) { app.bugs.disconnect() } }
-            } header: { Text("Đã gửi và đang chờ") } footer: { if let repo = app.bugs.account?.repo { Text("Đang gửi vào kho riêng tư \(repo).") } }
+                if let repo = app.bugs.account?.repo {
+                    HStack {
+                        Text("Kho riêng tư \(repo)").font(.footnote).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Ngắt kho", role: .destructive) { app.bugs.disconnect() }.buttonStyle(.borderless)
+                    }
+                }
+            } header: { Text("Đã viết") }
         }
     }
 }
@@ -65,14 +68,15 @@ private struct WriteSection: View {
                 Text("Góp ý").tag(true)
             }
             .pickerStyle(.segmented).labelsHidden()
-            TextField(d.idea ? "Bạn muốn thêm hay đổi điều gì?" : "Bạn đang làm gì, thấy gì sai, và mong nó chạy thế nào?", text: $bugs.draft.text, axis: .vertical)
+            TextField(d.idea ? "Bạn muốn thêm hay đổi điều gì?" : "Bạn đang làm gì, thấy gì sai?", text: $bugs.draft.text, axis: .vertical)
                 .lineLimit(4...12)
                 .onChange(of: d.text) { _, t in if t.count > BugReport.maxText { bugs.draft.text = String(t.prefix(BugReport.maxText)) } }
             shots(d.images)
-            if let log = bugs.log { Toggle("Kèm nhật ký của việc gần nhất: \(log.label)", isOn: $bugs.draft.withLog).font(.subheadline) }
+            Text("Nhớ che mật khẩu và số tài khoản trong ảnh.").font(.footnote).foregroundStyle(.secondary)
+            if let log = bugs.log { Toggle("Kèm nhật ký: \(log.label)", isOn: $bugs.draft.withLog) }
             if let note { NoteText(note: note) }
-            BusyButton(title: "Gửi", busy: "Đang gửi...") { note = await bugs.send() }.fontWeight(.semibold).disabled(d.text.trimmed.isEmpty || adding)
-        } header: { Text("Báo lỗi hoặc góp ý") } footer: { Text("Che số tài khoản và mật khẩu trong ảnh trước khi gửi nhé.") }
+            BusyButton(title: "Gửi", busy: "Đang gửi...", main: true) { note = await bugs.send() }.disabled(d.text.trimmed.isEmpty || adding)
+        }
         .onChange(of: picks) { _, items in
             guard !items.isEmpty else { return }
             picks = []
@@ -110,7 +114,7 @@ private struct WriteSection: View {
 }
 
 /// Nối kho góp ý: tạo kho riêng tư, tạo mã truy cập chỉ cho kho đó, dán một lần.
-private struct ConnectSection: View {
+private struct ConnectRows: View {
     @Environment(AppModel.self) private var app
     let done: () -> Void
     @State private var token = ""
@@ -118,7 +122,8 @@ private struct ConnectSection: View {
     @State private var error = ""
 
     var body: some View {
-        Section {
+        Group {
+            Text("Đã nối trên PC thì vào Thiết bị, bấm Lấy key từ PC là xong.").foregroundStyle(.secondary)
             Text("1. Tạo kho \(BugReport.repo), nhớ chọn Private để không ai khác xem được ảnh.")
             Link("Tạo kho", destination: URL(string: "https://github.com/new?name=\(BugReport.repo)&visibility=private")!)
             Text("2. Tạo mã truy cập: chọn Only select repositories và đúng kho vừa tạo, rồi thêm quyền Contents: Read and write.")
@@ -134,8 +139,6 @@ private struct ConnectSection: View {
                 } catch let e { error = (e as? BugError)?.text ?? friendly(e) }
             }
             .fontWeight(.semibold).disabled(token.trimmed.isEmpty)
-        } header: { Text("Nối kho góp ý trên GitHub (làm một lần)") } footer: {
-            Text("Đã nối trên PC rồi thì chỉ cần lấy API key từ máy tính ở mục Kết nối PC LAN, không phải làm lại các bước này.")
         }
         .font(.subheadline)
     }
@@ -144,18 +147,21 @@ private struct ConnectSection: View {
 private struct BusyButton: View {
     let title: String
     let busy: String
+    var main = false
     let action: () async -> Void
     @State private var working = false
 
     var body: some View {
-        Button(working ? busy : title) {
-            working = true
-            Task {
-                await action()
-                working = false
-            }
+        Group { if main { MainButton(title: working ? busy : title, action: run) } else { Button(working ? busy : title, action: run) } }
+            .disabled(working)
+    }
+
+    private func run() {
+        working = true
+        Task {
+            await action()
+            working = false
         }
-        .frame(maxWidth: .infinity).disabled(working)
     }
 }
 

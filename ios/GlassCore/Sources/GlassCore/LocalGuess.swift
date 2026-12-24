@@ -10,17 +10,9 @@ public struct LocalGuess: Equatable, Sendable {
 
         public var label: String {
             switch self {
-            case .auto: return "Chỉ hỏi khi dễ nhầm"
-            case .always: return "Luôn xác nhận mọi lệnh nhanh"
-            case .off: return "Chạy ngay lệnh an toàn"
-            }
-        }
-
-        public var hint: String {
-            switch self {
-            case .auto: return "Câu không dấu, thiếu thông tin, có lệnh gần nghĩa, hoặc lệnh đổi trạng thái máy, dọn xóa và điều khiển máy khác."
-            case .always: return "Lệnh nào làm ngay trên iPhone cũng hỏi trước."
-            case .off: return "Chỉ hỏi việc Tầng Cam."
+            case .auto: return "Khi dễ nhầm"
+            case .always: return "Luôn hỏi"
+            case .off: return "Chỉ hỏi việc Tầng Cam"
             }
         }
     }

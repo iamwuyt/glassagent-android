@@ -33,7 +33,7 @@ private const val WAIT_MS = 20_000L
 private const val MAX_CLIP = 100_000
 
 internal fun needPc() {
-    if (!PcBridge.connected) throw LocalError("Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối PC để quét mã QR nhé.")
+    if (!PcBridge.connected) throw LocalError("Chưa kết nối với máy tính. Mở Cài đặt, mục Thiết bị để quét mã QR nhé.")
 }
 
 /** Nhờ máy tính chạy một lệnh tại chỗ của nó và chờ kết quả. */

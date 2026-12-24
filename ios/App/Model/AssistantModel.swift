@@ -327,7 +327,7 @@ final class AssistantModel {
             return Outcome(ok: r.ok, text: r.text, image: r.image)
         case .remote(let target, let command):
             guard allowRemote else { return Outcome(ok: false, text: "iPhone không chuyển tiếp lệnh nhận từ máy khác.") }
-            guard app.link.online else { return Outcome(ok: false, text: "Chưa kết nối với máy tính. Mở Cài đặt, mục Kết nối PC LAN.") }
+            guard app.link.online else { return Outcome(ok: false, text: "Chưa kết nối với máy tính. Mở Cài đặt, mục Thiết bị.") }
             guard let id = target == .pc ? "pc" : android?.id else { return Outcome(ok: false, text: "Điện thoại Android chưa kết nối với máy tính.") }
             return Outcome(text: "Đã giao cho \(app.link.name(of: id)): \(command)", command: app.link.command(command, to: id))
         case .openApp(let link, let query):
