@@ -19,7 +19,7 @@ class AgentBrain(
     private val sleep: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val used = LinkedHashSet<String>()
-    private val stuck = StuckDetector(MAX_SAME)
+    private var stuck = StuckDetector(MAX_SAME)
     private val acts = ArrayList<String>()
     private var same = 0
 
@@ -39,6 +39,14 @@ class AgentBrain(
 
     fun answeredBy(model: String) {
         if (model.isNotEmpty()) used.add(model)
+    }
+
+    /** Người dùng vừa nhắn thêm: việc đã khác, không tính các bước cũ là kẹt. */
+    fun restart() {
+        stuck = StuckDetector(MAX_SAME)
+        same = 0
+        acts.clear()
+        used.clear()
     }
 
     fun did(act: String) {

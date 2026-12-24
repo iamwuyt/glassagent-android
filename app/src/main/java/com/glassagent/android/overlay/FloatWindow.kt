@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -18,7 +19,7 @@ import java.util.function.Consumer
  * Kính mờ cần Android 12 và chỉ có ở cửa sổ có Window, nên từ Android 12 dùng Dialog, bản cũ hơn thêm thẳng view.
  * Không dùng FLAG_BLUR_BEHIND cho Mini-Bar: cờ đó làm mờ cả màn hình, người dùng và Agent sẽ không đọc được app đang mở.
  */
-class FloatWindow(private val ctx: Context, private val view: View, private val onBlur: () -> Unit) {
+class FloatWindow(private val ctx: Context, private val view: View, private val onOutside: () -> Unit = {}, private val onBlur: () -> Unit) {
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var dialog: Dialog? = null
     private var radius = 0
@@ -35,6 +36,7 @@ class FloatWindow(private val ctx: Context, private val view: View, private val 
                 d.setCancelable(false)
                 d.setContentView(view, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
                 d.window!!.attributes = lp
+                d.window!!.decorView.hearOutside()
                 d.show()
                 dialog = d
                 watchBlur()
@@ -44,8 +46,12 @@ class FloatWindow(private val ctx: Context, private val view: View, private val 
                 (view.parent as? ViewGroup)?.removeView(view)
             }
         }
+        view.hearOutside()
         wm.addView(view, lp)
     }
+
+    /** Chỉ có khi cửa sổ mang FLAG_WATCH_OUTSIDE_TOUCH. */
+    private fun View.hearOutside() = setOnTouchListener { _, e -> (e.actionMasked == MotionEvent.ACTION_OUTSIDE).also { if (it) onOutside() } }
 
     fun update(lp: WindowManager.LayoutParams) {
         val d = dialog
