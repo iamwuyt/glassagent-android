@@ -33,6 +33,10 @@ class ApiException(
     fun isJsonModeRejected(): Boolean = (code == 400 || code == 422) && !isAuth() &&
         listOf("json", "response_format", "mime").any { detail.contains(it, true) }
 
+    /** Model không nhận mức suy nghĩ đã gửi. */
+    fun isThinkingRejected(): Boolean = (code == 400 || code == 422) && !isAuth() &&
+        listOf("thinking", "reasoning").any { body.contains(it, true) }
+
     /** Model đã bị hãng khai tử hoặc gõ sai tên. */
     fun isModelMissing(): Boolean {
         val d = detail.lowercase()
@@ -76,7 +80,11 @@ object Http {
 
     /** Model chưa trả lời một bước của Agent sau ngần này giây thì chuyển model khác. */
     @Volatile
-    var briefWaitSec = 60L
+    var briefWaitSec = 25L
+
+    /** Như [briefWaitSec], cho bước khó: model được suy nghĩ lâu hơn. */
+    @Volatile
+    var hardWaitSec = 60L
 
     /** Xin thêm 1 lượt gọi trên key đang dùng trước khi gửi lại yêu cầu (đặt bởi [LlmGateway], theo từng luồng). */
     val beforeResend = ThreadLocal<(() -> Unit)?>()

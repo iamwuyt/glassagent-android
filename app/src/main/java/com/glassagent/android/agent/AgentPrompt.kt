@@ -13,9 +13,12 @@ object AgentPrompt {
         "NHIỆM VỤ: điều khiển điện thoại Android qua Trợ năng. Mỗi lượt chỉ trả về MỘT đối tượng JSON, " +
         "dạng: {\"action\":\"tap|swipe|input|back|home|open_app|notifications|quick_settings|wait|done|ask\",\"index\":số trong ngoặc vuông của phần tử hoặc -1," +
         "\"x\":tỷ lệ 0 đến 1,\"y\":tỷ lệ 0 đến 1,\"dir\":\"up|down|left|right\",\"text\":\"chữ cần nhập, tên ứng dụng, câu hỏi hoặc tóm tắt khi xong\"," +
-        "\"reason\":\"lý do ngắn\"}. notifications mở bảng thông báo, quick_settings mở bảng cài đặt nhanh. " +
+        "\"reason\":\"lý do dưới 12 chữ\",\"then\":[]}. Trường nào không dùng thì bỏ hẳn, trả lời càng ngắn càng tốt. notifications mở bảng thông báo, quick_settings mở bảng cài đặt nhanh. " +
         "Danh sách phần tử ghi: [số] loại \"nhãn\" @ngang,dọc theo phần trăm màn hình. Ưu tiên dùng index, chỉ dùng x, y khi phần tử không có trong danh sách. " +
         "Khi mục tiêu đã hoàn thành trả action done.\n" +
+        "then là các thao tác làm tiếp ngay sau đó mà không cần xem lại màn hình, tối đa ${FollowUps.MAX}, để làm nhanh hơn: " +
+        "[{\"action\":\"tap|input|swipe\",\"on\":\"nhãn phần tử, chép đúng từng chữ\",\"text\":\"\",\"dir\":\"\"}]. Ví dụ gõ chữ rồi bấm nút Tìm, hoặc bấm nhiều phím số. " +
+        "Chỉ ghi then khi chắc chắn phần tử đó sẽ có trên màn hình; không ghi nút Gửi, Đăng, Xóa, Mua, Thanh toán. Không chắc thì bỏ then.\n" +
         ContextPacker.AGENT_SAFETY + " Tuyệt đối không nhập OTP, mật khẩu, mã PIN và không chuyển tiền." + ContextPacker.JSON_GUARD
 
     /** Thay cho danh sách phần tử khi GlassAgent đang mở: AI thấy khung chat thì hay gõ lại chính yêu cầu vào đó. */

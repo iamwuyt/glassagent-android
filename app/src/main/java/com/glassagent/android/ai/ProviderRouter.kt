@@ -26,10 +26,15 @@ data class Reply(
 /**
  * [hasNext]: còn model khác trên cùng key để chuyển sang, nên gặp lỗi thì báo ngay thay vì thử lại.
  * [brief]: câu trả lời ngắn (một bước của Agent), nên model im lặng quá lâu thì không chờ hết giờ.
+ * [kind]: loại việc, để chọn mức suy nghĩ.
  */
-data class Resolved(val provider: String, val model: String, val key: String, val hasNext: Boolean = false, val brief: Boolean = false) {
+data class Resolved(val provider: String, val model: String, val key: String, val hasNext: Boolean = false, val brief: Boolean = false, val kind: String = "") {
     /** Số giây chờ model trả lời trước khi chuyển sang model khác; null = mức chờ thường. */
-    val waitSec: Long? get() = if (hasNext && brief) Http.briefWaitSec else null
+    val waitSec: Long? get() = when {
+        !hasNext || !brief -> null
+        kind == ModelQuota.TAP || kind == ModelQuota.STEP -> Http.briefWaitSec
+        else -> Http.hardWaitSec
+    }
 }
 
 object ProviderRouter {
@@ -252,9 +257,9 @@ object LlmGateway {
         withContext(Dispatchers.IO) { acquire(one, src, { 0 }, { ctx.ensureActive() }, { ctx[RateWaitHook]?.onWait?.invoke(it) }) }
     }
 
-    private fun callOnce(r: Resolved, turns: List<ChatTurn>, system: String?, web: Boolean, think: Boolean, json: Boolean): Reply =
+    private fun callOnce(r: Resolved, turns: List<ChatTurn>, system: String?, web: Boolean, think: Boolean, json: Boolean, effort: String?): Reply =
         when (r.provider) {
-            "gemini" -> GeminiClient.chat(r.key, r.model, turns, system, web, json, retryBusy = !r.hasNext, waitSec = r.waitSec)
+            "gemini" -> GeminiClient.chat(r.key, r.model, turns, system, web, json, retryBusy = !r.hasNext, waitSec = r.waitSec, effort = effort)
             "anthropic" -> ClaudeClient.chat(r.key, r.model, turns, system, think)
             "deepseek" -> OpenAICompatClient.chat(
                 Endpoints.deepseek + "/chat/completions", r.key, r.model, turns, system,
@@ -263,6 +268,7 @@ object LlmGateway {
             else -> OpenAICompatClient.chat(
                 (if (r.provider == "openrouter") Endpoints.openrouter else Endpoints.groq) + "/v1/chat/completions", r.key, r.model, turns, system,
                 json = json, images = ModelQuota.canSee(r.provider, r.model), retryBusy = !r.hasNext, waitSec = r.waitSec,
+                effort = effort, openRouter = r.provider == "openrouter",
             )
         }
 
@@ -278,18 +284,28 @@ object LlmGateway {
         }
     }
 
-    /** Model không có chế độ JSON, báo JSON hỏng hoặc trả về rỗng thì hỏi lại 1 lần không dùng chế độ này. */
+    /**
+     * Model không có chế độ JSON, báo JSON hỏng hoặc trả về rỗng thì hỏi lại không dùng chế độ này;
+     * model không nhận mức suy nghĩ thì hỏi lại không kèm mức nào.
+     */
     private fun callFormat(r: Resolved, turns: List<ChatTurn>, system: String?, web: Boolean, think: Boolean, json: Boolean): Reply {
         // Claude không có chế độ JSON kiểu này, chỉ nhắc trong prompt. Gemini không dùng JSON chung với tìm web.
-        val strict = json && r.provider != "anthropic" && !(web && r.provider == "gemini")
-        try {
-            val reply = callOnce(r, turns, system, web, think, strict)
-            if (!strict || reply.text != Reply.EMPTY) return reply
-        } catch (e: ApiException) {
-            if (!strict || !e.isJsonModeRejected()) throw e
+        var strict = json && r.provider != "anthropic" && !(web && r.provider == "gemini")
+        var effort = ThinkLevel.of(r.provider, r.model, r.kind)
+        while (true) {
+            try {
+                val reply = callOnce(r, turns, system, web, think, strict, effort)
+                if (!strict || reply.text != Reply.EMPTY) return reply
+                strict = false
+            } catch (e: ApiException) {
+                if (effort != null && e.isThinkingRejected()) {
+                    ThinkLevel.refuse(r.provider, r.model)
+                    effort = null
+                } else if (strict && e.isJsonModeRejected()) strict = false
+                else throw e
+            }
+            Http.beforeResend.get()?.invoke()
         }
-        Http.beforeResend.get()?.invoke()
-        return callOnce(r, turns, system, web, think, false)
     }
 
     suspend fun complete(
@@ -386,7 +402,7 @@ object LlmGateway {
                     val sent = if (fit) ContextPacker.fit(system, turns, a.provider) else turns
                     val hasNext = a.provider in ModelQuota.AUTO && pending.any { it.key == a.key }
                     val search = if (a.provider == "gemini") a.web else web
-                    val reply = callProvider(Resolved(a.provider, a.model, a.key.key, hasNext, brief = json), sent, system, search, think, json)
+                    val reply = callProvider(Resolved(a.provider, a.model, a.key.key, hasNext, brief = json, kind = work), sent, system, search, think, json)
                     val used = reply.model.ifBlank { a.model }
                     quota.succeeded(a.key.ref, used)
                     src.setHealth(a.key.id, KeyHealthPolicy.onSuccess(src.health(a.key.id), used, clock() - t0, clock()))

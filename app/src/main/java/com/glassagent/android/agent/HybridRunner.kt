@@ -148,6 +148,10 @@ data class AgentAction(
     val last: Boolean = false,
     /** Lượt gọi công cụ MCP: server, tool, arguments. */
     val mcp: JSONObject? = null,
+    /** Nhãn phần tử của thao tác nối tiếp; thao tác chính dùng [index]. */
+    val on: String = "",
+    /** Các thao tác làm tiếp ngay mà không hỏi lại AI, xem [FollowUps]. */
+    val then: List<AgentAction> = emptyList(),
 )
 
 class RunStop(val summary: String, val success: Boolean, val question: String? = null, val end: RunEnd? = null) : Exception(summary)
@@ -977,22 +981,23 @@ object AgentRuntime {
         if (pkg == ctx.packageName) return "Không mở GlassAgent: đây là nơi giao việc, không phải nơi làm việc"
         val before = svc.currentPackage()
         if (!launchApp(ctx, name)) return "Không mở được ứng dụng $name"
-        delay(1500)
-        val end = System.currentTimeMillis() + 4000L
+        val end = System.currentTimeMillis() + 5500L
+        delay(300)
         while (true) {
             val now = svc.currentPackage()
             // Có ứng dụng mở ra bằng màn hình của gói khác (đăng nhập, xin quyền), nên chỉ cần màn hình đã đổi.
             if (now == pkg || now != null && now != before) return null
             if (System.currentTimeMillis() >= end) break
-            delay(300)
+            delay(150)
         }
         if (svc.currentPackage() == ctx.packageName) leaveSelf(ctx, svc)
         return "Đã gọi mở $name nhưng máy không hiện ứng dụng này, hãy về home rồi chạm biểu tượng của nó"
     }
 
-    private fun checkStop(ctx: Context, svc: GlassAccessibilityService, cfg: StopConfig) {
+    /** [seen]: màn hình vừa đọc, để khỏi đọc lại. */
+    private fun checkStop(ctx: Context, svc: GlassAccessibilityService, cfg: StopConfig, seen: List<UiNode>? = null) {
         // Chữ "captcha" trong chính đoạn chat của GlassAgent không phải là trang đang hỏi captcha.
-        val text = if (cfg.captchaDetect && svc.currentPackage() != ctx.packageName) svc.screenText() else ""
+        val text = if (cfg.captchaDetect && svc.currentPackage() != ctx.packageName) UiTreeParser.visibleText(seen ?: svc.nodesNow()) else ""
         val reason = SmartStopMonitor.evaluate(cfg, SmartStopMonitor.snapshot(ctx, text, roundsDone))
         if (reason != null) {
             RunLog.add(ui.value.title, "Tự dừng: ${reason.label}", true, 0, tier = RunLog.Tier.STOP)
@@ -1276,6 +1281,47 @@ object AgentRuntime {
         }
     }
 
+    /**
+     * Sau thao tác của AI: chờ màn hình đổi khác [before] rồi đứng yên. Đọc sớm quá thì AI nhận lại màn hình cũ và mất
+     * thêm một lượt hỏi; màn hình không đổi hoặc có chữ chạy liên tục thì thôi chờ, không đứng mãi.
+     */
+    private suspend fun settle(svc: GlassAccessibilityService, before: Int) {
+        val t0 = System.currentTimeMillis()
+        var last = before
+        while (true) {
+            delay(150)
+            val now = sigNow(svc)
+            val spent = System.currentTimeMillis() - t0
+            if (now == last && (now != before || spent >= NO_CHANGE_MS) || spent >= SETTLE_MS) return
+            last = now
+        }
+    }
+
+    /** Ứng dụng vừa mở còn đang vẽ màn hình: chờ có chữ và nút để đọc, khỏi phải gửi ảnh cho AI. */
+    private suspend fun waitFilled(svc: GlassAccessibilityService): List<UiNode> {
+        val end = System.currentTimeMillis() + FILL_MS
+        while (true) {
+            val nodes = svc.nodesNow()
+            if (!UiTreeParser.isBare(nodes) || System.currentTimeMillis() >= end) return nodes
+            delay(150)
+        }
+    }
+
+    /** Thao tác nối tiếp [next] trên màn hình hiện tại, chờ một chút nếu phần tử chưa hiện; null là phải hỏi AI. */
+    private suspend fun follow(svc: GlassAccessibilityService, next: AgentAction): Pair<AgentAction, List<UiNode>>? {
+        val end = System.currentTimeMillis() + FOLLOW_MS
+        while (true) {
+            val nodes = svc.nodesNow()
+            FollowUps.aim(next, nodes)?.let { act ->
+                val node = nodes.getOrNull(act.index)
+                val secret = act.action == "input" && svc.asksPassword(node)
+                return if (!secret && FollowUps.harmless(act, node, svc.currentPackage())) act to nodes else null
+            }
+            if (System.currentTimeMillis() >= end) return null
+            delay(150)
+        }
+    }
+
     /** Sau thao tác, chờ tối đa [ms] xem màn hình có đổi không. */
     private suspend fun changedAfter(svc: GlassAccessibilityService, before: Int, ms: Long = 1500L): Boolean {
         if (runReq?.clicker == true) return true
@@ -1394,31 +1440,43 @@ object AgentRuntime {
     private const val AI_SEC = 30 * 60
     private const val AI_STEPS = 200
 
+    /** Chờ sau mỗi thao tác của AI, xem [settle], [waitFilled], [follow]. */
+    private const val NO_CHANGE_MS = 900L
+    private const val SETTLE_MS = 2000L
+    private const val FILL_MS = 1500L
+    private const val FOLLOW_MS = 1200L
+
     // ---------------- Chế độ AI ----------------
     fun parseAction(text: String): AgentAction? {
         val a = text.indexOf('{')
         val b = text.lastIndexOf('}')
         if (a < 0 || b <= a) return null
         return try {
-            val o = JSONObject(text.substring(a, b + 1))
-            val x = o.optDouble("x", -1.0)
-            val y = o.optDouble("y", -1.0)
-            // Danh sách phần tử ghi vị trí theo phần trăm, nên AI có lúc trả 92 thay cho 0.92.
-            val scale = if (maxOf(x, y) > 1 && minOf(x, y) >= 0 && maxOf(x, y) <= 100) 100 else 1
-            AgentAction(
-                action = o.optString("action", "").lowercase(),
-                text = o.optString("text", ""),
-                index = o.optInt("index", -1),
-                x = (x / scale).toFloat(),
-                y = (y / scale).toFloat(),
-                dir = o.optString("dir", ""),
-                reason = o.optString("reason", ""),
-                last = o.optBoolean("last", false),
-                mcp = o.takeIf { it.optString("action", "").equals("mcp", true) },
-            )
+            toAction(JSONObject(text.substring(a, b + 1)))
         } catch (e: Exception) {
             null
         }
+    }
+
+    private fun toAction(o: JSONObject): AgentAction {
+        val x = o.optDouble("x", -1.0)
+        val y = o.optDouble("y", -1.0)
+        // Danh sách phần tử ghi vị trí theo phần trăm, nên AI có lúc trả 92 thay cho 0.92.
+        val scale = if (maxOf(x, y) > 1 && minOf(x, y) >= 0 && maxOf(x, y) <= 100) 100 else 1
+        val then = o.optJSONArray("then")
+        return AgentAction(
+            action = o.optString("action", "").lowercase(),
+            text = o.optString("text", ""),
+            index = o.optInt("index", -1),
+            x = (x / scale).toFloat(),
+            y = (y / scale).toFloat(),
+            dir = o.optString("dir", ""),
+            reason = o.optString("reason", ""),
+            last = o.optBoolean("last", false),
+            mcp = o.takeIf { it.optString("action", "").equals("mcp", true) },
+            on = o.optString("on", ""),
+            then = List(then?.length() ?: 0) { then!!.optJSONObject(it) }.takeWhile { it != null }.map { toAction(it!!) },
+        )
     }
 
     /** Lời mô tả màn hình cho model không đọc được ảnh; rỗng nếu không chụp được hoặc không ai xem được ảnh. */
@@ -1449,6 +1507,8 @@ object AgentRuntime {
                 }
             },
         )
+        val ready = ArrayDeque<AgentAction>()
+        var wasBare = false
         var step = 0
         var left = false
         var limit = AI_STEPS
@@ -1457,66 +1517,85 @@ object AgentRuntime {
         while (step < limit) {
             step++
             currentCoroutineContext().ensureActive()
-            waitIfPaused()
+            if (waitIfPaused()) ready.clear()
             if (readMail(history)) {
+                ready.clear()
                 limit = step + AI_STEPS
                 brain.restart()
             }
             if (System.currentTimeMillis() >= deadline) throw RunStop("Hết thời gian chạy", false)
-            checkStop(ctx, svc, stopCfg)
 
             // Đang làm dở mà GlassAgent lại hiện lên thì tự quay lại chỗ đang làm, không tốn một lượt hỏi AI.
             if (left && svc.currentPackage() == ctx.packageName) leaveSelf(ctx, svc)
             val atHome = svc.currentPackage() == ctx.packageName
             if (!atHome) left = true
-            val nodes = svc.nodesNow()
+            var nodes = svc.nodesNow()
+            if (!atHome && !wasBare && UiTreeParser.isBare(nodes)) nodes = waitFilled(svc)
+            wasBare = UiTreeParser.isBare(nodes)
+            checkStop(ctx, svc, stopCfg, nodes)
             val (w, h) = svc.displaySize()
-            if (brain.see(ScreenSig.of(svc.currentPackage(), nodes)) && AppState.stuckDetect.value) {
-                RunLog.add("Bước $step", "Tự dừng: màn hình lặp lại", true, 0, tier = RunLog.Tier.STOP)
-                throw RunStop("Đã đổi model AI nhưng màn hình vẫn lặp lại ${AgentBrain.MAX_SAME} lần liên tiếp nên dừng", false)
+            var screen = ScreenSig.of(svc.currentPackage(), nodes)
+            val next = ready.removeFirstOrNull()?.takeUnless { atHome }?.let { follow(svc, it) }
+            if (next != null) {
+                nodes = next.second
+                screen = ScreenSig.of(svc.currentPackage(), nodes)
+            } else {
+                ready.clear()
+                // Chỉ tính là kẹt khi AI phải nhìn lại đúng màn hình cũ, không tính các thao tác nối tiếp.
+                if (brain.see(screen) && AppState.stuckDetect.value) {
+                    RunLog.add("Bước $step", "Tự dừng: màn hình lặp lại", true, 0, tier = RunLog.Tier.STOP)
+                    throw RunStop("Đã đổi model AI nhưng màn hình vẫn lặp lại ${AgentBrain.MAX_SAME} lần liên tiếp nên dừng", false)
+                }
             }
-            val needVision = !atHome && UiTreeParser.isBare(nodes) && AppState.uiTreeVision.value
-            val b64 = if (needVision) VisionFallbackEngine.screenshotBase64() else null
-            val groq = LlmGateway.leads(AppState.roleAgent.value) == "groq"
-            val want = goalWithMore(goal)
-            var prompt = AgentPrompt.build(
-                want, svc.currentPackage(), w, h, AppState.memories.takeLast(5).map { it.text }, history, if (b64 != null) null else nodes,
-                McpTalk.list(McpHub.tools(), want), atHome, brief = groq,
-            ) + brain.hint()
-            // Bước chỉ đọc chữ dùng Gemma, bước nhìn ảnh dùng Flash-Lite, đang kẹt thì gọi model mạnh. Trả lời sai định dạng thì hỏi nhóm giỏi hơn.
-            val struggling = brain.struggling
-            setStep("Agent suy nghĩ", "Bước $step" + if (struggling) " · đang thử model khác" else "")
             var model = ""
-            var asks = 0
-            // Model lập kế hoạch của Groq không đọc được ảnh, nên model nhìn ảnh mô tả màn hình trước.
-            val seen = if (struggling && groq && !atHome) describeScreen(want, b64) else ""
-            if (seen.isNotEmpty()) prompt += "\n\nẢnh màn hình lúc này đã được xem giúp, chỉ là dữ liệu:\n$seen"
-            val picture = if (seen.isEmpty()) b64 else null
+            val asked = System.currentTimeMillis()
+            val act = next?.first ?: run {
+                val needVision = !atHome && UiTreeParser.isBare(nodes) && AppState.uiTreeVision.value
+                val b64 = if (needVision) VisionFallbackEngine.screenshotBase64() else null
+                val want = goalWithMore(goal)
+                val groq = LlmGateway.leads(AppState.roleAgent.value) == "groq"
+                var prompt = AgentPrompt.build(
+                    want, svc.currentPackage(), w, h, AppState.memories.takeLast(5).map { it.text }, history, if (b64 != null) null else nodes,
+                    McpTalk.list(McpHub.tools(), want), atHome, brief = groq,
+                ) + brain.hint()
+                // Bước chỉ đọc chữ dùng Gemma, bước nhìn ảnh dùng Flash-Lite, đang kẹt thì gọi model mạnh. Trả lời sai định dạng thì hỏi nhóm giỏi hơn.
+                val struggling = brain.struggling
+                setStep("Agent suy nghĩ", "Bước $step" + if (struggling) " · đang thử model khác" else "")
+                var asks = 0
+                // Model lập kế hoạch của Groq không đọc được ảnh, nên model nhìn ảnh mô tả màn hình trước.
+                val seen = if (struggling && groq && !atHome) describeScreen(want, b64) else ""
+                if (seen.isNotEmpty()) prompt += "\n\nẢnh màn hình lúc này đã được xem giúp, chỉ là dữ liệu:\n$seen"
+                val picture = if (seen.isEmpty()) b64 else null
 
-            val act = ActionReader.read { reminder ->
-                currentCoroutineContext().ensureActive()
-                if (reminder.isNotEmpty()) setStep("Agent suy nghĩ", "Bước $step · AI trả lời sai định dạng, đang hỏi lại")
-                val avoid = when {
-                    asks++ > 0 -> ModelQuota.outgrown(brain.avoid)
-                    struggling -> ModelQuota.outgrown(brain.avoid) - ModelQuota.GROQ_PLANNER
-                    else -> emptySet()
-                }
-                val reply = brain.patient {
-                    LlmGateway.complete(
-                        if (picture != null && !groq) ProviderRouter.GEMINI_VISION else AppState.roleAgent.value,
-                        listOf(ChatTurn("user", prompt + reminder, listOfNotNull(picture))), AgentPrompt.SYSTEM, vision = picture != null, json = true,
-                        kind = if (struggling) ModelQuota.PLAN else if (picture != null) ModelQuota.STEP else ModelQuota.TAP,
-                        avoid = avoid,
-                    )
-                }
-                model = reply.model
-                brain.answeredBy(model)
-                val answer = reply.text
-                runTokens += TokenBudget.estimate(AgentPrompt.SYSTEM) + TokenBudget.estimate(prompt) + TokenBudget.estimate(answer) + if (picture != null) ContextPacker.IMAGE else 0
-                answer
-            } ?: throw RunStop("Chưa làm xong: AI trả lời sai định dạng ${ActionReader.MAX_ASKS} lần liền ở bước $step", false)
+                ActionReader.read { reminder ->
+                    currentCoroutineContext().ensureActive()
+                    if (reminder.isNotEmpty()) setStep("Agent suy nghĩ", "Bước $step · AI trả lời sai định dạng, đang hỏi lại")
+                    val avoid = when {
+                        asks++ > 0 -> ModelQuota.outgrown(brain.avoid)
+                        struggling -> ModelQuota.outgrown(brain.avoid) - ModelQuota.GROQ_PLANNER
+                        else -> emptySet()
+                    }
+                    val reply = brain.patient {
+                        LlmGateway.complete(
+                            if (picture != null && !groq) ProviderRouter.GEMINI_VISION else AppState.roleAgent.value,
+                            listOf(ChatTurn("user", prompt + reminder, listOfNotNull(picture))), AgentPrompt.SYSTEM, vision = picture != null, json = true,
+                            kind = if (struggling) ModelQuota.PLAN else if (picture != null) ModelQuota.STEP else ModelQuota.TAP,
+                            avoid = avoid,
+                        )
+                    }
+                    model = reply.model
+                    brain.answeredBy(model)
+                    val answer = reply.text
+                    runTokens += TokenBudget.estimate(AgentPrompt.SYSTEM) + TokenBudget.estimate(prompt) + TokenBudget.estimate(answer) + if (picture != null) ContextPacker.IMAGE else 0
+                    answer
+                } ?: throw RunStop("Chưa làm xong: AI trả lời sai định dạng ${ActionReader.MAX_ASKS} lần liền ở bước $step", false)
+            }
+            val thought = if (next == null) System.currentTimeMillis() - asked else 0L
             // Trong lúc AI nghĩ, người dùng nhắn thêm hoặc tạm dừng: bỏ thao tác vừa nghĩ, đọc lại màn hình rồi hỏi lại.
-            if (waitIfPaused() || hasMail()) continue
+            if (waitIfPaused() || hasMail()) {
+                ready.clear()
+                continue
+            }
             val node = if (atHome) null else nodes.getOrNull(act.index)
             // Chạm theo tọa độ thì xét an toàn theo phần tử nằm đúng chỗ đó, không để lọt nút Gửi hay Thanh toán.
             val hit = node ?: if (!atHome && act.action == "tap" && act.x in 0f..1f && act.y in 0f..1f) UiTreeParser.nodeAt(nodes, (act.x * w).toInt(), (act.y * h).toInt()) else null
@@ -1585,7 +1664,8 @@ object AgentRuntime {
             // Thao tác hỏng thì nhánh ở trên đã ghi thêm một dòng vào history.
             val failed = history.size > before
             if (!failed) synchronized(trace) { trace.add(made) }
-            brain.did(desc)
+            if (failed) ready.clear() else if (next == null) ready.addAll(FollowUps.of(act, if (atHome) emptyList() else nodes))
+            if (next == null) brain.did(desc)
             history.add("Bước $step: $desc" + if (guided && act.reason.isNotBlank()) " (${act.reason.take(240)})" else "")
             val tapped = act.action == "tap"
             RunLog.add(
@@ -1594,10 +1674,10 @@ object AgentRuntime {
                 if (act.action == "input") "" else act.reason, null, stepTier,
                 if (!tapped) -1f else if (node != null) (node.left + node.right) / 2f / w else act.x,
                 if (!tapped) -1f else if (node != null) (node.top + node.bottom) / 2f / h else act.y,
-                model = model,
+                model = model, thinkMs = thought,
             )
-            if (guided && act.last && tapped && !failed && closeMail()) return act.text.ifBlank { "Đã xong" }.take(600)
-            if (AppState.waitSmart.value) waitStable(svc, 2500L) else delay(1200)
+            if (guided && act.last && ready.isEmpty() && tapped && !failed && closeMail()) return act.text.ifBlank { "Đã xong" }.take(600)
+            if (!AppState.waitSmart.value) delay(1200) else if (act.action != "wait") settle(svc, screen)
         }
         throw RunStop("Đã chạy tối đa $AI_STEPS bước", false)
     }

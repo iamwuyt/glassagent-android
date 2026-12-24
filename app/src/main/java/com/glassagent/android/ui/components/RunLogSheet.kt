@@ -150,6 +150,7 @@ internal fun RunLogContent(run: RunLog.Run, live: RunUi?) {
             }
         }
         GText("Tổng thời gian: " + RunLog.duration(run), size = 10.5f, sub = true, maxLines = 1)
+        RunLog.thinking(run).let { if (it.isNotEmpty()) GText(it, size = 10.5f, sub = true, maxLines = 2, lineHeight = 15f) }
         RunLog.models(run).let { if (it.isNotEmpty()) GText("Model: $it", size = 10.5f, sub = true, maxLines = 3, lineHeight = 15f) }
         if (list.isEmpty()) {
             GText(if (run.entries.isEmpty()) "Chưa có bước nào được ghi." else "Không có bước nào thuộc nhóm này.", size = 11f, alpha = 0.6f)
@@ -183,6 +184,7 @@ private fun EntryRow(e: RunLog.Entry, open: Boolean, onTap: () -> Unit) {
             if (e.x >= 0) Detail("Tọa độ (0 đến 1)", "%.2f, %.2f".format(Locale.US, e.x, e.y))
             Detail("Kết quả", if (e.ok) "Thành công" else "Không thành công")
             Detail("Model", e.model)
+            if (e.thinkMs > 0) Detail("AI trả lời", RunLog.seconds(e.thinkMs))
             if (e.note.isNotBlank()) Detail("Ghi chú", e.note)
             if (e.thumb != null) {
                 val bmp = remember(e.thumb) { runCatching { Base64.decode(e.thumb, Base64.DEFAULT).let { BitmapFactory.decodeByteArray(it, 0, it.size) } }.getOrNull() }

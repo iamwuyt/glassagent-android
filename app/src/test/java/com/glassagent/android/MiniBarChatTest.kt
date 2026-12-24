@@ -136,6 +136,31 @@ class MiniBarChatTest : LocalDevice() {
         assertFalse("xong việc thì lời nhắn là việc mới", AgentRuntime.tellMore("thêm nữa"))
     }
 
+    @Test fun oneAnswerDoesSeveralTapsAndAMessageCancelsTheRest() {
+        say("""{"action":"tap","index":0,"then":[{"action":"tap","on":"Cà phê"},{"action":"tap","on":"Món 1"}]}""", """{"action":"done","text":"Xong"}""")
+        AgentRuntime.startPrompt(ctx, "Chọn trà, cà phê và món 1", sid)
+        done()
+        assertEquals(listOf("Trà", "Cà phê", "Món 1"), TwoButtons.log.toList())
+        assertEquals("ba lần chạm, một lần hỏi, thêm lần báo xong", 2, asked.size)
+
+        TwoButtons.log.clear()
+        asked.clear()
+        say("""{"action":"tap","index":0,"then":[{"action":"tap","on":"Cà phê"},{"action":"tap","on":"Không có nút này"},{"action":"tap","on":"Món 2"}]}""", """{"action":"done","text":"Xong"}""")
+        AgentRuntime.startPrompt(ctx, "Chọn trà, cà phê", sid)
+        done()
+        assertEquals("không thấy nút thì hỏi lại, không đoán", listOf("Trà", "Cà phê"), TwoButtons.log.toList())
+
+        TwoButtons.log.clear()
+        asked.clear()
+        say("""{"action":"tap","index":0,"then":[{"action":"tap","on":"Món 1"},{"action":"tap","on":"Món 2"},{"action":"tap","on":"Món 3"}]}""", """{"action":"done","text":"Xong"}""")
+        AgentRuntime.startPrompt(ctx, "Chọn trà rồi ba món", sid)
+        until("đã chạm trà") { TwoButtons.log.isNotEmpty() }
+        assertTrue(AgentRuntime.tellMore("thôi, chỉ trà"))
+        done()
+        assertFalse("nhắn thêm thì bỏ các thao tác còn chờ", "Món 3" in TwoButtons.log)
+        assertTrue("thôi, chỉ trà" in asked.last())
+    }
+
     @Test fun aMessageThatArrivesAsAiFinishesKeepsTheRunGoing() {
         hold = CountDownLatch(1)
         say("""{"action":"done","text":"Xong trà"}""", """{"action":"tap","index":1}""", """{"action":"done","text":"Xong cả hai"}""")
