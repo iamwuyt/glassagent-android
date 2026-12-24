@@ -12,6 +12,8 @@ class ApiException(
     val detail: String,
     /** Số giây hãng yêu cầu chờ (header Retry-After hoặc câu "try again in 7s"); null nếu không có. */
     val retryAfterSec: Double? = null,
+    /** Nội dung lỗi gần như nguyên vẹn: Gemini ghi loại hạn mức và số giây phải chờ ở phần cuối. */
+    val body: String = detail,
 ) : Exception(if (code > 0) "HTTP $code: $detail" else detail) {
     /** Key sai / bị thu hồi / không có quyền. */
     fun isAuth(): Boolean {
@@ -56,12 +58,14 @@ object Endpoints {
     var anthropic = "https://api.anthropic.com"
     var deepseek = "https://api.deepseek.com"
     var groq = "https://api.groq.com/openai"
+    var openrouter = "https://openrouter.ai/api"
 
     fun reset() {
         gemini = "https://generativelanguage.googleapis.com"
         anthropic = "https://api.anthropic.com"
         deepseek = "https://api.deepseek.com"
         groq = "https://api.groq.com/openai"
+        openrouter = "https://openrouter.ai/api"
     }
 }
 
@@ -138,8 +142,10 @@ object Http {
     /**
      * Gửi POST. Lỗi máy chủ tạm thời (5xx) hoặc hết thời gian chờ được thử lại 1 lần sau 1,5 giây.
      * Lỗi hết hạn mức (429) KHÔNG chờ ở đây: [LlmGateway] chuyển ngay sang key khác.
+     * [retryBusy] tắt khi còn model khác để chuyển sang ngay, khỏi gửi lại cho model đang bận.
      */
-    fun postJson(url: String, headers: Map<String, String>, body: JSONObject): JSONObject {
+    fun postJson(url: String, headers: Map<String, String>, body: JSONObject, retryBusy: Boolean = true): JSONObject {
+        if (!retryBusy) return postJsonOnce(url, headers, body)
         try {
             return postJsonOnce(url, headers, body)
         } catch (e: ApiException) {
@@ -158,9 +164,20 @@ object Http {
         val req = builder.post(body.toString().toRequestBody("application/json".toMediaType())).build()
         client.newCall(req).execute().use { r ->
             val s = r.body?.string() ?: ""
-            if (!r.isSuccessful) throw ApiException(r.code, errorMessage(s), parseRetryAfter(r.header("retry-after"), s))
+            if (!r.isSuccessful) throw ApiException(r.code, errorMessage(s), retryAfter(r.header("retry-after"), s), s.take(8000))
             return JSONObject(s)
         }
+    }
+
+    /** Gemini hết lượt trong ngày vẫn ghi "thử lại sau 20 giây", nhưng thật ra phải chờ tới lúc hãng sang ngày mới. */
+    private fun retryAfter(header: String?, body: String): Double? {
+        val provider = when {
+            "\"quotaId\"" in body && ModelQuota.isDaily(body) -> "gemini"
+            "free-models-per-day" in body -> "openrouter"
+            else -> return parseRetryAfter(header, body)
+        }
+        val now = LlmGateway.clock()
+        return (ModelQuota.nextMidnight(provider, now) - now) / 1000.0
     }
 
     fun getJson(url: String, headers: Map<String, String> = emptyMap()): JSONObject {

@@ -75,7 +75,7 @@ private struct NewKeyForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Hãng", selection: $provider) { ForEach(Providers.all, id: \.self) { Text(Providers.label($0)).tag($0) } }.pickerStyle(.segmented)
+            Picker("Hãng", selection: $provider) { ForEach(Providers.all, id: \.self) { Text(Providers.label($0)).tag($0) } }.pickerStyle(.menu)
             SecureField("Dán key \(Providers.label(provider)) vào đây", text: $text)
                 .autocorrectionDisabled().textInputAutocapitalization(.never)
                 .padding(.horizontal, 14).frame(height: 46)

@@ -303,14 +303,19 @@ object AppState {
 
         provider = StrPref(sp, "provider", "gemini")
         onlyFree = BoolPref(sp, "onlyFree", false)
-        roleChat = StrPref(sp, "roleChat", "gemini-4-hydrogen")
-        roleCode = StrPref(sp, "roleCode", "gemini-4-hydrogen")
-        roleAgent = StrPref(sp, "roleAgent", "gemini-4-hydrogen")
+        roleChat = StrPref(sp, "roleChat", com.glassagent.android.ai.ModelQuota.GEMINI_AUTO)
+        roleCode = StrPref(sp, "roleCode", com.glassagent.android.ai.ModelQuota.GEMINI_AUTO)
+        roleAgent = StrPref(sp, "roleAgent", com.glassagent.android.ai.ModelQuota.GEMINI_AUTO)
         roleImage = StrPref(sp, "roleImage", "pollinations-flux")
         // Model cũ đã bị hãng khai tử (gemini-2.5, deepseek-chat, claude-sonnet-4, llama-3.3...) → đổi sang model còn dùng.
         listOf(roleChat, roleCode, roleAgent, roleImage).forEach { pref ->
             val m = com.glassagent.android.ai.ProviderRouter.migrate(pref.value)
             if (m != pref.value) pref.set(m)
+        }
+        // Trước 24/12/2026 app tự đặt gemini-4-hydrogen cho mọi vai, nên đổi một lần sang tự xoay model.
+        if (!sp.getBoolean("geminiAuto", false)) {
+            listOf(roleChat, roleCode, roleAgent).filter { it.value == "gemini-4-hydrogen" }.forEach { it.set(com.glassagent.android.ai.ModelQuota.GEMINI_AUTO) }
+            sp.edit().putBoolean("geminiAuto", true).apply()
         }
 
         keyRolesEnabled = BoolPref(sp, "keyRolesEnabled", false)

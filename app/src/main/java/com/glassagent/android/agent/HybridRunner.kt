@@ -9,6 +9,7 @@ import com.glassagent.android.ai.AllProvidersFailedException
 import com.glassagent.android.ai.ApiException
 import com.glassagent.android.ai.ChatTurn
 import com.glassagent.android.ai.ContextPacker
+import com.glassagent.android.ai.ModelQuota
 import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.NoKeyException
 import com.glassagent.android.ai.RateWaitHook
@@ -772,7 +773,7 @@ object AgentRuntime {
                     val b64 = VisionFallbackEngine.screenshotBase64()
                     if (b64 != null) {
                         answer = try {
-                            LlmGateway.vision("Tóm tắt ngắn gọn ảnh chụp màn hình này bằng tiếng Việt và đề xuất 1 hành động tiếp theo.", b64, ContextPacker.LUMI_CORE)
+                            LlmGateway.vision("Tóm tắt ngắn gọn ảnh chụp màn hình này bằng tiếng Việt và đề xuất 1 hành động tiếp theo.", b64, ContextPacker.LUMI_CORE, kind = ModelQuota.STEP)
                         } catch (e: com.glassagent.android.ai.NoKeyException) {
                             null
                         }
@@ -780,7 +781,7 @@ object AgentRuntime {
                 }
                 if (answer == null) {
                     answer = LlmGateway.complete(
-                        AppState.roleAgent.value, listOf(ChatTurn("user", prompt)), ContextPacker.LUMI_CORE,
+                        AppState.roleAgent.value, listOf(ChatTurn("user", prompt)), ContextPacker.LUMI_CORE, kind = ModelQuota.STEP,
                     ).text
                 }
                 val ans: String = answer ?: ""
@@ -1290,6 +1291,7 @@ object AgentRuntime {
     /** Chạy 1 lượt tới khi AI báo xong; trả về lời tóm tắt. */
     private suspend fun runAi(ctx: Context, svc: GlassAccessibilityService, goal: String, stopCfg: StopConfig, guided: Boolean = false): String {
         val history = ArrayList<String>()
+        val acts = ArrayList<String>()
         val stuck = StuckDetector(5)
         for (step in 1..30) {
             currentCoroutineContext().ensureActive()
@@ -1310,15 +1312,18 @@ object AgentRuntime {
                 McpTalk.list(McpHub.tools(), goal),
             )
             setStep("Agent suy nghĩ", "Bước $step")
+            // Đang lặp lại một việc hoặc trả lời sai định dạng thì nhờ model mạnh gỡ, còn lại dùng model nhiều lượt.
+            val looping = acts.size >= 2 && acts[acts.size - 1] == acts[acts.size - 2]
 
             val act = ActionReader.read { reminder ->
                 currentCoroutineContext().ensureActive()
                 if (reminder.isNotEmpty()) setStep("Agent suy nghĩ", "Bước $step · AI trả lời sai định dạng, đang hỏi lại")
+                val kind = if (looping || reminder.isNotEmpty()) ModelQuota.DEEP else ModelQuota.STEP
                 val answer = if (b64 != null) {
-                    LlmGateway.vision(prompt + reminder, b64, AgentPrompt.SYSTEM, json = true)
+                    LlmGateway.vision(prompt + reminder, b64, AgentPrompt.SYSTEM, json = true, kind = kind)
                 } else {
                     LlmGateway.complete(
-                        AppState.roleAgent.value, listOf(ChatTurn("user", prompt + reminder)), AgentPrompt.SYSTEM, json = true,
+                        AppState.roleAgent.value, listOf(ChatTurn("user", prompt + reminder)), AgentPrompt.SYSTEM, json = true, kind = kind,
                     ).text
                 }
                 runTokens += TokenBudget.estimate(AgentPrompt.SYSTEM) + TokenBudget.estimate(prompt) + TokenBudget.estimate(answer) + if (b64 != null) ContextPacker.IMAGE else 0
@@ -1390,6 +1395,7 @@ object AgentRuntime {
             // Thao tác hỏng thì nhánh ở trên đã ghi thêm một dòng vào history.
             val failed = history.size > before
             if (!failed) synchronized(trace) { trace.add(made) }
+            acts.add(desc)
             history.add("Bước $step: $desc" + if (guided && act.reason.isNotBlank()) " (${act.reason.take(240)})" else "")
             val tapped = act.action == "tap"
             RunLog.add(
@@ -1476,7 +1482,7 @@ object SkillAi {
 
     suspend fun generate(description: String): Skill {
         val reply = LlmGateway.complete(
-            AppState.roleAgent.value, listOf(ChatTurn("user", description)), SYSTEM, json = true,
+            AppState.roleAgent.value, listOf(ChatTurn("user", description)), SYSTEM, json = true, kind = ModelQuota.DEEP,
         )
         val a = reply.text.indexOf('{')
         val b = reply.text.lastIndexOf('}')

@@ -74,6 +74,7 @@ class GatewayMockServerTest {
         LlmGateway.sleeper = { sleeps.add(it); clockNow += it }
         LiveModels.clearCache()
         LlmGateway.limiter.clear()
+        LlmGateway.quota.clear()
     }
 
     @After fun tearDown() {
@@ -84,6 +85,7 @@ class GatewayMockServerTest {
         LlmGateway.sleeper = { Thread.sleep(it) }
         LiveModels.clearCache()
         LlmGateway.limiter.clear()
+        LlmGateway.quota.clear()
     }
 
     private fun ask(model: String, src: MemoryKeySource) =
@@ -99,13 +101,12 @@ class GatewayMockServerTest {
         val r = ask("openai/gpt-oss-120b", src)
         assertEquals("chào từ B", r.text)
         assertEquals("groq", r.provider)
-        assertEquals(listOf("gsk_A", "gsk_B"), seen.map { it.first })
+        // Groq tính lượt theo từng model nên key A được thử thêm một model khác rồi mới tới key B.
+        assertEquals(listOf("gsk_A", "gsk_A", "gsk_B"), seen.map { it.first })
         assertTrue(seen.all { it.second == "/gq/v1/chat/completions" })
-        val h = src.health(KeyRef("groq", "gsk_A").id)
-        assertEquals("quota", h.status)
-        assertEquals(clockNow + 30_000, h.cooldownUntil)
+        assertEquals(listOf(30_500L, 30_500L), listOf("openai/gpt-oss-120b", "qwen/qwen3.8-27b").map { LlmGateway.quota.blockedFor(KeyRef("groq", "gsk_A").ref, it) })
 
-        // Lần gọi sau: key A đang chờ hồi hạn mức nên B được gọi trước, A không bị gọi.
+        // Lần gọi sau: key A đang chờ hồi hạn mức nên B được gọi ngay, A không bị gọi.
         seen.clear()
         ask("openai/gpt-oss-120b", src)
         assertEquals(listOf("gsk_B"), seen.map { it.first })
@@ -155,19 +156,19 @@ class GatewayMockServerTest {
         route = { _, key -> if (key == "gsk_COORD") MockResponse().setResponseCode(429).setBody("{\"error\":{\"message\":\"quota\"}}") else ok("sub") }
         val r = ask("openai/gpt-oss-120b", src)
         assertEquals(KeyRouter.ROLE_SUBAGENT, r.role)
-        assertEquals(listOf("gsk_COORD", "gsk_SUB"), seen.map { it.first })
+        assertEquals(listOf("gsk_COORD", "gsk_COORD", "gsk_SUB"), seen.map { it.first })
     }
 
     @Test fun shortQuotaOnEveryKeyWaitsThenRetriesOnce() {
         var calls = 0
         route = { _, _ ->
             calls++
-            if (calls <= 2) MockResponse().setResponseCode(429).setHeader("retry-after", "3").setBody("{}") else ok("xong")
+            if (calls <= 6) MockResponse().setResponseCode(429).setHeader("retry-after", "3").setBody("{}") else ok("xong")
         }
         val src = MemoryKeySource(mapOf("groq" to listOf("gsk_1", "gsk_2")))
         assertEquals("xong", ask("openai/gpt-oss-120b", src).text)
-        assertEquals(1, sleeps.size)
-        assertTrue(sleeps[0] in 2_500L..3_500L)
+        assertEquals(7, calls) // 3 model trên mỗi key, rồi gọi lại đúng 1 lần
+        assertTrue(sleeps.sum() in 2_500L..3_600L)
     }
 
     @Test fun longQuotaDoesNotBlockAndReportsAllErrors() {

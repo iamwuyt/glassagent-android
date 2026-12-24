@@ -102,11 +102,7 @@ private fun NewKey(provider: String, onSaved: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            listOf("groq", "gemini", "deepseek", "anthropic").forEach { id ->
-                OptionBtn(ProviderRouter.providerLabel(id), pick == id, { pick = id; error = "" }, Modifier.weight(1f), size = 12f, v = 8.dp)
-            }
-        }
+        ProviderButtons(pick) { pick = it; error = "" }
         GlassField(key, { key = it; error = ""; KeyHints.guess(it)?.let { g -> pick = g } }, "Dán key ${ProviderRouter.providerLabel(pick)} vào đây", Modifier.fillMaxWidth(), password = true, mono = true)
         if (error.isNotEmpty()) GText(error, size = 13f, color = if (LocalGlass.current.light) androidx.compose.ui.graphics.Color(0xFFBE123C) else androidx.compose.ui.graphics.Color(0xFFFDA4AF), lineHeight = 18.5f)
         val ready = key.isNotBlank() && !busy

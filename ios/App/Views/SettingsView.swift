@@ -116,7 +116,7 @@ private struct PageList: View {
         let skills = link.playbooks.count + link.skills.values.reduce(0) { $0 + $1.count }
         SettingsList {
             Section {
-                PageRow(page: .model, value: app.settings.chatModel)
+                PageRow(page: .model, value: Providers.modelLabel(app.settings.chatModel))
                 PageRow(page: .keys, value: keys == 0 ? "Chưa có" : "\(keys)")
             }
             Section {
@@ -514,7 +514,7 @@ private struct ModelsPage: View {
         Picker(title, selection: value) {
             ForEach(Providers.all, id: \.self) { p in
                 let list = options(p, value.wrappedValue)
-                if !list.isEmpty { Section(Providers.label(p)) { ForEach(list, id: \.self) { Text($0).tag($0) } } }
+                if !list.isEmpty { Section(Providers.label(p)) { ForEach(list, id: \.self) { Text(Providers.modelLabel($0)).tag($0) } } }
             }
         }
         .pickerStyle(.navigationLink)
@@ -570,7 +570,7 @@ private struct RolesPage: View {
         if let k = all.first(where: { $0.ref == app.settings.slots[i].key }) {
             Picker("Model", selection: $app.settings.slots[i].model) {
                 Text("Mặc định").tag("")
-                ForEach(app.models(k.provider), id: \.self) { Text($0).tag($0) }
+                ForEach(app.models(k.provider).filter { !ModelQuota.isAuto($0) }, id: \.self) { Text($0).tag($0) }
             }
         }
     }
