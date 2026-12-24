@@ -23,8 +23,14 @@ data class Reply(
     }
 }
 
-/** [hasNext]: còn model khác trên cùng key để chuyển sang, nên gặp lỗi thì báo ngay thay vì thử lại. */
-data class Resolved(val provider: String, val model: String, val key: String, val hasNext: Boolean = false)
+/**
+ * [hasNext]: còn model khác trên cùng key để chuyển sang, nên gặp lỗi thì báo ngay thay vì thử lại.
+ * [brief]: câu trả lời ngắn (một bước của Agent), nên model im lặng quá lâu thì không chờ hết giờ.
+ */
+data class Resolved(val provider: String, val model: String, val key: String, val hasNext: Boolean = false, val brief: Boolean = false) {
+    /** Số giây chờ model trả lời trước khi chuyển sang model khác; null = mức chờ thường. */
+    val waitSec: Long? get() = if (hasNext && brief) Http.briefWaitSec else null
+}
 
 object ProviderRouter {
     val providers = listOf("gemini", "deepseek", "anthropic", "groq", "openrouter")
@@ -248,7 +254,7 @@ object LlmGateway {
 
     private fun callOnce(r: Resolved, turns: List<ChatTurn>, system: String?, web: Boolean, think: Boolean, json: Boolean): Reply =
         when (r.provider) {
-            "gemini" -> GeminiClient.chat(r.key, r.model, turns, system, web, json, retryBusy = !r.hasNext)
+            "gemini" -> GeminiClient.chat(r.key, r.model, turns, system, web, json, retryBusy = !r.hasNext, waitSec = r.waitSec)
             "anthropic" -> ClaudeClient.chat(r.key, r.model, turns, system, think)
             "deepseek" -> OpenAICompatClient.chat(
                 Endpoints.deepseek + "/chat/completions", r.key, r.model, turns, system,
@@ -256,7 +262,7 @@ object LlmGateway {
             )
             else -> OpenAICompatClient.chat(
                 (if (r.provider == "openrouter") Endpoints.openrouter else Endpoints.groq) + "/v1/chat/completions", r.key, r.model, turns, system,
-                json = json, images = ModelQuota.canSee(r.provider, r.model), retryBusy = !r.hasNext,
+                json = json, images = ModelQuota.canSee(r.provider, r.model), retryBusy = !r.hasNext, waitSec = r.waitSec,
             )
         }
 
@@ -298,12 +304,13 @@ object LlmGateway {
         json: Boolean = false,
         fit: Boolean = false,
         kind: String = "",
+        avoid: Set<String> = emptySet(),
     ): Reply = withContext(Dispatchers.IO) {
         val src = source ?: keyFor?.let { MemoryKeySource.fromKeyFor(it) } ?: KeySources.default
             ?: throw NoKeyException()
         val ctx = currentCoroutineContext()
         completeBlocking(
-            preferredModel, turns, system, web, think, src, vision, json, fit, kind,
+            preferredModel, turns, system, web, think, src, vision, json, fit, kind, avoid,
             checkActive = { ctx.ensureActive() }, onWait = { ctx[RateWaitHook]?.onWait?.invoke(it) },
         )
     }
@@ -328,6 +335,7 @@ object LlmGateway {
      *
      * [json]: câu trả lời phải là 1 đối tượng JSON. [fit]: gói hội thoại vào 8.000 token theo từng hãng.
      * [kind]: loại việc để chọn model, xem [ModelQuota]; để trống thì tự suy ra.
+     * [avoid]: model vừa thử mà chưa được việc, chỉ dùng lại khi không còn model nào khác.
      */
     fun completeBlocking(
         preferredModel: String,
@@ -340,6 +348,7 @@ object LlmGateway {
         json: Boolean = false,
         fit: Boolean = false,
         kind: String = "",
+        avoid: Set<String> = emptySet(),
         checkActive: () -> Unit = {},
         onWait: (RateWait?) -> Unit = {},
     ): Reply {
@@ -360,11 +369,13 @@ object LlmGateway {
                 if (round == 0) throw NoKeyException() else break
             }
             causes.removeAll { it.first !in ModelQuota.AUTO }
-            val plan = KeyRouter.spread(keys, work, sizes, web, image, src.autoRotate, quota)
+            val plan = KeyRouter.spread(keys, work, sizes, web, image, quota)
                 .filter { !vision || ModelQuota.canSee(it.provider, it.model) }
+                .sortedBy { it.model in avoid }
             if (plan.isEmpty()) throw NoKeyException()
             var onlyTransient = true
             val again = HashMap<Attempt, Int>()
+            val silent = HashMap<KeyRef, Int>()
             val pending = plan.filter { resting(it) <= ModelQuota.MAX_WAIT_MS }.ifEmpty { plan.take(1) }.toMutableList()
             while (pending.isNotEmpty()) {
                 val a = pending.removeAt(acquire(pending, src, sizes, checkActive, onWait))
@@ -375,9 +386,9 @@ object LlmGateway {
                     val sent = if (fit) ContextPacker.fit(system, turns, a.provider) else turns
                     val hasNext = a.provider in ModelQuota.AUTO && pending.any { it.key == a.key }
                     val search = if (a.provider == "gemini") a.web else web
-                    val reply = callProvider(Resolved(a.provider, a.model, a.key.key, hasNext), sent, system, search, think, json)
+                    val reply = callProvider(Resolved(a.provider, a.model, a.key.key, hasNext, brief = json), sent, system, search, think, json)
                     val used = reply.model.ifBlank { a.model }
-                    if (a.provider in ModelQuota.AUTO) quota.succeeded(a.key.ref, used)
+                    quota.succeeded(a.key.ref, used)
                     src.setHealth(a.key.id, KeyHealthPolicy.onSuccess(src.health(a.key.id), used, clock() - t0, clock()))
                     lastUsed = a.copy(model = used)
                     val noSearch = !json && !a.web && plan.any { it.web }
@@ -386,7 +397,7 @@ object LlmGateway {
                     throw e
                 } catch (e: Exception) {
                     if (a.provider in ModelQuota.AUTO) {
-                        modelFailed(a, e, src, pending, again)
+                        modelFailed(a, e, src, pending, again, silent)
                     } else {
                         src.setHealth(a.key.id, KeyHealthPolicy.onFailure(src.health(a.key.id), e, clock()))
                     }
@@ -409,22 +420,41 @@ object LlmGateway {
         throw AllProvidersFailedException(errors.entries.joinToString("\n") { it.key + ": " + it.value }, causes)
     }
 
+    /** Số mili giây tới khi có ít nhất một model dùng được cho [preferredModel]; null nếu không còn key nào dùng được. */
+    fun untilFree(preferredModel: String, source: KeySource? = null): Long? {
+        val src = source ?: KeySources.default ?: return null
+        val now = clock()
+        return KeyRouter.plan(preferredModel, src, now).filter { src.health(it.key.id).status != "invalid" }.minOfOrNull {
+            val key = (src.health(it.key.id).cooldownUntil - now).coerceAtLeast(0L)
+            if (it.provider in ModelQuota.AUTO) maxOf(key, quota.keyOutFor(it.key.ref)) else key
+        }
+    }
+
     private const val NO_SEARCH = "\n\n(Đang hết lượt tìm Google nên Lumi trả lời theo hiểu biết sẵn có.)"
 
     /** Một lần gọi lỗi: cho đúng model đó nghỉ, bỏ các lần thử chắc chắn cũng lỗi, xếp lại lần thử chỉ phải chờ ngắn. */
-    private fun modelFailed(a: Attempt, e: Exception, src: KeySource, pending: MutableList<Attempt>, again: HashMap<Attempt, Int>) {
+    private fun modelFailed(a: Attempt, e: Exception, src: KeySource, pending: MutableList<Attempt>, again: HashMap<Attempt, Int>, silent: HashMap<KeyRef, Int>) {
         val id = a.key.id
         val ref = a.key.ref
         val old = src.health(id)
         val now = clock()
         val times = (again[a] ?: 0) + 1
         again[a] = times
-        val lost = e is java.net.UnknownHostException || e is java.net.ConnectException
+        val slow = e is java.net.SocketTimeoutException
+        val lost = e is java.net.UnknownHostException || e is java.net.ConnectException || slow && e.message.orEmpty().contains("connect", true)
         when {
             // OpenRouter báo 402 theo từng model, hãng khác báo cho cả key.
             lost || e is ApiException && (e.isAuth() || e.code == 402 && a.provider != "openrouter") -> {
                 src.setHealth(id, KeyHealthPolicy.onFailure(old, e, now))
                 pending.removeAll { it.key == a.key }
+            }
+            // Một model im lặng thì đổi model; hai model cùng im lặng thì do mạng, không thử hết cả bảng.
+            slow -> {
+                quota.block(ref, a.model, ModelQuota.BUSY_MS)
+                val count = (silent[a.key] ?: 0) + 1
+                silent[a.key] = count
+                src.setHealth(id, KeyHealthPolicy.onFailure(old, e, now))
+                if (count >= 2) pending.removeAll { it.key == a.key }
             }
             e is ApiException && ModelQuota.isTooLarge(e.body) -> pending.removeAll { it.key == a.key }
             e is ApiException && e.isQuota() -> {
@@ -434,8 +464,7 @@ object LlmGateway {
                 if (times < 3 && rest <= ModelQuota.MAX_WAIT_MS) pending.add(a)
                 // Hết lượt tìm Google hoặc hết lượt của tài khoản OpenRouter là hết cho nhiều model cùng lúc.
                 pending.removeAll { it.key == a.key && resting(it) > ModelQuota.MAX_WAIT_MS }
-                val onlyThis = a.picked && !a.web && !src.autoRotate
-                val out = if (onlyThis) rest else quota.keyOutFor(ref)
+                val out = quota.keyOutFor(ref)
                 src.setHealth(
                     id,
                     if (out > ModelQuota.MAX_WAIT_MS) old.copy(status = "quota", cooldownUntil = now + out, lastError = Http.friendly(e), checkedAt = now)

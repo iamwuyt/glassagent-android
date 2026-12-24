@@ -161,7 +161,7 @@ public actor LlmGateway {
             let keys = KeyRouter.plan(preferred: preferred, config: config, health: health, branch: branch, now: clock())
                 .filter { round == 0 || !ModelQuota.rotates($0.provider) }
             let plan = KeyRouter.spread(
-                keys, kind: request.work, sizes: sizes, web: request.web, image: image, rotate: config.autoRotate, live: liveFree,
+                keys, kind: request.work, sizes: sizes, web: request.web, image: image, live: liveFree,
                 spent: { quota.spent($0.ref, $1, clock()) }
             )
             if plan.isEmpty {
@@ -247,7 +247,7 @@ public actor LlmGateway {
             if times < 3 && rest <= ModelQuota.maxWait { pending.append(a) }
             // Hết lượt tìm Google hoặc hết lượt của tài khoản OpenRouter là hết cho nhiều model cùng lúc.
             pending = pending.filter { $0.key != a.key || resting($0) <= ModelQuota.maxWait }
-            let out = a.picked && !a.web && !config.autoRotate ? rest : quota.keyOut(ref, now)
+            let out = quota.keyOut(ref, now)
             setHealth(id) { h in
                 h.lastError = out > ModelQuota.maxWait ? friendly(e) : "\(a.model) đang hết lượt, đã chuyển model khác."
                 if out > ModelQuota.maxWait { (h.status, h.cooldownUntil) = (.quota, now + out) }

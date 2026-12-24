@@ -12,6 +12,7 @@ import com.glassagent.android.ai.ContextPacker
 import com.glassagent.android.ai.ModelQuota
 import com.glassagent.android.ai.LlmGateway
 import com.glassagent.android.ai.NoKeyException
+import com.glassagent.android.ai.ProviderRouter
 import com.glassagent.android.ai.RateWaitHook
 import com.glassagent.android.ai.TokenBudget
 import com.glassagent.android.agent.local.LocalActionExecutor
@@ -264,7 +265,7 @@ object AgentRuntime {
         val req = RunRequest(
             label = label.take(60), prompt = prompt, skill = null, runMode = "ai",
             humanize = AppState.humanize.value, infinite = false,
-            durationSec = AppState.durationSec.value.coerceAtLeast(if (voice) 300 else 120), targetLimit = null,
+            durationSec = AppState.durationSec.value.coerceAtLeast(AI_SEC), targetLimit = null,
             sessionId = sessionId, voice = voice, heard = heard, onStatus = onStatus,
         )
         begin(ctx, req)
@@ -291,7 +292,7 @@ object AgentRuntime {
             label = skill.name, prompt = null, skill = skill, runMode = if (guided) "ai" else if (learned || clicker) "hybrid" else AppState.runMode.value,
             humanize = AppState.humanize.value, infinite = loop && AppState.loopInfinite.value,
             // Chạy theo số lượt thì thời lượng chỉ là mức chặn trên của mỗi lượt Thuần AI, không phải thời gian lặp.
-            durationSec = if (loop) AppState.durationSec.value else AppState.durationSec.value.coerceAtLeast(600),
+            durationSec = if (loop) AppState.durationSec.value else AppState.durationSec.value.coerceAtLeast(AI_SEC),
             targetLimit = if (loop && AppState.targetLimitOn.value) AppState.targetLimit.value else null,
             startStep = startStep, startRound = startRound, rounds = if (guided) Rounds.clamp(rounds).coerceAtLeast(1) else Rounds.clamp(rounds),
             sessionId = sessionId, voice = voice, detail = detail, heard = heard, values = values, clicker = clicker, onStatus = onStatus,
@@ -533,7 +534,7 @@ object AgentRuntime {
                 rateWaiting = w != null
                 if (w != null) {
                     renewWake(req)
-                    setStep("Chờ giới hạn gọi API", "Đủ ${w.rpm} lần/phút, chạy tiếp sau khoảng ${(w.waitMs + 999) / 1000} giây")
+                    setStep("Chờ giới hạn gọi API", (if (w.rpm > 0) "Đủ ${w.rpm} lần/phút, chạy" else "Chạy") + " tiếp sau khoảng ${(w.waitMs + 999) / 1000} giây")
                 }
             }
         }
@@ -1261,6 +1262,10 @@ object AgentRuntime {
 
     private const val LEARNED_WAIT_MS = 8000L
 
+    /** Thuần AI tự dừng khi xong việc; thời lượng và số bước chỉ là mức chặn trên, đủ cho việc dài 10 đến 15 phút. */
+    private const val AI_SEC = 30 * 60
+    private const val AI_STEPS = 200
+
     // ---------------- Chế độ AI ----------------
     fun parseAction(text: String): AgentAction? {
         val a = text.indexOf('{')
@@ -1291,9 +1296,18 @@ object AgentRuntime {
     /** Chạy 1 lượt tới khi AI báo xong; trả về lời tóm tắt. */
     private suspend fun runAi(ctx: Context, svc: GlassAccessibilityService, goal: String, stopCfg: StopConfig, guided: Boolean = false): String {
         val history = ArrayList<String>()
-        val acts = ArrayList<String>()
-        val stuck = StuckDetector(5)
-        for (step in 1..30) {
+        val brain = AgentBrain(
+            untilFree = { LlmGateway.untilFree(AppState.roleAgent.value) },
+            mayWait = { System.currentTimeMillis() < deadline },
+            onWait = { problem, ms ->
+                rateWaiting = problem != null
+                if (problem != null) {
+                    runReq?.let { renewWake(it) }
+                    setStep(problem.title, "Tự thử lại sau ${(ms + 999) / 1000} giây")
+                }
+            },
+        )
+        for (step in 1..AI_STEPS) {
             currentCoroutineContext().ensureActive()
             waitIfPaused()
             if (System.currentTimeMillis() >= deadline) throw RunStop("Hết thời gian chạy", false)
@@ -1301,31 +1315,36 @@ object AgentRuntime {
 
             val nodes = svc.nodesNow()
             val (w, h) = svc.displaySize()
-            if (AppState.stuckDetect.value && stuck.offer(ScreenSig.of(svc.currentPackage(), nodes))) {
+            if (brain.see(ScreenSig.of(svc.currentPackage(), nodes)) && AppState.stuckDetect.value) {
                 RunLog.add("Bước $step", "Tự dừng: màn hình lặp lại", true, 0, tier = RunLog.Tier.STOP)
-                throw RunStop("Dừng vì màn hình lặp lại 5 lần liên tiếp (Agent có thể bị kẹt)", false)
+                throw RunStop("Đã đổi model AI nhưng màn hình vẫn lặp lại ${AgentBrain.MAX_SAME} lần liên tiếp nên dừng", false)
             }
             val needVision = UiTreeParser.isBare(nodes) && AppState.uiTreeVision.value
             val b64 = if (needVision) VisionFallbackEngine.screenshotBase64() else null
             val prompt = AgentPrompt.build(
                 goal, svc.currentPackage(), w, h, AppState.memories.takeLast(5).map { it.text }, history, if (b64 != null) null else nodes,
                 McpTalk.list(McpHub.tools(), goal),
-            )
-            setStep("Agent suy nghĩ", "Bước $step")
-            // Đang lặp lại một việc hoặc trả lời sai định dạng thì nhờ model mạnh gỡ, còn lại dùng model nhiều lượt.
-            val looping = acts.size >= 2 && acts[acts.size - 1] == acts[acts.size - 2]
+            ) + brain.hint()
+            // Bước chỉ đọc chữ dùng Gemma, bước nhìn ảnh dùng Flash-Lite. Đang kẹt hoặc trả lời sai định dạng thì lên dần nhóm giỏi hơn.
+            val struggling = brain.struggling
+            setStep("Agent suy nghĩ", "Bước $step" + if (struggling) " · đang thử model khác" else "")
+            var model = ""
+            var asks = 0
 
             val act = ActionReader.read { reminder ->
                 currentCoroutineContext().ensureActive()
                 if (reminder.isNotEmpty()) setStep("Agent suy nghĩ", "Bước $step · AI trả lời sai định dạng, đang hỏi lại")
-                val kind = if (looping || reminder.isNotEmpty()) ModelQuota.DEEP else ModelQuota.STEP
-                val answer = if (b64 != null) {
-                    LlmGateway.vision(prompt + reminder, b64, AgentPrompt.SYSTEM, json = true, kind = kind)
-                } else {
+                val change = struggling || asks++ > 0
+                val reply = brain.patient {
                     LlmGateway.complete(
-                        AppState.roleAgent.value, listOf(ChatTurn("user", prompt + reminder)), AgentPrompt.SYSTEM, json = true, kind = kind,
-                    ).text
+                        if (b64 != null) ProviderRouter.GEMINI_VISION else AppState.roleAgent.value,
+                        listOf(ChatTurn("user", prompt + reminder, listOfNotNull(b64))), AgentPrompt.SYSTEM, vision = b64 != null, json = true,
+                        kind = if (b64 != null) ModelQuota.STEP else ModelQuota.TAP, avoid = if (change) ModelQuota.outgrown(brain.avoid) else emptySet(),
+                    )
                 }
+                model = reply.model
+                brain.answeredBy(model)
+                val answer = reply.text
                 runTokens += TokenBudget.estimate(AgentPrompt.SYSTEM) + TokenBudget.estimate(prompt) + TokenBudget.estimate(answer) + if (b64 != null) ContextPacker.IMAGE else 0
                 answer
             } ?: throw RunStop("Chưa làm xong: AI trả lời sai định dạng ${ActionReader.MAX_ASKS} lần liền ở bước $step", false)
@@ -1395,7 +1414,7 @@ object AgentRuntime {
             // Thao tác hỏng thì nhánh ở trên đã ghi thêm một dòng vào history.
             val failed = history.size > before
             if (!failed) synchronized(trace) { trace.add(made) }
-            acts.add(desc)
+            brain.did(desc)
             history.add("Bước $step: $desc" + if (guided && act.reason.isNotBlank()) " (${act.reason.take(240)})" else "")
             val tapped = act.action == "tap"
             RunLog.add(
@@ -1404,11 +1423,12 @@ object AgentRuntime {
                 if (act.action == "input") "" else act.reason, null, stepTier,
                 if (!tapped) -1f else if (node != null) (node.left + node.right) / 2f / w else act.x,
                 if (!tapped) -1f else if (node != null) (node.top + node.bottom) / 2f / h else act.y,
+                model = model,
             )
             if (guided && act.last && tapped && !failed) return act.text.ifBlank { "Đã xong" }.take(600)
             if (AppState.waitSmart.value) waitStable(svc, 2500L) else delay(1200)
         }
-        throw RunStop("Đã chạy tối đa 30 bước", false)
+        throw RunStop("Đã chạy tối đa $AI_STEPS bước", false)
     }
 
     /** Mở sẵn màn hình đầu tiên của quy trình, thử lần lượt; không mở được thì để Agent tự tìm. */

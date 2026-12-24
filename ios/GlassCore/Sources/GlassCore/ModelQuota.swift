@@ -25,7 +25,11 @@ public struct ModelQuota: Sendable {
     }
 
     /// Loại việc.
-    public enum Work: String, Sendable { case deep, chat, step, quick }
+    public enum Work: String, Sendable { case deep, chat, plan, step, tap, quick }
+
+    /// Bước khó của Agent: Flash đời thấp trước, không được mới tới Helium và Hydrogen.
+    private static let hardOrder = ["gemini-3-flash-preview", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-helium", "gemini-4-hydrogen"]
+    private static let agent: Set<Work> = [.plan, .step, .tap]
 
     /// Chặng 0 thử ngay trên key này, 1 sau khi các key khác đã thử, 2 là model máy đếm đã đủ lượt trong ngày.
     struct Step: Equatable { let model: String, stage: Int }
@@ -96,8 +100,13 @@ public struct ModelQuota: Sendable {
         }
     }
 
+    /// Model mạnh của Gemini chỉ có vài chục lượt mỗi ngày, nên việc từng bước không dồn vào model người dùng chọn mà theo thang.
+    static func savesPicked(_ provider: String, _ kind: Work, _ model: String) -> Bool {
+        provider == "gemini" && agent.contains(kind) && hardOrder.contains(model)
+    }
+
     private static func order(_ provider: String, _ kind: Work) -> [String] {
-        if kind == .quick { return ["small", "lite", "strong"] }
+        if kind == .quick || kind == .tap && provider == "gemini" { return ["small", "lite", "strong"] }
         return kind == .step && provider == "gemini" ? ["lite", "small", "strong"] : ["strong", "lite", "small"]
     }
 
@@ -105,8 +114,12 @@ public struct ModelQuota: Sendable {
     static func ladder(_ provider: String, _ kind: Work, tokens: Int, web: Bool = false, image: Bool = false, spent: (String) -> Int) -> [Step] {
         let order = order(provider, kind)
         var first: [Step] = [], reserve: [Step] = [], tail: [Step] = [], full: [Step] = []
+        // Model không có trong thứ tự bước khó đứng nguyên chỗ (sắp xếp ổn định theo vị trí trong bảng).
+        let models = !agent.contains(kind) ? of(provider) : of(provider).enumerated().sorted {
+            (hardOrder.firstIndex(of: $0.element.id) ?? -1, $0.offset) < (hardOrder.firstIndex(of: $1.element.id) ?? -1, $1.offset)
+        }.map(\.element)
         for tier in order {
-            for m in of(provider) where m.tier == tier {
+            for m in models where m.tier == tier {
                 if image && !m.vision { continue }
                 if provider == "gemini" && tier == "small" && (web || tokens > gemmaMaxTokens) { continue }
                 // Gói miễn phí của Helium không có Google Search.

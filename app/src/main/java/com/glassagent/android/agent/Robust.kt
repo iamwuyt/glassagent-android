@@ -71,6 +71,10 @@ class StableTracker {
 class StuckDetector(private val limit: Int = 5) {
     private var last: Int? = null
     private var count = 0
+
+    /** Số lần liên tiếp thấy đúng màn hình hiện tại. */
+    val times: Int get() = count
+
     fun offer(sig: Int): Boolean {
         if (sig == last) count++ else {
             last = sig

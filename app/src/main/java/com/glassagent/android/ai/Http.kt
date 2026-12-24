@@ -74,6 +74,10 @@ object Http {
     @Volatile
     var sleeper: (Long) -> Unit = { Thread.sleep(it) }
 
+    /** Model chưa trả lời một bước của Agent sau ngần này giây thì chuyển model khác. */
+    @Volatile
+    var briefWaitSec = 60L
+
     /** Xin thêm 1 lượt gọi trên key đang dùng trước khi gửi lại yêu cầu (đặt bởi [LlmGateway], theo từng luồng). */
     val beforeResend = ThreadLocal<(() -> Unit)?>()
 
@@ -143,9 +147,10 @@ object Http {
      * Gửi POST. Lỗi máy chủ tạm thời (5xx) hoặc hết thời gian chờ được thử lại 1 lần sau 1,5 giây.
      * Lỗi hết hạn mức (429) KHÔNG chờ ở đây: [LlmGateway] chuyển ngay sang key khác.
      * [retryBusy] tắt khi còn model khác để chuyển sang ngay, khỏi gửi lại cho model đang bận.
+     * [waitSec]: số giây chờ trả lời, để trống thì theo [client].
      */
-    fun postJson(url: String, headers: Map<String, String>, body: JSONObject, retryBusy: Boolean = true): JSONObject {
-        if (!retryBusy) return postJsonOnce(url, headers, body)
+    fun postJson(url: String, headers: Map<String, String>, body: JSONObject, retryBusy: Boolean = true, waitSec: Long? = null): JSONObject {
+        if (!retryBusy) return postJsonOnce(url, headers, body, waitSec)
         try {
             return postJsonOnce(url, headers, body)
         } catch (e: ApiException) {
@@ -158,11 +163,12 @@ object Http {
         return postJsonOnce(url, headers, body)
     }
 
-    private fun postJsonOnce(url: String, headers: Map<String, String>, body: JSONObject): JSONObject {
+    private fun postJsonOnce(url: String, headers: Map<String, String>, body: JSONObject, waitSec: Long? = null): JSONObject {
         val builder = Request.Builder().url(url)
         headers.forEach { (k, v) -> builder.addHeader(k, v) }
         val req = builder.post(body.toString().toRequestBody("application/json".toMediaType())).build()
-        client.newCall(req).execute().use { r ->
+        val http = if (waitSec == null) client else client.newBuilder().readTimeout(waitSec, TimeUnit.SECONDS).build()
+        http.newCall(req).execute().use { r ->
             val s = r.body?.string() ?: ""
             if (!r.isSuccessful) throw ApiException(r.code, errorMessage(s), retryAfter(r.header("retry-after"), s), s.take(8000))
             return JSONObject(s)

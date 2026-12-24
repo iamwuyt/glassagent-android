@@ -142,12 +142,12 @@ object KeyRouter {
     }
 
     /**
-     * Mỗi key Gemini, Groq, OpenRouter được thử lần lượt nhiều model theo loại việc [kind]. Model người dùng tự chọn
-     * luôn đứng trước; "Tự xoay key" tắt thì chỉ dùng đúng model đó. Hết lượt tìm Google thì các lần thử không tìm web
-     * đứng cuối. [image]: có ảnh nên chỉ thử model đọc được ảnh.
+     * Mỗi key Gemini, Groq, OpenRouter được thử lần lượt nhiều model theo loại việc [kind], kể cả khi tắt đổi key.
+     * Model người dùng tự chọn đứng trước, trừ khi [ModelQuota.savesPicked]. Hết lượt tìm Google thì các lần thử không
+     * tìm web đứng cuối. [image]: có ảnh nên chỉ thử model đọc được ảnh.
      */
     fun spread(
-        plan: List<Attempt>, kind: String, sizes: (String) -> Int, web: Boolean, image: Boolean, rotate: Boolean, quota: ModelQuota,
+        plan: List<Attempt>, kind: String, sizes: (String) -> Int, web: Boolean, image: Boolean, quota: ModelQuota,
     ): List<Attempt> {
         val out = ArrayList<Attempt>()
         for (a in plan) {
@@ -156,17 +156,15 @@ object KeyRouter {
                 out.add(a)
                 continue
             }
-            val picked = a.model != auto
+            val picked = a.model != auto && !ModelQuota.savesPicked(a.provider, kind, a.model)
             // Danh sách model miễn phí của OpenRouter đổi thường xuyên, nên bỏ model không còn trong danh sách đã tải.
             val live = if (a.provider == "openrouter") ModelCatalog.cached(a.provider) else emptyList()
             val google = web && a.provider == "gemini"
             for (search in if (google) listOf(true, false) else listOf(false)) {
                 val late = if (google && !search) 3 else 0
-                val blind = image && rotate && !ModelQuota.canSee(a.provider, a.model)
-                if (picked && !blind) out.add(a.copy(stage = late, picked = true, web = search))
-                if (picked && !rotate) continue
+                if (picked && !(image && !ModelQuota.canSee(a.provider, a.model))) out.add(a.copy(stage = late, picked = true, web = search))
                 ModelQuota.ladder(a.provider, kind, sizes(a.provider), search, image) { quota.spent(a.key.ref, it) }
-                    .filter { it.model != a.model && (live.isEmpty() || it.model in live || it.model == ModelQuota.OPENROUTER_ANY) }
+                    .filter { !(picked && it.model == a.model) && (live.isEmpty() || it.model in live || it.model == ModelQuota.OPENROUTER_ANY) }
                     .forEach { out.add(a.copy(model = it.model, stage = late + it.stage, web = search)) }
             }
         }

@@ -9,6 +9,7 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityNodeInfo
 import com.glassagent.android.agent.AgentRuntime
 import com.glassagent.android.agent.GlassAccessibilityService
+import com.glassagent.android.agent.RunLog
 import com.glassagent.android.agent.local.LocalActionRouter
 import com.glassagent.android.agent.skills.SkillPhrase
 import com.glassagent.android.ai.Endpoints
@@ -87,6 +88,7 @@ class LearnedRunTest : LocalDevice() {
     private lateinit var ai: MockWebServer
     private val asked = CopyOnWriteArrayList<String>()
     private val answers = ArrayDeque<String>()
+    private var weak = ""
     private val sid = "phiên-kỹ-năng"
 
     @Before fun open() {
@@ -94,8 +96,9 @@ class LearnedRunTest : LocalDevice() {
         ai = MockWebServer()
         ai.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                asked.add(request.body.readUtf8())
-                val text = synchronized(answers) { answers.removeFirst() }
+                val body = request.body.readUtf8()
+                asked.add(body)
+                val text = if (JSONObject(body).getString("model") == weak) """{"action":"tap","index":3}""" else synchronized(answers) { answers.removeFirst() }
                 return MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", text)))).toString())
             }
         }
@@ -103,6 +106,7 @@ class LearnedRunTest : LocalDevice() {
         Endpoints.groq = ai.url("").toString().trimEnd('/')
         KeySources.default = MemoryKeySource(mapOf("groq" to listOf("gsk_A")))
         LlmGateway.limiter.clear()
+        LlmGateway.quota.clear()
         AppState.roleAgent.set("openai/gpt-oss-120b")
         AppState.tapRandom.set(false)
         AppState.tapFixed.set(0.2f)
@@ -206,6 +210,18 @@ class LearnedRunTest : LocalDevice() {
         assertTrue("loa kéo" in asked[1])
         assertTrue(lastWords(), "Shopee đang bảo trì" in lastWords())
         assertEquals("giữ nguyên bước cũ", s.steps.map { it.targetText }, AppState.findSkill(s.id)!!.steps.map { it.targetText })
+    }
+
+    @Test fun modelThatKeepsFailingIsReplacedUntilTheTaskIsDone() {
+        say(*byHand)
+        // Model đầu bảng cứ bấm một nút không có tác dụng; model khác thì làm được.
+        weak = "openai/gpt-oss-120b"
+        AppState.roleAgent.set("groq-auto")
+        ask("Tìm tai nghe trên Shopee rồi thêm vào giỏ")
+        assertTrue(lastWords(), "Đã thêm" in lastWords())
+        assertEquals("bấm Thêm vào giỏ", FakeShop.log.last())
+        val run = RunLog.load(ctx, RunLog.latestOf(ctx, sid))!!
+        assertTrue(RunLog.models(run), "gpt-oss-120b" in RunLog.models(run) && "qwen" in RunLog.models(run))
     }
 
     @Test fun agentUsesMcpToolsButDoesNotLearnThem() {
