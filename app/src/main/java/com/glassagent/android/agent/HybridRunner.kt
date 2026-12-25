@@ -79,6 +79,8 @@ data class RunUi(
     val sessionId: String = "",
     /** Việc vừa kết thúc ra sao, để Lumi mang đúng nét mặt; null khi đang chạy. */
     val end: RunEnd? = null,
+    /** Lumi đang đọc hoặc trả lời một câu hỏi, không chạy việc nào: dòng trạng thái cho Mini-Bar. */
+    val talk: String = "",
 )
 
 /** Việc bị dở hoặc chưa bắt đầu được vì thiếu quyền Trợ năng, hiện thành thẻ hướng dẫn trong khung Agent. */
@@ -123,6 +125,10 @@ data class RunRequest(
     val onStatus: ((String, String) -> Unit)? = null,
     /** Lời người dùng đã nhắn thêm ở lần chạy trước, khi việc này được chạy lại sau lỗi. */
     val more: List<String> = emptyList(),
+    /** Khi nào thì đủ, đọc từ lời giao. */
+    val stop: StopRule = StopRule(),
+    /** Giao bằng chữ trong khung chat hoặc Mini-Bar: lời giao đã nằm ngay phía trên và nhắn "làm tiếp" được. */
+    val chat: Boolean = false,
 ) {
     /** Đếm theo lượt thì không cắt ngang vì hết giờ. */
     val noDeadline: Boolean get() = infinite || (rounds > 0 && runMode != "ai")
@@ -154,6 +160,10 @@ data class AgentAction(
     val on: String = "",
     /** Các thao tác làm tiếp ngay mà không hỏi lại AI, xem [FollowUps]. */
     val then: List<AgentAction> = emptyList(),
+    /** Thao tác này làm xong thêm ngần này đơn vị của [StopRule.count]. */
+    val plus: Int = 0,
+    /** Số giây cần chờ của action wait trong việc có hẹn giờ. */
+    val sec: Int = 0,
 )
 
 class RunStop(val summary: String, val success: Boolean, val question: String? = null, val end: RunEnd? = null) : Exception(summary)
@@ -228,6 +238,13 @@ object AgentRuntime {
     /** Đang chờ trả lời câu hỏi của Agent trong cuộc trò chuyện này, nên câu kế tiếp là lời đáp chứ không phải lệnh mới. */
     fun isAsking(sessionId: String): Boolean = pendingAsk?.let { it.sessionId == sessionId && System.currentTimeMillis() - it.at <= 5 * 60_000L } ?: false
 
+    /** Khi nào việc đang chạy được coi là đủ, và đã đếm được bao nhiêu. */
+    @Volatile
+    private var runStop = StopRule()
+
+    @Volatile
+    private var tally = 0
+
     @Volatile
     private var curStep: Int = 0
 
@@ -285,12 +302,12 @@ object AgentRuntime {
     fun overlayOk(ctx: Context): Boolean = Settings.canDrawOverlays(ctx)
 
     // ---------------- Điểm vào ----------------
-    fun startPrompt(ctx: Context, prompt: String, sessionId: String? = null, voice: Boolean = false, label: String = prompt, heard: String = "", onStatus: ((String, String) -> Unit)? = null) {
+    fun startPrompt(ctx: Context, prompt: String, sessionId: String? = null, voice: Boolean = false, label: String = prompt, heard: String = "", stop: StopRule = StopRule(), chat: Boolean = false, onStatus: ((String, String) -> Unit)? = null) {
         val req = RunRequest(
-            label = label.take(60), prompt = prompt, skill = null, runMode = "ai",
+            label = if (label.length <= 60) label else label.take(60).substringBeforeLast(' ') + "…", prompt = prompt, skill = null, runMode = "ai",
             humanize = AppState.humanize.value, infinite = false,
-            durationSec = AppState.durationSec.value.coerceAtLeast(AI_SEC), targetLimit = null,
-            sessionId = sessionId, voice = voice, heard = heard, onStatus = onStatus,
+            durationSec = if (stop.timed) stop.seconds else AppState.durationSec.value.coerceAtLeast(AI_SEC), targetLimit = null,
+            sessionId = sessionId, voice = voice, heard = heard, onStatus = onStatus, stop = stop, chat = chat,
         )
         begin(ctx, req)
     }
@@ -524,6 +541,8 @@ object AgentRuntime {
         healed.clear()
         handedToAi = false
         rateWaiting = false
+        runStop = req.stop
+        tally = 0
         synchronized(inbox) {
             inbox.clear()
             told.clear()
@@ -551,7 +570,8 @@ object AgentRuntime {
                 delay(1000)
                 val s = ui.value
                 if (!s.running) continue
-                if (s.paused || writing || rateWaiting) {
+                // Việc có hẹn giờ theo đồng hồ thật: chỉ lúc người dùng cho tạm dừng mới được bù giờ.
+                if (s.paused || writing || rateWaiting && !runStop.timed) {
                     if (deadline != Long.MAX_VALUE) deadline += 1000
                 } else if (!s.infinite) {
                     val rem = ((deadline - System.currentTimeMillis()) / 1000).toInt().coerceAtLeast(0)
@@ -617,13 +637,71 @@ object AgentRuntime {
     private fun hasMail(): Boolean = synchronized(inbox) { inbox.isNotEmpty() }
 
     /** Lấy lời nhắn mới cho AI đọc; trả về false nếu không có gì mới. */
-    private fun readMail(history: MutableList<String>): Boolean {
+    private suspend fun readMail(history: MutableList<String>): Boolean {
         val fresh = synchronized(inbox) { inbox.toList().also { told.addAll(it); inbox.clear() } }
         if (fresh.isEmpty()) return false
         fresh.forEach { history.add("Người dùng nhắn thêm: $it") }
         val req = runReq ?: return true
-        if (deadline != Long.MAX_VALUE) deadline = maxOf(deadline, System.currentTimeMillis() + req.durationSec * 1000L)
-        renewWake(req)
+        val said = fresh.joinToString("\n")
+        if (JobReader.limits(said)) adjust(said, req)
+        if (deadline != Long.MAX_VALUE && !runStop.timed) deadline = maxOf(deadline, System.currentTimeMillis() + req.durationSec * 1000L)
+        renewWake(runReq ?: req)
+        return true
+    }
+
+    /** Lời nhắn thêm có con số, như "thêm 5 phút nữa" hay "10 video thôi": đọc lại xem mức dừng có đổi không. */
+    private suspend fun adjust(said: String, req: RunRequest) {
+        val before = AppState.session(runSession.orEmpty())?.messages.orEmpty().dropLastWhile { it.role == "user" && it.text in said }
+        val brief = JobReader.read(said, before, listOfNotNull(RunLog.load(AppState.app)?.let { JobReport.full(it) }, pace(0)).joinToString("\n")) ?: return
+        val now = System.currentTimeMillis()
+        val new = brief.stop
+        if (new.timed) {
+            val from = if (brief.add && runStop.timed) deadline else now
+            deadline = (from + new.seconds * 1000L).coerceAtMost(now + StopRule.MAX_SECONDS * 1000L)
+            runStop = runStop.copy(seconds = if (brief.add && runStop.timed) runStop.seconds + new.seconds else (ranMs() / 1000).toInt() + new.seconds)
+        }
+        if (new.counted) runStop = runStop.copy(count = if (brief.add) runStop.count + new.count else new.count, unit = new.unit.ifBlank { runStop.unit })
+        if (runStop.timed) runReq = req.copy(durationSec = ((deadline - now) / 1000).toInt(), stop = runStop)
+    }
+
+    private fun ranMs(): Long = android.os.SystemClock.elapsedRealtime() - startedAt
+
+    private fun pace(step: Int): String = JobPace.line(runStop, ranMs(), deadline - System.currentTimeMillis(), tally, step)
+
+    /** Lời kết khi app cho dừng: lý do, rồi đã làm được gì theo nhật ký. [more]: việc có thể còn dở. */
+    private fun ending(why: String, more: Boolean = false): String = listOf(
+        "$why.", RunLog.load(AppState.app)?.let { JobReport.spoken(it) }.orEmpty(),
+        if (more && runReq?.chat == true) "Nhắn \"làm tiếp\" nếu bạn muốn Lumi làm thêm." else "",
+    ).filter { it.isNotEmpty() }.joinToString(" ")
+
+    private fun timeUp(): RunStop =
+        if (!runStop.timed) RunStop(ending("Đã chạy hết thời gian cho phép nên Lumi dừng, việc có thể chưa xong", more = true), false)
+        else RunStop(ending("Đã đủ ${JobPace.length(runStop.seconds * 1000L)}" + if (runStop.seconds >= StopRule.MAX_SECONDS) ", mức lâu nhất cho một lần chạy" else ""), true)
+
+    /** Chờ [work] nhưng không quá giờ đã hẹn. Null: hết giờ đúng lúc người dùng vừa nhắn thêm, phải đọc lời nhắn trước. */
+    private suspend fun <T> inTime(work: suspend () -> T): List<T>? {
+        while (true) {
+            if (!runStop.timed) return listOf(work())
+            withTimeoutOrNull((deadline - System.currentTimeMillis()).coerceAtLeast(1)) { listOf(work()) }?.let { return it }
+            currentCoroutineContext().ensureActive()
+            if (hasMail()) return null
+            // Trong lúc chờ, người dùng tạm dừng nên giờ hẹn đã lùi lại.
+            if (System.currentTimeMillis() < deadline) continue
+            throw timeUp()
+        }
+    }
+
+    /** Để yên màn hình [sec] giây, thôi chờ khi hết giờ hẹn hoặc người dùng có việc cần nói. */
+    private suspend fun rest(sec: Int) {
+        val end = minOf(System.currentTimeMillis() + sec.coerceIn(2, JobPace.MAX_WAIT_SEC) * 1000L, deadline)
+        while (System.currentTimeMillis() < end && !ui.value.paused && !writing && !hasMail()) delay(200)
+    }
+
+    /** Mini-Bar đang nghỉ thì cho thấy Lumi đang đọc hay trả lời tin nhắn; trả về false nếu Mini-Bar không hiện được. */
+    fun talk(status: String, text: String): Boolean {
+        val s = ui.value
+        if (!s.visible || s.running || s.recording) return false
+        ui.update { if (it.running || it.recording) it else it.copy(title = text, desc = "", end = null, talk = status) }
         return true
     }
 
@@ -796,6 +874,8 @@ object AgentRuntime {
     private fun offerSkill(sessionId: String?) {
         val req = runReq ?: return
         // Có xuống dòng nghĩa là Lumi đã phải hỏi thêm, câu nhờ đầu tiên chưa đủ để chạy lại.
+        // Kĩ Năng chạy lại đúng các bước cũ, không giữ được giờ hẹn hay số lần.
+        if (runStop.timed || runStop.counted) return
         if (sessionId == null || req.prompt == null || '\n' in req.prompt || synchronized(inbox) { told.isNotEmpty() } || sessionId == AppState.tempSession) return
         val steps = synchronized(trace) { trace.toList() }
         val draft = try {
@@ -899,7 +979,7 @@ object AgentRuntime {
             AppState.lowBattery.value && !req.voice && !guided,
             AppState.wifiLost.value && !req.voice && !guided && SmartStopMonitor.snapshot(ctx, "", 0).wifiConnected, AppState.captcha.value, req.targetLimit,
         )
-        say(sessionId, "Bắt đầu: ${req.label}")
+        if (!req.chat) say(sessionId, "Bắt đầu: ${req.label}")
         val skill = req.skill?.let { if (it.phrase.isEmpty()) it else SkillPhrase.fill(it, req.values) }
         if (skill != null && req.runMode != "ai") {
             var from = req.startStep.coerceIn(0, (skill.steps.size - 1).coerceAtLeast(0))
@@ -1115,7 +1195,7 @@ object AgentRuntime {
         "notifications" -> "Mở bảng thông báo"
         "quick_settings" -> "Mở bảng cài đặt nhanh"
         "mcp" -> "Dùng công cụ ${a.mcp?.optString("tool").orEmpty()}"
-        else -> "Chờ màn hình"
+        else -> WAITED
     }
 
     /** Cách đã dùng để làm một bước, viết cho người đọc nhật ký. */
@@ -1454,6 +1534,10 @@ object AgentRuntime {
     private const val AI_SEC = 30 * 60
     private const val AI_STEPS = 200
 
+    /** Việc có hẹn giờ mà AI báo xong sớm thì được nhắc làm tiếp ngần này lần. */
+    private const val MAX_EARLY = 2
+    const val WAITED = "Chờ màn hình"
+
     /** Chờ sau mỗi thao tác của AI, xem [settle], [waitFilled], [follow]. */
     private const val NO_CHANGE_MS = 900L
     private const val SETTLE_MS = 2000L
@@ -1489,6 +1573,8 @@ object AgentRuntime {
             last = o.optBoolean("last", false),
             mcp = o.takeIf { it.optString("action", "").equals("mcp", true) },
             on = o.optString("on", ""),
+            plus = o.optInt("plus", 0).coerceIn(0, 20),
+            sec = o.optInt("sec", 0),
             then = List(then?.length() ?: 0) { then!!.optJSONObject(it) }.takeWhile { it != null }.map { toAction(it!!) },
         )
     }
@@ -1526,18 +1612,20 @@ object AgentRuntime {
         var step = 0
         var left = false
         var limit = AI_STEPS
+        var early = 0
         currentCoroutineContext().ensureActive()
         synchronized(inbox) { listening = true }
-        while (step < limit) {
+        while (runStop.timed || step < limit) {
             step++
             currentCoroutineContext().ensureActive()
             if (waitIfPaused()) ready.clear()
             if (readMail(history)) {
                 ready.clear()
                 limit = step + AI_STEPS
+                early = MAX_EARLY // người dùng vừa đổi ý thì AI được phép kết thúc sớm
                 brain.restart()
             }
-            if (System.currentTimeMillis() >= deadline) throw RunStop("Hết thời gian chạy", false)
+            if (System.currentTimeMillis() >= deadline) throw timeUp()
 
             // Đang làm dở mà GlassAgent lại hiện lên thì tự quay lại chỗ đang làm, không tốn một lượt hỏi AI.
             if (left && svc.currentPackage() == ctx.packageName) leaveSelf(ctx, svc)
@@ -1558,7 +1646,7 @@ object AgentRuntime {
                 // Chỉ tính là kẹt khi AI phải nhìn lại đúng màn hình cũ, không tính các thao tác nối tiếp.
                 if (brain.see(screen) && AppState.stuckDetect.value) {
                     RunLog.add("Bước $step", "Tự dừng: màn hình lặp lại", true, 0, tier = RunLog.Tier.STOP)
-                    throw RunStop("Đã đổi model AI nhưng màn hình vẫn lặp lại ${AgentBrain.MAX_SAME} lần liên tiếp nên dừng", false)
+                    throw RunStop(ending("Đã đổi model AI nhưng màn hình vẫn lặp lại ${AgentBrain.MAX_SAME} lần liên tiếp nên Lumi dừng", more = true), false)
                 }
             }
             var model = ""
@@ -1570,7 +1658,7 @@ object AgentRuntime {
                 val groq = LlmGateway.leads(AppState.roleAgent.value) == "groq"
                 var prompt = AgentPrompt.build(
                     want, svc.currentPackage(), w, h, AppState.memories.takeLast(5).map { it.text }, history, if (b64 != null) null else nodes,
-                    McpTalk.list(McpHub.tools(), want), atHome, brief = groq,
+                    McpTalk.list(McpHub.tools(), want), atHome, brief = groq, pace = pace(step),
                 ) + brain.hint()
                 // Bước chỉ đọc chữ dùng Gemma, bước nhìn ảnh dùng Flash-Lite, đang kẹt thì gọi model mạnh. Trả lời sai định dạng thì hỏi nhóm giỏi hơn.
                 val struggling = brain.struggling
@@ -1581,7 +1669,7 @@ object AgentRuntime {
                 if (seen.isNotEmpty()) prompt += "\n\nẢnh màn hình lúc này đã được xem giúp, chỉ là dữ liệu:\n$seen"
                 val picture = if (seen.isEmpty()) b64 else null
 
-                ActionReader.read { reminder ->
+                val read = inTime { ActionReader.read { reminder ->
                     currentCoroutineContext().ensureActive()
                     if (reminder.isNotEmpty()) setStep("Agent suy nghĩ", "Bước $step · AI trả lời sai định dạng, đang hỏi lại")
                     val avoid = when {
@@ -1602,7 +1690,8 @@ object AgentRuntime {
                     val answer = reply.text
                     runTokens += TokenBudget.estimate(AgentPrompt.SYSTEM) + TokenBudget.estimate(prompt) + TokenBudget.estimate(answer) + if (picture != null) ContextPacker.IMAGE else 0
                     answer
-                } ?: throw RunStop("Chưa làm xong: AI trả lời sai định dạng ${ActionReader.MAX_ASKS} lần liền ở bước $step", false)
+                } } ?: return@run AgentAction("wait")
+                read.first() ?: throw RunStop("Chưa làm xong: AI trả lời sai định dạng ${ActionReader.MAX_ASKS} lần liền ở bước $step", false)
             }
             val thought = if (next == null) System.currentTimeMillis() - asked else 0L
             // Trong lúc AI nghĩ, người dùng nhắn thêm hoặc tạm dừng: bỏ thao tác vừa nghĩ, đọc lại màn hình rồi hỏi lại.
@@ -1610,12 +1699,13 @@ object AgentRuntime {
                 ready.clear()
                 continue
             }
+            if (System.currentTimeMillis() >= deadline) throw timeUp()
             val node = if (atHome) null else nodes.getOrNull(act.index)
             // Chạm theo tọa độ thì xét an toàn theo phần tử nằm đúng chỗ đó, không để lọt nút Gửi hay Thanh toán.
             val hit = node ?: if (!atHome && act.action == "tap" && act.x in 0f..1f && act.y in 0f..1f) UiTreeParser.nodeAt(nodes, (act.x * w).toInt(), (act.y * h).toInt()) else null
             val label = listOf(hit?.title ?: "", hit?.resId?.substringAfterLast("/") ?: "", if (act.action == "input") RiskGuard.typed(act.text) else "").joinToString(" ")
             val desc = act.action + (if (hit != null) " " + hit.title else if (act.text.isNotEmpty()) " " + act.text.take(30) else "")
-            setStep("Bước $step", desc)
+            setStep("Bước $step" + if (runStop.counted) " · $tally/${runStop.count} ${runStop.thing}" else "", desc)
             if (act.action !in setOf("done", "ask")) dryRunGate("Bước $step · $desc")
             val t0 = System.currentTimeMillis()
             val before = history.size
@@ -1626,9 +1716,16 @@ object AgentRuntime {
                 leaveSelf(ctx, svc)
                 history.add(if (act.action == "back") "Đã rời GlassAgent" else "Chưa làm được vì lúc đó GlassAgent đang mở, nay đã rời GlassAgent")
             } else when (act.action) {
-                "done" -> if (!closeMail()) continue else return if (act.text.isNotBlank()) act.text.take(if (guided) 600 else 200) else "Đã hoàn thành mục tiêu"
+                "done" -> if (runStop.timed && early < MAX_EARLY) {
+                    early++
+                    history.add("Bước $step: báo xong nhưng chưa hết giờ, cứ làm tiếp việc này tới khi app dừng")
+                    continue
+                } else if (!closeMail()) continue else return if (act.text.isNotBlank()) act.text.take(if (guided) 600 else 200) else "Đã hoàn thành mục tiêu"
                 "ask" -> if (!closeMail()) continue else throw RunStop("Cần bạn trả lời: " + act.text.take(160), false, act.text.take(300).ifBlank { null })
-                "wait" -> delay(1500)
+                "wait" -> if (runStop.timed && act.sec > 0) {
+                    rest(act.sec)
+                    brain.restart() // cố ý để yên màn hình, không phải bị kẹt
+                } else delay(1500)
                 "mcp" -> {
                     val result = McpTalk.run(act.mcp!!) { what ->
                         gate(RiskTier.ORANGE, what)
@@ -1690,10 +1787,14 @@ object AgentRuntime {
                 if (!tapped) -1f else if (node != null) (node.top + node.bottom) / 2f / h else act.y,
                 model = model, thinkMs = thought,
             )
+            if (runStop.counted && !failed && act.plus > 0) {
+                tally += act.plus
+                if (tally >= runStop.count && closeMail()) throw RunStop(ending("Đã đủ ${runStop.count} ${runStop.thing}"), true)
+            }
             if (guided && act.last && ready.isEmpty() && tapped && !failed && closeMail()) return act.text.ifBlank { "Đã xong" }.take(600)
             if (!AppState.waitSmart.value) delay(1200) else if (act.action != "wait") settle(svc, screen)
         }
-        throw RunStop("Đã chạy tối đa $AI_STEPS bước", false)
+        throw RunStop(ending("Lumi dừng ở mức tối đa $AI_STEPS bước, việc có thể chưa xong" + if (runStop.counted) ", mới được $tally/${runStop.count} ${runStop.thing}" else "", more = true), false)
     }
 
     /** Mở sẵn màn hình đầu tiên của quy trình, thử lần lượt; không mở được thì để Agent tự tìm. */

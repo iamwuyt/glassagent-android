@@ -196,6 +196,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
             s.paused -> "Đang tạm dừng"
             s.running && s.totalRounds == 0 && s.infinite -> "Lumi đang xử lý, vòng ${s.rounds + 1}"
             s.running -> "Lumi đang xử lý"
+            s.talk.isNotEmpty() -> s.talk
             s.end == RunEnd.LOCKED -> "Tầng Đỏ đã khóa"
             s.end == RunEnd.HALTED -> "Smart Stop đã dừng"
             question -> "Lumi hỏi bạn"
@@ -209,7 +210,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
             },
             99,
         )
-        desc.maxLines = if (question) 4 else 1 // câu hỏi phải đọc được trọn vẹn
+        desc.maxLines = if (question || s.talk.isNotEmpty()) 4 else 1 // câu hỏi và câu trả lời phải đọc được trọn vẹn
         desc.show(if (waiting) "" else s.desc.ifBlank { s.title })
         pause.setImageResource(if (s.paused) R.drawable.ic_bar_play else R.drawable.ic_bar_pause)
         pause.contentDescription = if (s.paused) "Tiếp tục" else "Tạm dừng"

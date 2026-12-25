@@ -79,10 +79,13 @@ class MiniBarChatTest : LocalDevice() {
         ai = MockWebServer()
         ai.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                asked.add(request.body.readUtf8())
+                val body = request.body.readUtf8()
+                // Bước đọc hiểu lời giao có bài kiểm riêng (AgentTalkTest), ở đây tin nào cũng là việc cần làm.
+                val reading = "đọc tin nhắn mới nhất" in body
+                if (!reading) asked.add(body)
                 val gate = hold
-                gate?.await(10, TimeUnit.SECONDS)
-                val text = synchronized(answers) { answers.removeFirst() }
+                if (!reading) gate?.await(10, TimeUnit.SECONDS)
+                val text = if (reading) """{"kind":"job"}""" else synchronized(answers) { answers.removeFirst() }
                 return MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", text)))).toString())
             }
         }
