@@ -35,6 +35,11 @@ final class ScreenTests: XCTestCase {
     func testSendAndSeeTheAnswerThenTheMissingKeyCard() {
         send("200 + 10% bằng bao nhiêu")
         see(text(containing: "= 220"), "câu trả lời làm ngay trên máy")
+        // Máy khựng lúc chạm gửi từng làm micro bật khi đã nhấc tay, nút khi đó đổi thành "Gửi lời vừa nói". Gửi liền mấy lần để bắt được.
+        for (sum, answer) in [("12 + 30", "= 42"), ("7 + 8", "= 15"), ("90 + 15", "= 105")] {
+            send("\(sum) bằng bao nhiêu")
+            see(text(containing: answer), "kết quả \(sum)")
+        }
         send("Viết một bài thơ ngắn về mùa thu")
         see(text(containing: "Chưa có key AI nào"), "thẻ báo thiếu key")
         app.buttons["Để sau"].tap()
