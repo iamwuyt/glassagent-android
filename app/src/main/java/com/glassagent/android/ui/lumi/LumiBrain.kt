@@ -9,12 +9,12 @@ enum class LumiMood {
         get() = when (this) {
             RED_LOCK -> LumiTone.CRIMSON
             FREEZE -> LumiTone.FROZEN
-            ASK, VOICE, DONE -> LumiTone.AMBER
             else -> LumiTone.PRISM
         }
 }
 
-enum class LumiTone { PRISM, AMBER, CRIMSON, FROZEN }
+/** Android không có tông cam như PC và iPhone: Quýt muốn vòng Lumi luôn nhiều màu, trừ lúc khóa và lúc Smart Stop dừng. */
+enum class LumiTone { PRISM, CRIMSON, FROZEN }
 
 /** Màu mắt do người dùng chọn. */
 enum class LumiEyes(val key: String, val label: String) {
