@@ -69,7 +69,7 @@ class RealPhoneTest {
 
     @After fun close() {
         ins.runOnMainSync { AgentRuntime.stop() }
-        SystemClock.sleep(6000) // Mini-Bar tự cất sau 5 giây
+        SystemClock.sleep(6000) // bấm dừng thì Mini-Bar tự cất sau 5 giây
     }
 
     /** Chấm ba lần: ba chấm được ghi, và cả ba cú chạm vẫn tới được ứng dụng bên dưới. */

@@ -196,7 +196,9 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         pause.setImageResource(if (s.paused) R.drawable.ic_bar_play else R.drawable.ic_bar_pause)
         pause.contentDescription = if (s.paused) "Tiếp tục" else "Tạm dừng"
         pause.visibility = if (s.running && !waiting) VISIBLE else GONE
-        stop.visibility = if (s.running || s.recording) VISIBLE else GONE
+        val busy = s.running || s.recording
+        stop.setImageResource(if (busy) R.drawable.ic_bar_stop else R.drawable.ic_bar_close)
+        stop.contentDescription = if (busy) "Dừng" else "Cất Mini-Bar"
         read.visibility = if (canRead && !s.recording && !waiting && !chatting) VISIBLE else GONE
         chat.visibility = if (waiting || s.recording) GONE else VISIBLE
         glass.visibility = if (waiting || chatting) GONE else VISIBLE

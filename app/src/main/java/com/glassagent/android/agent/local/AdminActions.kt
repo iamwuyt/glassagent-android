@@ -42,7 +42,7 @@ private fun pin(ctx: Context, bubble: Boolean): LocalReply {
         throw NeedsGrant("Bạn bật quyền \"Hiển thị trên ứng dụng khác\" cho GlassAgent một lần, rồi nói lại nhé.")
     }
     runCatching { MiniBarService.pin(ctx, bubble) }.onFailure { throw LocalError("Bạn mở GlassAgent rồi ra lệnh lại nhé.") }
-    return LocalReply((if (bubble) "Đã chuyển sang bong bóng nổi" else "Đã thu về Mini-Bar") + ", bạn sẽ thấy khi rời GlassAgent. Bấm nút dừng trên đó để cất đi.")
+    return LocalReply((if (bubble) "Đã chuyển sang bong bóng nổi" else "Đã thu về Mini-Bar") + ", bạn sẽ thấy khi rời GlassAgent. Bấm nút X trên đó để cất đi.")
 }
 
 private fun miniBar(m: LocalMatch, ctx: Context): LocalReply {
