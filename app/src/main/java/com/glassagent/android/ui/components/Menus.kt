@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -60,37 +59,16 @@ fun PopMenu(
     }
 }
 
-/** Dòng menu của maket: px 12, py 8, bo 16, tên 12 đậm, mô tả 10; dòng đang chọn là nút cam. */
+/** Dòng menu: chấm màu và tên; dòng đang chọn có nền xám nhạt, không viền. */
 @Composable
-fun MenuItem(
-    title: String,
-    subtitle: String? = null,
-    selected: Boolean = false,
-    dot: Color? = null,
-    trailing: (@Composable () -> Unit)? = null,
-    onClick: () -> Unit,
-) {
+fun MenuItem(title: String, selected: Boolean = false, dot: Color, onClick: () -> Unit) {
     val p = LocalGlass.current
     val shape = RoundedCornerShape(16.dp)
-    val bg = if (selected) Modifier.background(p.warmFill, shape).border(1.dp, p.warmBorder, shape) else Modifier
     Row(
-        Modifier.fillMaxWidth().then(bg).clip(shape).tap(onClick).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().clip(shape).background(if (selected) p.chip else Color.Transparent).tap(onClick).padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (dot != null) {
-            Dot(dot, 8)
-            Column(Modifier.weight(1f).padding(start = 8.dp)) { MenuTexts(title, subtitle, selected) }
-        } else {
-            Column(Modifier.weight(1f)) { MenuTexts(title, subtitle, selected) }
-        }
-        if (trailing != null) trailing()
+        Dot(dot, 8)
+        GText(title, size = 14f, weight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
     }
-}
-
-@Composable
-private fun MenuTexts(title: String, subtitle: String?, selected: Boolean) {
-    val p = LocalGlass.current
-    val c = if (selected) p.warmText else p.text
-    GText(title, size = 12f, weight = FontWeight.SemiBold, color = c, maxLines = 1)
-    if (subtitle != null) GText(subtitle, size = 10f, color = c, alpha = 0.7f, maxLines = 1)
 }

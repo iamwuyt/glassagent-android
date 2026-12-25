@@ -1,10 +1,10 @@
 package com.glassagent.android.data
 
-enum class Mode(val key: String, val label: String, val subtitle: String) {
-    CHAT("chat", "Chat", "Tìm kiếm Web và Suy nghĩ"),
-    IMAGE("img", "Tạo ảnh", "Studio ConSentinel"),
-    AGENT("agent", "Agent", "Auto Click và Kịch bản AI"),
-    CODE("code", "Code Web", "Viết code và Xem Website");
+enum class Mode(val key: String, val label: String) {
+    CHAT("chat", "Chat"),
+    IMAGE("img", "Tạo ảnh"),
+    AGENT("agent", "Agent"),
+    CODE("code", "Code Web");
 
     companion object {
         fun fromKey(k: String): Mode = values().firstOrNull { it.key == k } ?: CHAT

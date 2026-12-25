@@ -142,7 +142,7 @@ class LumiTest {
 
     @Test fun tones() {
         assertEquals(LumiTone.CRIMSON, LumiMood.RED_LOCK.tone)
-        assertEquals(LumiTone.AMBER, LumiMood.ASK.tone)
+        listOf(LumiMood.ASK, LumiMood.VOICE, LumiMood.DONE).forEach { assertEquals(LumiTone.PRISM, it.tone) }
         assertEquals(LumiTone.PRISM, LumiMood.THINK.tone)
     }
 

@@ -26,7 +26,7 @@ fun ModeMenu() {
             width = 208.dp, durationMs = 230,
         ) {
             Mode.values().forEach { m ->
-                MenuItem(m.label, m.subtitle, selected = AppState.mode == m, dot = modeDot(m)) { AppState.switchMode(m) }
+                MenuItem(m.label, selected = AppState.mode == m, dot = modeDot(m)) { AppState.switchMode(m) }
             }
         }
     }

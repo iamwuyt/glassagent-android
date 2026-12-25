@@ -50,7 +50,6 @@ import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.components.GText
 import com.glassagent.android.ui.components.tap
 import com.glassagent.android.ui.theme.Orange
-import com.glassagent.android.ui.theme.OrangeLight
 
 /** Vị trí các nút mà hướng dẫn có thể chỉ vào. */
 private val spots = mutableStateMapOf<String, Rect>()
@@ -104,7 +103,7 @@ fun Tour(steps: List<LumiScript.Step>, light: Boolean, start: Int = 0, onDone: (
                 addRect(Rect(0f, 0f, size.width, size.height))
                 addRoundRect(hole)
             }, shade)
-            drawPath(Path().apply { addRoundRect(hole) }, Orange, style = Stroke(2.dp.toPx()))
+            drawPath(Path().apply { addRoundRect(hole) }, ink.copy(alpha = 0.28f), style = Stroke(1.5.dp.toPx()))
         }
         // Nút ở nửa trên thì thẻ nằm dưới, nút ở nửa dưới thì thẻ nằm trên, để không che nút đang giới thiệu.
         val low = target != null && target.center.y < origin.height / 2
@@ -127,10 +126,10 @@ fun Tour(steps: List<LumiScript.Step>, light: Boolean, start: Int = 0, onDone: (
             Lumi(68.dp, light, mood = step.mood)
             Column(
                 Modifier.weight(1f).shadow(14.dp, card, ambientColor = Color(0x290F172A), spotColor = Color(0x3D0F172A)).clip(card).background(fill)
-                    .border(1.dp, OrangeLight.copy(alpha = 0.75f), card).padding(horizontal = 14.dp, vertical = 13.dp),
+                    .border(1.dp, ink.copy(alpha = 0.10f), card).padding(horizontal = 14.dp, vertical = 13.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    GText("${at + 1}. ${step.title}", modifier = Modifier.weight(1f), size = 13.5f, weight = FontWeight.SemiBold, color = if (light) Color(0xFFC2410C) else Color(0xFFFDBA74), lineHeight = 18f)
+                    GText("${at + 1}. ${step.title}", modifier = Modifier.weight(1f), size = 13.5f, weight = FontWeight.SemiBold, color = ink, lineHeight = 18f)
                     GText("${at + 1}/${steps.size}", modifier = Modifier.padding(top = 2.dp), size = 10.5f, mono = true, color = ink.copy(alpha = 0.7f))
                 }
                 GText(step.body, modifier = Modifier.padding(top = 5.dp), size = 12.5f, color = ink, lineHeight = 19f)
