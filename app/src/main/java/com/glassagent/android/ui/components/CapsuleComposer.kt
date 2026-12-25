@@ -1,13 +1,5 @@
 package com.glassagent.android.ui.components
 
-import android.Manifest
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,7 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,7 +38,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,9 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import com.glassagent.android.data.AppState
-import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.lumi.Lumi
 import com.glassagent.android.ui.lumi.lumiSeat
 import com.glassagent.android.ui.lumi.rememberLumiMood
@@ -65,92 +54,11 @@ import com.glassagent.android.ui.lumi.tourSpot
 import com.glassagent.android.ui.theme.Inter
 import com.glassagent.android.ui.theme.LocalGlass
 import com.glassagent.android.ui.theme.Orange
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 
 /** Cầu nối xin quyền runtime do MainActivity gán. */
 object Perms {
     var ask: ((String, () -> Unit) -> Unit)? = null
-}
-
-/** Nhập giọng nói tiếng Việt: giữ nút gửi để nói, thả tay để gửi. */
-class VoiceController(
-    private val ctx: Context,
-    private val onFinal: (String) -> Unit,
-    private val onPartial: (String) -> Unit,
-) {
-    var holding by mutableStateOf(false)
-    /** Đã vuốt lên để khóa: thả tay vẫn nghe tiếp, chạm nút lần nữa mới gửi. */
-    var locked by mutableStateOf(false)
-    private var rec: SpeechRecognizer? = null
-
-    fun start() {
-        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            Perms.ask?.invoke(Manifest.permission.RECORD_AUDIO) {}
-            return
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(ctx)) {
-            AppState.log("Hệ thống", "Máy không có dịch vụ nhận diện giọng nói")
-            return
-        }
-        holding = true
-        AppState.holdHintDone()
-        Sounds.stopMusic()
-        Sounds.sfx("voice")
-        rec?.destroy()
-        val r = SpeechRecognizer.createSpeechRecognizer(ctx)
-        rec = r
-        r.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-            override fun onError(error: Int) {
-                holding = false
-                locked = false
-            }
-
-            override fun onPartialResults(partialResults: Bundle?) {
-                val t = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (!t.isNullOrBlank()) onPartial(t)
-            }
-
-            override fun onResults(results: Bundle?) {
-                holding = false
-                locked = false
-                val t = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                if (!t.isNullOrBlank()) onFinal(t)
-            }
-        })
-        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "vi-VN")
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        r.startListening(i)
-    }
-
-    fun release() {
-        locked = false
-        if (holding) Sounds.sfx("voice_stop")
-        rec?.stopListening()
-    }
-
-    fun destroy() {
-        holding = false
-        locked = false
-        rec?.destroy()
-        rec = null
-    }
-}
-
-@Composable
-fun rememberVoice(onFinal: (String) -> Unit): VoiceController {
-    val ctx = LocalContext.current
-    val cb by rememberUpdatedState(onFinal)
-    val v = remember { VoiceController(ctx, { cb(it) }, { AppState.composerDraft = it }) }
-    DisposableEffect(v) { onDispose { v.destroy() } }
-    return v
 }
 
 @Composable
@@ -179,13 +87,20 @@ fun CapsuleComposer(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp), size = 11f, color = p.sub, align = TextAlign.Center, maxLines = 1,
             )
         }
+        if (!voice.holding && voice.problem.isNotEmpty()) {
+            LaunchedEffect(voice.problem) {
+                delay(8_000)
+                voice.problem = ""
+            }
+            GText(voice.problem, modifier = Modifier.fillMaxWidth().tap(voice::onProblemTap).padding(bottom = 9.dp), size = 11.5f, color = p.onWpSub, align = TextAlign.Center, maxLines = 2)
+        }
         if (chips != null) {
             Row(Modifier.padding(bottom = 6.dp, start = 4.dp)) { chips() }
         }
         if (!voice.holding && AppState.composerDraft.isEmpty()) {
             if (focused && suggest != null) {
                 Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { suggest() }
-            } else if (AppState.holdHint) {
+            } else if (AppState.holdHint && voice.problem.isEmpty()) {
                 GText("Giữ ↑ để nói", modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp), size = 11.5f, color = p.onWpSub, align = TextAlign.Center, maxLines = 1)
             }
         }
@@ -234,7 +149,10 @@ internal fun DrawScope.arrowUp(ink: Color) {
 }
 
 /** Vuốt lên quá chừng này khi đang giữ nút thì khóa micro. */
-private val LOCK_SLIDE = 56.dp
+internal val LOCK_SLIDE = 56.dp
+
+/** Chạm lâu hơn chừng này là giữ để nói, ngắn hơn là gửi. */
+internal const val HOLD_MS = 350L
 
 /** Nút gửi: mũi tên nằm giữa vòng Lumi, như Tab 5 của maket. Vòng luôn nhiều màu, kể cả khi đang nghe hay vừa xong việc. */
 @Composable
@@ -255,7 +173,7 @@ private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
                             voice.release()
                             return@awaitEachGesture
                         }
-                        val up = withTimeoutOrNull(350L) { waitForUpOrCancellation() }
+                        val up = withTimeoutOrNull(HOLD_MS) { waitForUpOrCancellation() }
                         Touch.buzz(view)
                         if (up != null) {
                             tapCb()
@@ -264,7 +182,7 @@ private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
                             while (true) {
                                 val c = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                                 if (!c.pressed) break
-                                if (voice.holding && down.position.y - c.position.y > LOCK_SLIDE.toPx()) voice.locked = true
+                                if (voice.holding && down.position.y - c.position.y > LOCK_SLIDE.toPx()) voice.lock()
                                 c.consume()
                             }
                             if (!voice.locked) voice.release()
