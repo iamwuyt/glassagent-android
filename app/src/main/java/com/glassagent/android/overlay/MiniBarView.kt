@@ -21,6 +21,7 @@ import com.glassagent.android.R
 import com.glassagent.android.agent.RunUi
 import com.glassagent.android.sound.RunEnd
 import com.glassagent.android.data.GlassMode
+import com.glassagent.android.ui.lumi.LumiMood
 
 /**
  * Hình dạng của Mini-Bar: thanh 312dp có Lumi, tên việc, sóng và nút; thu lại thì chỉ còn vòng Lumi với con số bên dưới.
@@ -61,9 +62,9 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
     private val deny = answer { on.deny() }
     private val write = LinearLayout(ctx)
     private val field = Field(ctx)
-    private val send = LumiOrbView(ctx).apply {
+    val send = LumiOrbView(ctx).apply {
         arrow = true
-        contentDescription = "Gửi"
+        contentDescription = "Gửi, giữ để nói"
         setOnClickListener { submit() }
     }
     private var asking = false
@@ -147,6 +148,23 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         on.chat(open)
         if (open) field.requestFocus()
         last?.let { bind(it, canRead) }
+    }
+
+    /** Chữ vừa nghe được, hiện dần trong ô chat; [done] thì gửi luôn. */
+    fun hear(text: String, done: Boolean) {
+        field.setText(text)
+        field.setSelection(field.length())
+        if (done) submit()
+    }
+
+    /** Đang nghe, hoặc vì sao chưa nghe được: nói ngay trong ô chat. */
+    fun listening(on: Boolean, locked: Boolean, problem: String) {
+        send.mood = if (on) LumiMood.VOICE else LumiMood.HAPPY
+        field.hint = when {
+            on && locked -> "Đang nghe, chạm ↑ để gửi"
+            on -> "Đang nghe, thả tay để gửi"
+            else -> problem.ifEmpty { HINT }
+        }
     }
 
     private fun submit() {
@@ -305,7 +323,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         private val keys = ctx.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
 
         init {
-            hint = "Nhắn thêm cho Lumi"
+            hint = HINT
             textSize = 13f
             typeface = resources.getFont(R.font.inter_regular)
             background = null
@@ -380,6 +398,7 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         const val WIDTH_DP = 312
         const val BUBBLE_DP = 62
         const val CORNER_DP = 24
+        private const val HINT = "Nhắn thêm cho Lumi"
 
         /** Độ mờ của app phía sau khi dùng kính lỏng, theo tài liệu thiết kế. */
         const val BLUR_PX = 48

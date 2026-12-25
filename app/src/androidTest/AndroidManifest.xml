@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <application>
         <!-- Một ứng dụng khác GlassAgent (khác gói, khác tiến trình) để chấm và bấm thử. -->
         <activity
@@ -11,5 +12,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Dịch vụ nhận diện giọng nói giả, để thử giữ nút nói mà không cần micro. -->
+        <service
+            android:name="com.glassagent.android.FakeEar"
+            android:exported="true"
+            android:label="Tai giả">
+            <intent-filter>
+                <action android:name="android.speech.RecognitionService" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>

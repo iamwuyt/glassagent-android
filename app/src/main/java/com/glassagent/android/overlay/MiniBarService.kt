@@ -25,6 +25,8 @@ import com.glassagent.android.agent.GlassAccessibilityService
 import com.glassagent.android.agent.RunUi
 import com.glassagent.android.data.AppState
 import com.glassagent.android.ui.ChatController
+import com.glassagent.android.ui.components.HoldToTalkTouch
+import com.glassagent.android.ui.components.VoiceController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -89,6 +91,7 @@ class MiniBarService : Service() {
     private var savedX = 0
     private var savedY = 0
     private var approvalShown = false
+    private var voice: VoiceController? = null
     private var recorder: GestureRecorder? = null
     private var wasRecording = false
     private val main = Handler(Looper.getMainLooper())
@@ -145,6 +148,7 @@ class MiniBarService : Service() {
         }
         window = null
         root = null
+        voice?.destroy()
         main.removeCallbacks(publish)
         AgentRuntime.setWriting(false)
         OverlayZones.miniBar = null
@@ -199,6 +203,11 @@ class MiniBarService : Service() {
         val alone = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         val outside = WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
         AgentRuntime.setWriting(open)
+        if (!open) {
+            voice?.destroy()
+            voice?.problem = ""
+            root?.listening(on = false, locked = false, problem = "")
+        }
         if (open) {
             lp.flags = lp.flags and alone.inv() or outside
             if (lp.y > screenH() / 4) {
@@ -270,6 +279,9 @@ class MiniBarService : Service() {
         })
 
         box.orb.setOnClickListener { onRingClick() } // cho trình đọc màn hình, chạm tay đã xử lý ở trên
+        voice = VoiceController(this, { box.hear(it, done = true) }, { box.hear(it, done = false) }, inApp = false) {
+            voice?.let { box.listening(it.holding, it.locked, it.problem) }
+        }.also { box.send.setOnTouchListener(HoldToTalkTouch(it)) }
         root = box
         window = FloatWindow(this, box, { box.openChat(false) }) { applyTheme() }.also { it.show(lp) }
         applyTheme()

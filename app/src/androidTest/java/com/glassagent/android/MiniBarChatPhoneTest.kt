@@ -107,7 +107,7 @@ class MiniBarChatPhoneTest {
         shot("chat-3-dang-go")
         assertEquals("Agent đứng chờ trong lúc gõ", still, asked.size)
 
-        press("Gửi")
+        press("Gửi, giữ để nói")
         wait("Agent nhận lời nhắn rồi làm xong") { !AgentRuntime.ui.value.running }
         shot("chat-4-da-gui")
         val last = asked.last()
@@ -124,7 +124,7 @@ class MiniBarChatPhoneTest {
         SystemClock.sleep(1500)
         sh("input text them%sca%sphe")
         SystemClock.sleep(1500)
-        press("Gửi")
+        press("Gửi, giữ để nói")
         wait("việc mới chạy xong") { asked.size > before && !AgentRuntime.ui.value.running }
         assertTrue(asked.last(), "them ca phe" in asked.last())
         SystemClock.sleep(9000)
@@ -144,7 +144,7 @@ class MiniBarChatPhoneTest {
             SystemClock.sleep(1500)
             val dm = ctx.resources.displayMetrics
             if (way == "quay lai") sh("input keyevent 4") else sh("input tap ${dm.widthPixels / 2} ${dm.heightPixels * 45 / 100}")
-            wait("$way thì đóng ô chat") { node("Gửi") == null && !keyboard() }
+            wait("$way thì đóng ô chat") { node("Gửi, giữ để nói") == null && !keyboard() }
             wait("bảng chạm còn đó") { hands.rootInActiveWindow?.packageName == pad }
             val before = asked.size
             wait("Agent làm tiếp") { asked.size > before }
