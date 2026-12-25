@@ -88,7 +88,7 @@ class GestureRecorder(
                 val a = 1f - (now - m.t) / 900f
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = 5f
-                p.color = Color.argb((a * 255).toInt(), 249, 115, 22)
+                p.color = Color.argb((a * 255).toInt(), 56, 189, 248)
                 canvas.drawCircle(m.x, m.y, 26f + (1f - a) * 40f, p)
             }
             if (marks.isNotEmpty()) postInvalidateOnAnimation()
@@ -105,7 +105,7 @@ class GestureRecorder(
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         )
-        v.setBackgroundColor(Color.argb(10, 249, 115, 22))
+        v.setBackgroundColor(Color.argb(10, 56, 189, 248))
         view = v
         params = lp
         lastEnd = System.currentTimeMillis()

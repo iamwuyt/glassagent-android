@@ -20,7 +20,7 @@ import kotlin.math.sin
 
 /**
  * Vẽ Lumi: vòng kính nhiều lớp và đôi mắt. Mọi số đo theo khung thiết kế 260 đơn vị.
- * Cùng công thức với desktop/src/lumi/drawLumi.js và ios/Shared/LumiDrawing.swift; sửa một nơi thì sửa cả ba.
+ * Cùng công thức với desktop/src/lumi/drawLumi.js và ios/Shared/LumiDrawing.swift; sửa một nơi thì sửa cả ba, trừ tông cam mà Android đã bỏ.
  */
 class LumiRenderer {
     /** Lệch pha, lệch bán kính, bề rộng, màu đầu, màu cuối. */
@@ -53,7 +53,7 @@ class LumiRenderer {
         canvas.restore()
     }
 
-    /** Xong việc: sóng cam lan ba lượt rồi thôi, để không nhấp nháy mãi. */
+    /** Xong việc: sóng xanh lan ba lượt rồi thôi, để không nhấp nháy mãi. */
     private fun drawDoneWaves(canvas: Canvas, size: Float, age: Float) {
         if (age >= DONE_WAVES_MS) return
         val s = size / 260f
@@ -64,7 +64,7 @@ class LumiRenderer {
             val at = age / 2000f - i * 0.33f
             if (at < 0) continue
             val k = at % 1f
-            ring.color = rgba(251, 146, 60, (1 - k) * 0.78f * calm)
+            ring.color = rgba(56, 189, 248, (1 - k) * 0.78f * calm)
             ring.strokeWidth = (3.4f * (1 - k) + 1.1f) * s
             canvas.drawCircle(size / 2, size / 2, (52 + k * 76) * s, ring)
         }
@@ -82,7 +82,6 @@ class LumiRenderer {
 
         val haloColor = when (tone) {
             LumiTone.PRISM -> if (light) rgba(56, 189, 248, 0.22f * glow) else rgba(139, 92, 246, 0.28f * glow)
-            LumiTone.AMBER -> rgba(249, 115, 22, 0.40f * glow)
             LumiTone.CRIMSON -> rgba(244, 63, 94, 0.44f * glow)
             LumiTone.FROZEN -> rgba(125, 211, 252, 0.30f * glow)
         }
@@ -151,7 +150,7 @@ class LumiRenderer {
         fun stop(k: Float) = inner + (1 - inner) * k
         halo.shader = RadialGradient(
             c, c, outer,
-            intArrayOf(rgba(249, 115, 22, 0f), rgba(249, 115, 22, 0f), rgba(249, 115, 22, 0.16f * fade), rgba(56, 189, 248, 0.10f * fade), rgba(56, 189, 248, 0f)),
+            intArrayOf(rgba(167, 139, 250, 0f), rgba(167, 139, 250, 0f), rgba(167, 139, 250, 0.16f * fade), rgba(56, 189, 248, 0.10f * fade), rgba(56, 189, 248, 0f)),
             floatArrayOf(0f, inner, stop(0.5f), stop(0.75f), 1f), Shader.TileMode.CLAMP,
         )
         canvas.drawCircle(c, c, outer, halo)
@@ -191,7 +190,6 @@ class LumiRenderer {
         face.strokeWidth = 4.6f
         val shadow = when {
             tone == LumiTone.CRIMSON -> rgba(244, 63, 94, 0.85f)
-            tone == LumiTone.AMBER -> rgba(249, 115, 22, 0.68f)
             dark || tone == LumiTone.FROZEN && light -> rgba(15, 23, 42, 0.18f)
             else -> rgba(56, 189, 248, 0.48f)
         }
@@ -330,12 +328,10 @@ class LumiRenderer {
             canvas.drawText("Z", 78f, -80 - z + lift * 2, face)
         } else if (mood == LumiMood.ASK) {
             val y = -84 + sin(t * 3.4f) * 3.5f + lift
-            fill(faded(if (light) 0xFFFFF7ED.toInt() else 0xFF1C1917.toInt()))
-            canvas.drawCircle(84f, y, 20f, face)
-            stroke(faded(ORANGE), 3.2f)
-            canvas.drawCircle(84f, y, 20f, face)
             face.clearShadowLayer()
-            text(faded(ORANGE), 23f, Paint.Align.CENTER)
+            fill(faded(ORANGE))
+            canvas.drawCircle(84f, y, 20f, face)
+            text(faded(0xFFFFFFFF.toInt()), 23f, Paint.Align.CENTER)
             canvas.drawText("?", 84f, y + 8.5f, face)
             face.setShadowLayer(blur, 0f, 0f, shadow)
         }
@@ -417,10 +413,6 @@ class LumiRenderer {
                 Ribbon(0f, -4.5f, 9.5f, rgba(56, 189, 248, 0.86f), rgba(244, 114, 182, 0.78f)),
                 Ribbon(1.5f, 3.5f, 8.5f, rgba(167, 139, 250, 0.80f), rgba(251, 146, 60, 0.76f)),
                 Ribbon(3f, 0f, 6.5f, rgba(255, 255, 255, 0.94f), rgba(253, 224, 71, 0.60f)),
-            ),
-            LumiTone.AMBER to listOf(
-                Ribbon(0f, -4f, 9f, rgba(249, 115, 22, 0.92f), rgba(251, 191, 36, 0.84f)),
-                Ribbon(1.5f, 4f, 8f, rgba(255, 255, 255, 0.90f), rgba(251, 146, 60, 0.82f)),
             ),
             LumiTone.CRIMSON to listOf(
                 Ribbon(0f, -4f, 9.5f, rgba(244, 63, 94, 0.94f), rgba(251, 113, 133, 0.85f)),

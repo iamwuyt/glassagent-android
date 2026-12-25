@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.glassagent.android.ui.components.GText
 import com.glassagent.android.ui.theme.Orange
 
-/** Bốn nhịp của màn chào: chấm cam, sóng nở, Lumi mở mắt, lời chào. Không dùng gì của Android nên kiểm thử được. */
+/** Các nhịp của màn chào: Lumi hiện dần, mở mắt, rồi lời chào. Không dùng gì của Android nên kiểm thử được. */
 object SplashPose {
     const val BLOOM = 140f
     const val LUMI = 300f
@@ -75,14 +75,7 @@ fun SplashFrame(ms: Float, name: String, lan: String, light: Boolean) {
     Box(Modifier.fillMaxSize().alpha(SplashPose.fade(ms)).background(if (light) Color.White else Color(0xFF07090E)), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Canvas(Modifier.size(150.dp)) {
-                val bloom = SplashPose.ramp(ms, SplashPose.BLOOM, SplashPose.READY)
-                if (bloom > 0f && bloom < 1f) {
-                    val r = size.width * (0.12f + 0.62f * bloom)
-                    val tint = Orange.copy(alpha = 0.34f * (1f - bloom))
-                    drawCircle(Brush.radialGradient(0.62f to Color.Transparent, 0.82f to tint, 1f to Color.Transparent, center = center, radius = r), r)
-                }
-                val open = SplashPose.ramp(ms, SplashPose.LUMI, SplashPose.TITLE)
-                if (open < 1f) drawCircle(Orange.copy(alpha = 1f - open), 8.dp.toPx() * (1f + open * 1.5f))
+                val open = SplashPose.ramp(ms, 0f, SplashPose.LUMI)
                 if (open > 0f) drawIntoCanvas {
                     val c = it.nativeCanvas
                     val layer = c.saveLayerAlpha(0f, 0f, size.width, size.height, (open * 255).toInt())

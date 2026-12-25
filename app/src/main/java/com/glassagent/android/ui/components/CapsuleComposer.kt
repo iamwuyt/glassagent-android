@@ -172,7 +172,6 @@ fun CapsuleComposer(
     val lift = if (p.light && !p.liquid) Modifier.shadow(10.dp, pill, ambientColor = Color(0x1F0F172A), spotColor = Color(0x330F172A)) else Modifier
     // Màu Tối: viên thuốc xám trung tính như maket, không ánh xanh như các bảng khác.
     val panel = if (!p.light && !p.liquid) Modifier.background(Color(0xF219191B), pill).border(1.dp, p.border, pill) else Modifier.glassPanel(pill)
-    val ring = if (focused) Modifier.border(1.5.dp, Color(0xB8FB923C), pill) else Modifier
     Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 12.dp)) {
         if (voice.holding) {
             GText(
@@ -191,7 +190,7 @@ fun CapsuleComposer(
             }
         }
         Row(
-            Modifier.tourSpot("input").fillMaxWidth().height(54.dp).then(lift).then(panel).then(ring).clip(pill).padding(end = 12.dp),
+            Modifier.tourSpot("input").fillMaxWidth().height(54.dp).then(lift).then(panel).clip(pill).padding(end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onPlus != null) {
@@ -224,7 +223,7 @@ fun CapsuleComposer(
     }
 }
 
-private fun DrawScope.arrowUp(ink: Color) {
+internal fun DrawScope.arrowUp(ink: Color) {
     val x = size.width / 2
     val wing = size.width * 0.36f
     val top = size.height * 0.08f
@@ -237,7 +236,7 @@ private fun DrawScope.arrowUp(ink: Color) {
 /** Vuốt lên quá chừng này khi đang giữ nút thì khóa micro. */
 private val LOCK_SLIDE = 56.dp
 
-/** Nút gửi: mũi tên nằm giữa vòng Lumi, như Tab 5 của maket. Đang nghe thì vòng chuyển sang màu cam. */
+/** Nút gửi: mũi tên nằm giữa vòng Lumi, như Tab 5 của maket. Vòng luôn nhiều màu, kể cả khi đang nghe hay vừa xong việc. */
 @Composable
 private fun SendButton(voice: VoiceController, onTapSend: () -> Unit) {
     val tapCb by rememberUpdatedState(onTapSend)

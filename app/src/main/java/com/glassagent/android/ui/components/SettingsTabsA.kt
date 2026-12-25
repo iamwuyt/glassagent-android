@@ -48,7 +48,6 @@ import com.glassagent.android.data.ThemeInfo
 import com.glassagent.android.data.Themes
 import com.glassagent.android.sound.Sounds
 import com.glassagent.android.ui.theme.LocalGlass
-import com.glassagent.android.ui.theme.Orange
 import com.glassagent.android.ui.theme.drawWallpaper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -170,7 +169,7 @@ private fun WallpaperBtn(theme: ThemeInfo, selected: Boolean, modifier: Modifier
     Column(modifier.tap(onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Canvas(
             Modifier.fillMaxWidth().height(96.dp).clip(shape)
-                .border(if (selected) 2.dp else 1.dp, if (selected) Orange else p.unselBorder, shape),
+                .border(if (selected) 2.dp else 1.dp, if (selected) p.text else p.unselBorder, shape),
         ) { drawWallpaper(theme.key) }
         GText(theme.label, size = 12f, weight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
     }
