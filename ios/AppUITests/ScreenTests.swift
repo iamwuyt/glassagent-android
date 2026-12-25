@@ -10,6 +10,12 @@ final class ScreenTests: XCTestCase {
         app.launch()
     }
 
+    /// Hỏng thì in những gì đang có trên màn hình ra nhật ký, vì tệp kết quả của Xcode chỉ mở được trên máy Mac.
+    override func record(_ issue: XCTIssue) {
+        print("MAN_HINH_BEGIN\n\(app.debugDescription)\nMAN_HINH_END")
+        super.record(issue)
+    }
+
     private func button(startingWith label: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch }
     private func text(containing part: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
     private func see(_ e: XCUIElement, _ what: String) { XCTAssertTrue(e.waitForExistence(timeout: 30), "Không thấy: \(what)") }
@@ -20,7 +26,9 @@ final class ScreenTests: XCTestCase {
         see(field, "ô nhập")
         field.tap()
         field.typeText(words)
-        app.buttons["Gửi"].tap()
+        let button = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Gửi")).firstMatch
+        see(button, "nút gửi")
+        button.tap()
     }
 
     func testSendAndSeeTheAnswerThenTheMissingKeyCard() {

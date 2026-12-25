@@ -136,7 +136,6 @@ jobs:
           set -o pipefail
           # Máy ảo mới bật có khi chưa nạp xong iPhone ảo, dựng ngay thì báo không có thiết bị.
           for _ in $(seq 40); do xcrun simctl list devices available | grep "iPhone 17 (" >/dev/null && break; sleep 15; done
-          xcrun simctl boot "iPhone 17" || true
           xcodebuild build-for-testing -project GlassAgent.xcodeproj -scheme GlassAgent -destination 'platform=iOS Simulator,name=iPhone 17' \
             -destination-timeout 300 -derivedDataPath build-test | grep -E "error|BUILD" | sort -u
       - name: Gửi tin, báo lỗi, từng màn hình
@@ -144,7 +143,10 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild test-without-building -project GlassAgent.xcodeproj -scheme GlassAgent -destination 'platform=iOS Simulator,name=iPhone 17' \
-            -derivedDataPath build-test -parallel-testing-enabled NO -resultBundlePath ket-qua.xcresult | grep -E "error|Test Case|Test Suite|Executed|TEST"
+            -derivedDataPath build-test -parallel-testing-enabled NO -resultBundlePath ket-qua.xcresult 2>&1 | tee ket-qua.log | grep -E "error:|Test Case|Executed|TEST"
+      - if: failure()
+        name: Màn hình lúc hỏng
+        run: sed -n '/MAN_HINH_BEGIN/,/MAN_HINH_END/p' ios/ket-qua.log | cut -c1-300
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
