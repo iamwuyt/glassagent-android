@@ -912,12 +912,14 @@ object AgentRuntime {
         } catch (e: Exception) {
             AppState.log("Agent", "Kết thúc lượt chạy: ${e.message}")
         }
-        ui.update { it.copy(running = false, paused = false, approvalText = null, title = summary.take(200), desc = "", rounds = roundsDone, end = ended, fresh = true) }
-        AppState.log("Agent", noted)
-        val card = card(log, reason, if (reason == RunWhy.HELD) typed else "").orEmpty()
+        val card = runCatching { card(log, reason, if (reason == RunWhy.HELD) typed else "") }.getOrNull().orEmpty()
         val found = synchronized(items) { items.toList() }
         val report = onReport?.takeIf { success && !runVoice && runStatus == null && sessionId != null && found.isNotEmpty() && reason != RunWhy.HELD && runReq?.task?.report == true }
-        if (report != null) report(sessionId!!, summary, card, found) else say(sessionId, summary, card)
+        // Lời kết phải vào khung chat trước khi app hiện là đã nghỉ, không thì có lúc thấy việc dừng mà chưa thấy kết quả.
+        if (report == null) say(sessionId, summary, card)
+        ui.update { it.copy(running = false, paused = false, approvalText = null, title = summary.take(200), desc = "", rounds = roundsDone, end = ended, fresh = true) }
+        AppState.log("Agent", noted)
+        report?.invoke(sessionId!!, summary, card, found)
         AppState.onMain { if (sessionId != null && sessionId != AppState.currentSessionId) AppState.unseen += sessionId }
         val asked = runGoal.ifEmpty { runReq?.prompt.orEmpty() }
         pendingAsk = if (question != null && !runVoice && asked.isNotEmpty() && sessionId != null && runReq?.sessionId != null)
