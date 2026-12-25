@@ -31,11 +31,17 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
+// Nối với PC thật thì app ghi lại card mạng của PC vào AppState, nên cần app đã khởi tạo.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class LanLinkTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val client = OkHttpClient.Builder().connectTimeout(2, TimeUnit.SECONDS).build()

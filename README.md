@@ -18,3 +18,10 @@ Máy cần JDK 17 và Gradle 8.9 (hoặc mở bằng Android Studio):
 - minSdk 26, targetSdk 35. APK là bản debug để thử nghiệm.
 - Hiệu ứng kính dùng gradient mờ, viền và vệt sáng (Compose không có làm mờ nền thật).
 - Nền video phát từ internet; thiếu mạng thì dùng nền gradient dự phòng.
+
+## Kiểm tra và phát hành
+- Bài kiểm Android: `gradle testDebugUnitTest`. Chỉ phần gửi tin: `gradle testDebugUnitTest --tests '*ChatSendTest' --tests '*ChatScreenTest'`.
+- Nối với PC thật: `python .github/real-pc.py <thư mục GlassAgent-Workspace>` (cần `pip install -r backend/requirements.txt` của kho PC).
+- Bài kiểm iPhone (máy Mac): `cd ios && xcodegen generate`, rồi `xcodebuild test -project GlassAgent.xcodeproj -scheme GlassAgent -destination 'platform=iOS Simulator,name=iPhone 17'`.
+- Bản mới chỉ lên `latest-debug` và `latest-ios` khi mọi bài kiểm đạt. Mười bản gần nhất được giữ riêng ở mục Releases với thẻ `android-<số>` và `ios-<số>`.
+- Quay về bản cũ: tab Actions, chọn `Build GlassAgent Android APK` hoặc `Build GlassAgent iPhone`, bấm Run workflow, ghi thẻ của bản cũ vào ô `ref`. Mã cũ được dựng lại với số bản mới, nên app tự thấy như một bản cập nhật.

@@ -1,8 +1,8 @@
 name: Chay tren may Android ao
 
+# build-apk.yml goi viec nay o moi PR va truoc moi lan phat hanh.
 on:
-  pull_request:
-    paths-ignore: ["ios/**", ".github/workflows/build-ios.yml"]
+  workflow_call: {}
   workflow_dispatch: {}
 
 permissions:
