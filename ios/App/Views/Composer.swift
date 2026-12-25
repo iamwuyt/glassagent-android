@@ -206,8 +206,8 @@ private struct SendButton: View {
     @State private var touch = Touch.tap
     let send: () -> Void
 
-    /// Lần chạm này để làm gì: gửi chữ, giữ để nói, hay gửi lời đang nói lúc đã khóa.
-    private enum Touch { case tap, talk, unlock }
+    /// Lần chạm này để làm gì: gửi chữ, giữ để nói, hay gửi lời đang nói lúc đã khóa. `over` là đã nhấc tay.
+    private enum Touch { case tap, talk, unlock, over }
 
     private static let holdAfter = 0.35
     private static let lockAt = 56.0
@@ -227,8 +227,12 @@ private struct SendButton: View {
                 DragGesture(minimumDistance: 0, coordinateSpace: .global)
                     .updating($lift) { v, lift, _ in lift = max(0, -v.translation.height) }
                     .onEnded { v in
-                        switch touch {
-                        case .tap: if !talk.active, hypot(v.translation.width, v.translation.height) < 30 { send() }
+                        let ended = touch
+                        // Máy khựng lúc gửi thì việc chờ giữ để nói có thể chạy tiếp sau khi đã nhấc tay, không được bật micro nữa.
+                        touch = .over
+                        switch ended {
+                        // Chạm rất nhanh thì chưa kịp đổi `over` về `tap`, vẫn là gửi.
+                        case .tap, .over: if !talk.active, hypot(v.translation.width, v.translation.height) < 30 { send() }
                         case .talk: break
                         case .unlock: talk.release()
                         }
@@ -240,7 +244,7 @@ private struct SendButton: View {
                     if talk.phase == .held { talk.release() }
                     return
                 }
-                guard (try? await Task.sleep(for: .seconds(Self.holdAfter))) != nil, touch == .tap, !talk.active else { return }
+                guard (try? await Task.sleep(for: .seconds(Self.holdAfter))) != nil, !Task.isCancelled, touch == .tap, !talk.active else { return }
                 touch = .talk
                 talk.begin()
             }

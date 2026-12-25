@@ -142,6 +142,10 @@ jobs:
         working-directory: ios
         run: |
           set -o pipefail
+          # Tắt chuyển động như người dùng bật "Giảm chuyển động": máy ảo vẽ Lumi bằng CPU, có lúc chậm tới mức bài bấm chờ quá giờ.
+          xcrun simctl boot "iPhone 17"
+          xcrun simctl bootstatus "iPhone 17" -b >/dev/null
+          xcrun simctl spawn "iPhone 17" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true
           xcodebuild test-without-building -project GlassAgent.xcodeproj -scheme GlassAgent -destination 'platform=iOS Simulator,name=iPhone 17' \
             -derivedDataPath build-test -parallel-testing-enabled NO -resultBundlePath ket-qua.xcresult 2>&1 | tee ket-qua.log | grep -E "error:|Test Case|Executed|TEST"
       - if: failure()
