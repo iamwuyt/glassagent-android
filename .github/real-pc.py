@@ -21,7 +21,8 @@ import websockets
 PC = Path(sys.argv[1]).resolve()
 GRADLE = sys.argv[2:] or ["gradle"]
 ROOT = Path(__file__).resolve().parents[1]
-API, BRIDGE, TOKEN = 18765, 47780, "real-pc-token-0123456789abcdef"
+# Cổng dưới 32768: Linux lấy các cổng cao hơn cho kết nối đi ra, có lúc trùng thì PC không mở được cổng mã hóa.
+API, BRIDGE, TOKEN = 18765, 27780, "real-pc-token-0123456789abcdef"
 TESTS = ["LanLinkTest.crossDeviceWithRealPc", "FileTransferTest.roundTripWithRealPc", "TroubleTest.pinWithRealPc"]
 web = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -77,9 +78,11 @@ def main():
             api("PUT", "/api/mobile/settings", {"enabled": True, "port": BRIDGE, "receive_dir": str(tmp / "nhan")})
             for _ in range(20):
                 state = api("GET", "/api/mobile/status")
-                if state["running"]:
+                if state["running"] and state["qr"].get("tlsPort"):
                     break
                 time.sleep(0.5)
+            else:
+                sys.exit(f"::error::PC chưa mở được cầu nối: {state['error']} {state['tls_error']}")
             token, file_id = asyncio.run(offer(video))
             pin = api("POST", "/api/mobile/pin")["code"]
             qr = {**state["qr"], "host": "127.0.0.1", "hosts": ["127.0.0.1"]}
