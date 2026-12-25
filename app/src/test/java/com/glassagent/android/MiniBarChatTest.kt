@@ -204,14 +204,15 @@ class MiniBarChatTest : LocalDevice() {
         AgentRuntime.startPrompt(ctx, "Chọn trà", sid)
         val box = openBar()
         done()
-        later(120)
+        restWell()
         assertTrue("xong việc vẫn còn Mini-Bar", AgentRuntime.ui.value.visible && box.isAttachedToWindow)
         assertFalse(shadowOf(bar!!.get()).isStoppedBySelf)
         assertTrue("nghỉ thì đứng yên cho đỡ tốn pin", box.orb.resting)
         type(box, "giờ chọn cà phê")
         until("việc mới chạy xong") { later(1); TwoButtons.log.size == 2 && !AgentRuntime.ui.value.running }
         assertEquals(listOf("Trà", "Cà phê"), TwoButtons.log.toList())
-        later(120)
+        restWell()
+        assertTrue("việc sau xong cũng vẫn còn", box.isAttachedToWindow)
         button(box, "Cất Mini-Bar").performClick()
         idle()
         assertFalse(AgentRuntime.ui.value.visible)
@@ -262,6 +263,12 @@ class MiniBarChatTest : LocalDevice() {
     }
 
     // ---------------- Tay người dùng ----------------
+    /** Đồng hồ của Agent là giờ thật, nên phải chờ thật cho qua mốc 5 giây. */
+    private fun restWell() {
+        Thread.sleep(6000)
+        later(1)
+    }
+
     private fun later(seconds: Long) = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(seconds))
 
     private fun openBar(): MiniBarView {
