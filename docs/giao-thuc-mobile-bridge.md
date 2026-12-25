@@ -94,7 +94,7 @@ Thời gian (`ts`, `timestamp`, `serverTime`) luôn là **epoch mili giây** (s�
 
 ## 2. Ghép đôi và tìm PC
 
-### 2.1. Mã QR (PC hiển thị trong Cài đặt › Kết nối điện thoại)
+### 2.1. Mã QR (PC hiển thị trong Cài đặt › Thiết bị)
 
 ```json
 {"host":"192.168.1.42","port":3777,"token":"Q2x...24 byte urlsafe","pcName":"DESKTOP-QUYT","hosts":["192.168.1.42","10.0.0.5"]}
@@ -117,7 +117,7 @@ Thời gian (`ts`, `timestamp`, `serverTime`) luôn là **epoch mili giây** (s�
 
 ### 2.1b. Nhập tay địa chỉ và mã PIN (khi không quét được QR)
 
-PC chỉ có mã PIN khi người dùng bấm **Tạo mã PIN** trong tab Kết nối điện thoại: 6 số, hết hạn sau 10 phút, dùng một lần, sai 5 lần thì bỏ. Điện thoại nhận địa chỉ `IP:cổng`, mở `wss://IP:(cổng+2)/mobile-bridge` rồi gửi gói đầu tiên:
+PC chỉ có mã PIN khi người dùng bấm **Tạo mã PIN** trong trang Thiết bị: 6 số, hết hạn sau 10 phút, dùng một lần, sai 5 lần thì bỏ. Điện thoại nhận địa chỉ `IP:cổng`, mở `wss://IP:(cổng+2)/mobile-bridge` rồi gửi gói đầu tiên:
 
 ```json
 {"type":"pin_hello","payload":{"pin":"482910","deviceName":"SM-S918B"}}
@@ -207,7 +207,7 @@ Android (PR A#4) chỉ báo "Đã kết nối", bắt đầu gửi `ping` và b�
 ### 4.2. `auth_ok` — PC → Android
 
 ```json
-{"type":"auth_ok","payload":{"pcName":"DESKTOP-QUYT","deviceId":"3f9a1c2b7e","serverTime":1766030000123}}
+{"type":"auth_ok","payload":{"pcName":"DESKTOP-QUYT","deviceId":"3f9a1c2b7e","serverTime":1766030000123,"mac":"3C:7C:3F:12:34:56"}}
 ```
 
 | Trường | Kiểu | Ý nghĩa |
@@ -215,6 +215,7 @@ Android (PR A#4) chỉ báo "Đã kết nối", bắt đầu gửi `ping` và b�
 | `pcName` | string | tên PC hiện tại (có thể khác `pcName` trong QR nếu người dùng đổi tên) |
 | `deviceId` | string | id PC gán cho điện thoại này trong phiên; đổi mỗi lần kết nối |
 | `serverTime` | int | đồng hồ PC, dùng để ước lượng lệch giờ; vắng mặt nếu là phản hồi `auth_hello` lặp |
+| `mac` | string | địa chỉ card mạng đang nối mạng nhà, rỗng nếu không đọc được; điện thoại nhớ lại để gửi gói Wake-on-LAN (tác vụ 389) |
 
 Android (PR A#4) dùng `pcName` này thay tên trong QR. `deviceId` và `serverTime` chưa dùng.
 
@@ -439,7 +440,7 @@ Mọi yêu cầu HTTP có header `X-Glass-Token` (token trong QR, bắt buộc) 
 | `404` | không có tệp này; không kèm `error` nghĩa là PC bản cũ |
 | `409` | tệp trùng id đang gửi, hoặc PC đã hủy nhận |
 | `410` | PC đã hủy gửi, hoặc tệp nguồn đã đổi/xóa |
-| `415` | không phải ảnh/video |
+| `415` | không phải ảnh/video (riêng PC nhận thêm `.pdf` của bản quét giấy tờ) |
 | `507` | ổ đĩa PC không đủ chỗ |
 
 Mỗi lần chọn tối đa **500 tệp** ở cả hai chiều (`MAX_BATCH` trên PC, `PcFiles.MAX_SEND` trên Android).
@@ -717,3 +718,17 @@ Khi rớt mà người dùng không bấm Ngắt: thử lại sau 1, 2, 4, 8, 15
 | --- | --- |
 | `fp` của chuỗi byte ASCII `GlassAgent` (thay cho DER) | `Mxl0t6PBS2HtyDw2T9Ma0KhFbGJseEpVQuB54JrZcuY` |
 | `deviceId` từ `deviceKey` `3F2504E0-4F89-11D3-9A0C-0305E82C3301` | `4ce2fd6137` (10 ký tự đầu của SHA-256 hex; máy khách không cần tự tính, đọc từ `auth_ok`) |
+
+### 7.12. Công cụ MCP của PC trên điện thoại: `mcp_list_request`, `mcp_list`, `mcp_call`, `mcp_result`
+
+PC có `"mcp"` trong `caps` của mình ở `peer_list` thì điện thoại xem và gọi được các công cụ MCP đang nối trên PC. Chỉ chạy qua kết nối mã hóa (cổng+2), và khi PC đang bật nhận lệnh từ điện thoại.
+
+- Điện thoại → PC `mcp_list_request` `{}`. PC trả `mcp_list`:
+  `{"servers": [{"name": "ghi chú", "state": "on", "tools": [{"name": "search", "description": "Tìm ghi chú", "args": ["query", "limit?"], "tier": "green"}]}], "message": ""}`.
+  `state`: `on`, `idle` (sẽ tự nối khi gọi), `connecting`, `error`, `off`. Công cụ Tầng Đỏ không có trong danh sách. `message` khác rỗng là lý do không có gì để xem.
+- Điện thoại → PC `mcp_call` `{"id": "...", "server": "ghi chú", "tool": "search", "arguments": {...}, "ask": ""}`.
+- PC → điện thoại `mcp_result` `{"id": "...", "state": "...", "text": "...", "ask": "..."}`:
+  - `done`: xong, `text` là kết quả.
+  - `error`: chưa làm được, `text` nói lý do; thiếu tham số thì kèm lược đồ đầy đủ.
+  - `ask`: công cụ Tầng Cam, chưa chạy. Điện thoại hiện nguyên `text` cho người dùng; bấm Cho phép thì gửi lại đúng lượt gọi đó kèm `ask`. Mã dùng một lần, trong 5 phút, đúng máy và đúng nội dung đã hỏi.
+  - `red`: bị khóa, không có cách nào cho phép.
