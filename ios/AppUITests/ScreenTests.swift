@@ -1,0 +1,56 @@
+import XCTest
+
+/// Bấm trên màn hình thật như người dùng, không cần mạng và chưa có key nào.
+final class ScreenTests: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func setUp() {
+        continueAfterFailure = false
+        app.launchArguments = ["-demo", "empty"]
+        app.launch()
+    }
+
+    private func button(startingWith label: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch }
+    private func text(containing part: String) -> XCUIElement { app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch }
+    private func see(_ e: XCUIElement, _ what: String) { XCTAssertTrue(e.waitForExistence(timeout: 30), "Không thấy: \(what)") }
+
+    private func send(_ words: String) {
+        let kinds = [XCUIElement.ElementType.textField, .textView].map { NSNumber(value: $0.rawValue) }
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND elementType IN %@", "Hỏi hoặc giao việc", kinds)).firstMatch
+        see(field, "ô nhập")
+        field.tap()
+        field.typeText(words)
+        app.buttons["Gửi"].tap()
+    }
+
+    func testSendAndSeeTheAnswerThenTheMissingKeyCard() {
+        send("200 + 10% bằng bao nhiêu")
+        see(text(containing: "= 220"), "câu trả lời làm ngay trên máy")
+        send("Viết một bài thơ ngắn về mùa thu")
+        see(text(containing: "Chưa có key AI nào"), "thẻ báo thiếu key")
+        app.buttons["Để sau"].tap()
+        see(text(containing: "Bạn gửi lại tin nhắn khi sẵn sàng"), "dòng ghi lại khi cất thẻ")
+    }
+
+    func testEveryModeAndTheSettingsPagesOpen() {
+        for mode in ["Tạo ảnh", "Agent", "Code Web", "Máy tính", "Chat"] {
+            let menu = button(startingWith: "Chế độ ")
+            see(menu, "nút chọn chế độ")
+            menu.tap()
+            let row = button(startingWith: mode)
+            see(row, "chế độ \(mode)")
+            row.tap()
+            see(button(startingWith: "Chế độ \(mode)"), "đã sang chế độ \(mode)")
+        }
+        app.buttons["Danh sách phiên"].tap()
+        see(app.buttons["Cài đặt"], "nút Cài đặt")
+        app.buttons["Cài đặt"].tap()
+        see(app.navigationBars["Cài đặt"], "danh sách Cài đặt")
+        for page in ["Model", "API Key", "Thiết bị", "Giao diện"] {
+            button(startingWith: page).tap()
+            see(app.navigationBars[page], "trang \(page)")
+            app.navigationBars[page].buttons.firstMatch.tap()
+            see(app.navigationBars["Cài đặt"], "quay lại danh sách từ trang \(page)")
+        }
+    }
+}

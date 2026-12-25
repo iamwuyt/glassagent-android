@@ -14,14 +14,24 @@ on:
       shots:
         description: Tên các màn hình cần chụp, cách nhau bằng dấu cách, để trống là chụp hết
         default: ""
+      ref:
+        description: Quay về bản cũ, ghi tên thẻ của bản đó (ví dụ ios-90). Để trống là phát hành mã mới nhất.
+        default: ""
 
 permissions:
   contents: read
+
+# Trên main mỗi lúc một lần chạy, bản trước lên xong mới tới bản sau.
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Máy macOS arm64 của GitHub hay hết chỗ (job bị hủy sau 15 phút chờ), nên dùng máy Intel cùng bản Xcode.
 jobs:
   core:
     name: Phần lõi và kết nối PC thật
+    # Quay về bản cũ thì bỏ qua phần kiểm tra, vì bản đó đã qua kiểm tra khi phát hành.
+    if: ${{ !inputs.ref }}
     runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
@@ -53,8 +63,18 @@ jobs:
     name: App iPhone
     runs-on: macos-26-intel
     timeout-minutes: 45
+    outputs:
+      sha: ${{ steps.ban.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: ${{ inputs.ref && '0' || '1' }}
+      - name: Bản cũ phải là một bản đã từng ở main
+        if: inputs.ref
+        run: git merge-base --is-ancestor HEAD origin/main
+      - id: ban
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - run: bash ios/scripts/install_xcodegen.sh
       - run: xcodegen generate
         working-directory: ios
@@ -100,11 +120,43 @@ jobs:
           path: ios/out
           if-no-files-found: error
 
+  tests:
+    name: Bài kiểm trên iPhone ảo
+    if: ${{ !inputs.ref }}
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ios/scripts/install_xcodegen.sh
+      - run: xcodegen generate
+        working-directory: ios
+      - name: Dựng app và bài kiểm
+        working-directory: ios
+        run: |
+          set -o pipefail
+          # Máy ảo mới bật có khi chưa nạp xong iPhone ảo, dựng ngay thì báo không có thiết bị.
+          for _ in $(seq 40); do xcrun simctl list devices available | grep "iPhone 17 (" >/dev/null && break; sleep 15; done
+          xcrun simctl boot "iPhone 17" || true
+          xcodebuild build-for-testing -project GlassAgent.xcodeproj -scheme GlassAgent -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -destination-timeout 300 -derivedDataPath build-test | grep -E "error|BUILD" | sort -u
+      - name: Gửi tin, báo lỗi, từng màn hình
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project GlassAgent.xcodeproj -scheme GlassAgent -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -derivedDataPath build-test -parallel-testing-enabled NO -resultBundlePath ket-qua.xcresult | grep -E "error|Test Case|Test Suite|Executed|TEST"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ket-qua-iphone
+          path: ios/ket-qua.xcresult
+          if-no-files-found: ignore
+
   # Máy ảo của GitHub có hôm chậm gấp đôi, chụp hết mất hơn hai giờ nên chia cho ba máy.
   screens:
     name: Màn hình iPhone (${{ matrix.part }}/3)
     # Ảnh đã chụp và soát ở PR. Trên main không chụp lại để bản cài ra sớm.
-    if: github.event_name != 'push'
+    if: ${{ github.event_name != 'push' && !inputs.ref }}
     runs-on: macos-26-intel
     timeout-minutes: 75
     strategy:
@@ -129,10 +181,13 @@ jobs:
             -destination 'platform=iOS Simulator,name=iPhone 17' -destination-timeout 300 -derivedDataPath build-sim build | grep -E "error|BUILD" | sort -u
           bash scripts/screenshots.sh build-sim/Build/Products/Debug-iphonesimulator/GlassAgent.app "$SHOTS"
 
+  # Chỉ phát hành khi mọi việc cần thiết đều đạt.
   release:
     name: Phát hành latest-ios
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [core, app]
+    needs: [core, app, tests]
+    if: >-
+      ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.app.result == 'success'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -140,6 +195,15 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: GlassAgent-iPhone
+      # Giữ riêng từng bản để quay lại được khi bản mới lỗi.
+      - if: ${{ !inputs.ref }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-${{ github.run_number }}
+          target_commitish: ${{ needs.app.outputs.sha }}
+          name: GlassAgent iPhone bản ${{ github.run_number }}
+          prerelease: true
+          files: GlassAgent.ipa
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: latest-ios
@@ -148,3 +212,11 @@ jobs:
           files: |
             GlassAgent.ipa
             nguon.json
+      - name: Chỉ giữ 10 bản gần nhất
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREFIX: ios
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -E "^$PREFIX-[0-9]+$" | sort -t- -k2 -rn | tail -n +11 | while read -r tag; do
+            gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+          done

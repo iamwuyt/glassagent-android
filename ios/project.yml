@@ -107,8 +107,33 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  # Chạy trong app thật với máy chủ AI giả.
+  GlassAgentTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [AppTests]
+    dependencies:
+      - target: GlassAgent
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+  # Bấm trên màn hình như người dùng.
+  GlassAgentUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [AppUITests]
+    dependencies:
+      - target: GlassAgent
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   GlassAgent:
     build:
       targets:
         GlassAgent: all
+    test:
+      config: Debug
+      targets: [GlassAgentTests, GlassAgentUITests]
+      commandLineArguments:
+        "-demo empty": true
