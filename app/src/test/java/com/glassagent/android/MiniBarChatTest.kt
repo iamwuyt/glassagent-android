@@ -20,6 +20,7 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.overlay.AppForeground
 import com.glassagent.android.overlay.MiniBarService
 import com.glassagent.android.overlay.MiniBarView
+import com.glassagent.android.ui.ChatController
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -80,12 +81,12 @@ class MiniBarChatTest : LocalDevice() {
         ai.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val body = request.body.readUtf8()
-                // Bước đọc hiểu lời giao có bài kiểm riêng (AgentTalkTest), ở đây tin nào cũng là việc cần làm.
-                val reading = "đọc tin nhắn mới nhất" in body
+                // Bộ não có bài kiểm riêng (AgentTalkTest), ở đây tin nào cũng là việc cần làm.
+                val reading = "bạn là bộ não của Lumi" in body
                 if (!reading) asked.add(body)
                 val gate = hold
                 if (!reading) gate?.await(10, TimeUnit.SECONDS)
-                val text = if (reading) """{"kind":"job"}""" else synchronized(answers) { answers.removeFirst() }
+                val text = if (reading) """{"calls":[{"tool":"run_ui_task"}]}""" else synchronized(answers) { answers.removeFirst() }
                 return MockResponse().setBody(JSONObject().put("choices", JSONArray().put(JSONObject().put("message", JSONObject().put("content", text)))).toString())
             }
         }
@@ -118,6 +119,8 @@ class MiniBarChatTest : LocalDevice() {
     }
 
     private fun say(vararg lines: String) = synchronized(answers) { answers.addAll(lines) }
+    /** Nhắn cho việc đang chạy và chờ lời tới tay Agent. */
+    private fun tell(text: String) = ChatController.tellRunning(ctx, text).also { until("bộ não đọc xong") { sid !in AppState.busySessions } }
     private fun words() = AppState.session(sid)?.messages.orEmpty().map { it.role + ": " + it.text }
     private fun done() = until("chạy xong") { !AgentRuntime.ui.value.running }
 
@@ -126,7 +129,7 @@ class MiniBarChatTest : LocalDevice() {
         say("""{"action":"tap","index":0}""", """{"action":"tap","index":1}""", """{"action":"done","text":"Đã chọn cà phê"}""")
         AgentRuntime.startPrompt(ctx, "Chọn trà", sid)
         until("AI đang nghĩ") { asked.size == 1 }
-        assertTrue(AgentRuntime.tellMore("à không, cà phê nhé"))
+        assertTrue(tell("à không, cà phê nhé"))
         hold!!.countDown()
         done()
         assertEquals("không bấm nút của yêu cầu cũ", listOf("Cà phê"), TwoButtons.log.toList())
@@ -136,7 +139,7 @@ class MiniBarChatTest : LocalDevice() {
         idle()
         assertTrue("lời nhắn nằm trong đúng cuộc trò chuyện", "user: à không, cà phê nhé" in words())
         assertNull("câu nhờ đầu không còn đúng với việc đã làm", AppState.skillOffers[sid])
-        assertFalse("xong việc thì lời nhắn là việc mới", AgentRuntime.tellMore("thêm nữa"))
+        assertFalse("xong việc thì lời nhắn là việc mới", ChatController.tellRunning(ctx, "thêm nữa"))
     }
 
     @Test fun oneAnswerDoesSeveralTapsAndAMessageCancelsTheRest() {
@@ -158,7 +161,7 @@ class MiniBarChatTest : LocalDevice() {
         say("""{"action":"tap","index":0,"then":[{"action":"tap","on":"Món 1"},{"action":"tap","on":"Món 2"},{"action":"tap","on":"Món 3"}]}""", """{"action":"done","text":"Xong"}""")
         AgentRuntime.startPrompt(ctx, "Chọn trà rồi ba món", sid)
         until("đã chạm trà") { TwoButtons.log.isNotEmpty() }
-        assertTrue(AgentRuntime.tellMore("thôi, chỉ trà"))
+        assertTrue(tell("thôi, chỉ trà"))
         done()
         assertFalse("nhắn thêm thì bỏ các thao tác còn chờ", "Món 3" in TwoButtons.log)
         assertTrue("thôi, chỉ trà" in asked.last())
@@ -169,7 +172,7 @@ class MiniBarChatTest : LocalDevice() {
         say("""{"action":"done","text":"Xong trà"}""", """{"action":"tap","index":1}""", """{"action":"done","text":"Xong cả hai"}""")
         AgentRuntime.startPrompt(ctx, "Chọn trà", sid)
         until("AI đang nghĩ") { asked.size == 1 }
-        AgentRuntime.tellMore("thêm cà phê")
+        tell("thêm cà phê")
         hold!!.countDown()
         done()
         assertEquals(listOf("Cà phê"), TwoButtons.log.toList())
@@ -260,6 +263,7 @@ class MiniBarChatTest : LocalDevice() {
         type(box, "đổi sang cà phê")
         assertFalse("gửi xong thì ô chat tự ẩn", field(box).isShown)
         assertEquals("", field(box).text.toString())
+        until("bộ não đọc xong") { sid !in AppState.busySessions }
         hold!!.countDown()
         done()
         assertEquals(listOf("Cà phê"), TwoButtons.log.toList())

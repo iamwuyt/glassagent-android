@@ -81,6 +81,12 @@ object RiskGuard {
         return if (orangeHit && cfg.orangeAsk) RiskTier.ORANGE else RiskTier.GREEN
     }
 
+    private val sendButton = Regex("^[^\\p{L}\\p{N}]*(?:gửi|đăng(?![^\\p{L}\\p{N}]+(?:nhập|ký|kí|xuất))|post|send|publish|submit|tweet)(?:[^\\p{L}\\p{N}]+[\\p{L}\\p{N}]+){0,2}[^\\p{L}\\p{N}]*$")
+
+    /** Nút đưa nội dung vừa soạn đi: Gửi hoặc Đăng, chứ không phải dòng "Bạn: đã gửi ảnh". Xóa, mua, chia sẻ không tính ở đây. */
+    fun sends(title: String, resId: String = ""): Boolean =
+        sendButton.matches(Normalizer.normalize(title.lowercase(Locale.ROOT), Normalizer.Form.NFC).trim()) || title.isBlank() && containsWord(resId.lowercase(Locale.ROOT), "send")
+
     private val batteryWords = Regex("\\b(?:den|tiet kiem|muc|phan tram|sac|dung luong|thoi luong|cham soc|suc khoe) pin\\b")
     private val pinCodeWords = Regex("\\b(?:ma|nhap|doi|xac nhan|khoa|enter|code|confirm) (?:\\w+ )?pin\\b|\\bpin (?:code|so)\\b")
     private val systemPackages = setOf("com.android.settings", "com.android.systemui", "com.miui.securitycenter", "com.samsung.android.lool")

@@ -224,7 +224,7 @@ class MiniBarService : Service() {
 
     /** Agent đang làm thì nhận thêm lời nhắn ngay trong việc đó, không thì đây là một yêu cầu mới. */
     private fun sendMore(text: String) {
-        if (AgentRuntime.tellMore(text)) return
+        if (ChatController.tellRunning(applicationContext, text)) return
         val s = AgentRuntime.ui.value
         val sid = if (s.visible && s.sessionId.isNotEmpty()) s.sessionId else AppState.currentSessionId
         // Chờ bàn phím đóng để việc mới bắt đầu từ đúng ứng dụng phía sau.

@@ -504,6 +504,11 @@ object AppState {
         }
     }
 
+    /** Tóm tắt [upTo] tin đầu của phiên, để lần sau không phải gửi lại nguyên văn. */
+    fun setMemo(memo: String, upTo: Int, sessionId: String) {
+        onMain { session(sessionId)?.let { s -> upsert(sessionId, s.mode) { it.copy(memo = memo, memoAt = upTo) } } }
+    }
+
     fun setCodeHtml(html: String, sessionId: String = currentSessionId) {
         onMain { upsert(sessionId, Mode.CODE.key) { it.copy(codeHtml = html) } }
     }
@@ -617,9 +622,11 @@ object AppState {
                     mo.put("sources", JSONArray(m.sources))
                     mo.put("attachments", JSONArray(m.attachments))
                     if (m.fileText.isNotEmpty()) mo.put("fileText", m.fileText)
+                    if (m.card.isNotEmpty()) mo.put("card", m.card)
                     ms.put(mo)
                 }
                 o.put("messages", ms)
+                if (s.memo.isNotEmpty()) o.put("memo", s.memo).put("memoAt", s.memoAt)
                 arr.put(o)
             }
             sessionsFile().writeSafely(arr.toString())
@@ -647,6 +654,7 @@ object AppState {
                         imagePath = if (mo.has("imagePath")) mo.optString("imagePath") else null,
                         attachments = if (att != null) (0 until att.length()).map { att.getString(it) } else emptyList(),
                         fileText = mo.optString("fileText"),
+                        card = mo.optString("card"),
                     )
                 }
                 Session(
@@ -657,6 +665,8 @@ object AppState {
                     updatedAt = o.optLong("updatedAt", 0L),
                     messages = msgs,
                     codeHtml = o.optString("codeHtml", ""),
+                    memo = o.optString("memo"),
+                    memoAt = o.optInt("memoAt"),
                 )
             }
         } catch (e: Exception) {
