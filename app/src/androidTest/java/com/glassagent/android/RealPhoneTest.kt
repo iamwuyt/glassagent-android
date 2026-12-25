@@ -163,6 +163,7 @@ class RealPhoneTest {
             shot("agent-sang-app-khac")
             wait("Agent làm xong", 40_000) { !AgentRuntime.ui.value.running }
         }
+        ins.runOnMainSync { } // lời kết đã xếp hàng ở luồng giao diện trước khi việc báo dừng, chờ luồng đó ghi vào khung chat
         val said = AppState.currentMessages().joinToString(" | ") { it.text }
         assertTrue(said, "Đã chạm" in said)
         assertTrue(asked[0], "Màn hình đang là GlassAgent" in asked[0])

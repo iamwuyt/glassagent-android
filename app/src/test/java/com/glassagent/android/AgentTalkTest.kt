@@ -15,6 +15,9 @@ import com.glassagent.android.data.AppState
 import com.glassagent.android.overlay.AppForeground
 import com.glassagent.android.sound.RunEnd
 import com.glassagent.android.ui.ChatController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -350,6 +353,23 @@ class AgentTalkTest : LocalDevice() {
         assertFalse(steps.any { "cà phê" in it.substringBefore("Phần tử trên màn hình") })
         always = """{"action":"done","text":"Đã chọn cà phê"}"""
         until("việc sau xong") { last() == "ai: Đã chọn cà phê" }
+    }
+
+    @Test fun theResultIsInTheChatBeforeTheJobLooksFinished() {
+        val seen = java.util.concurrent.atomic.AtomicReference<String>()
+        var ran = false
+        val watch = CoroutineScope(Dispatchers.Unconfined).launch {
+            AgentRuntime.ui.collect {
+                if (it.running) ran = true
+                else if (ran) android.os.Handler(android.os.Looper.getMainLooper()).post { seen.compareAndSet(null, last()) }
+            }
+        }
+        briefs += job()
+        acts += """{"action":"done","text":"Đã mở xong"}"""
+        send("mở Cài đặt")
+        until("thấy việc dừng") { seen.get() != null }
+        watch.cancel()
+        assertEquals("ai: Đã mở xong", seen.get())
     }
 
     @Test fun aSpokenLineAndAJobCanComeTogether() {
