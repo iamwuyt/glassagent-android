@@ -48,7 +48,8 @@ object ContextPacker {
         val vi = Locale("vi", "VN")
         val time = SimpleDateFormat("HH:mm", vi).format(now) + " $part, " + SimpleDateFormat("EEEE 'ngày' dd/MM/yyyy", vi).format(now)
         val name = if (userName.isBlank()) "" else " Tên người dùng: ${userName.trim()}."
-        return "$LUMI_CORE\n\nBây giờ: $time. Máy: điện thoại Android. Không gian: Trò chuyện.$name$TEXT_GUARD"
+        // Phần thay đổi đứng cuối để hãng nào có lưu lời nhắc thì dùng lại được đoạn đầu.
+        return "$LUMI_CORE\n\nMáy: điện thoại Android. Không gian: Trò chuyện.$TEXT_GUARD\n\nBây giờ: $time.$name"
     }
 
     /** Số token của cả lượt gọi, chưa kể câu trả lời. */

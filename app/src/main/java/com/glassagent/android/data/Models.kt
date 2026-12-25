@@ -78,6 +78,8 @@ data class Msg(
     val attachments: List<String> = emptyList(),
     /** Chữ đọc được trong tệp gửi kèm, giữ lại để hỏi tiếp về tệp đó. */
     val fileText: String = "",
+    /** Thẻ tóm tắt của việc Agent vừa làm, app tự ghi để câu sau còn nhớ; không hiện ra màn hình. Xem agent/RunCard. */
+    val card: String = "",
 ) {
     companion object { const val PHOTO = "ảnh" }
 }
@@ -90,6 +92,9 @@ data class Session(
     val updatedAt: Long,
     val messages: List<Msg>,
     val codeHtml: String = "",
+    /** Tóm tắt [memoAt] tin đầu tiên của khung Agent, xem agent/Orchestrator. */
+    val memo: String = "",
+    val memoAt: Int = 0,
 )
 
 data class SkillStep(
