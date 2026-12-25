@@ -28,15 +28,16 @@ object AgentPrompt {
 
     /**
      * [nodes] null là không đọc được cây giao diện, AI nhìn ảnh chụp kèm theo. [atHome]: GlassAgent đang ở trên cùng.
-     * [brief]: rút gọn cho Groq, mỗi model chỉ 8.000 token mỗi phút.
+     * [pace]: đã chạy bao lâu, còn bao nhiêu, xem [JobPace]. [brief]: rút gọn cho Groq, mỗi model chỉ 8.000 token mỗi phút.
      */
-    fun build(goal: String, app: String?, w: Int, h: Int, memories: List<String>, history: List<String>, nodes: List<UiNode>?, tools: String = "", atHome: Boolean = false, brief: Boolean = false): String {
+    fun build(goal: String, app: String?, w: Int, h: Int, memories: List<String>, history: List<String>, nodes: List<UiNode>?, tools: String = "", atHome: Boolean = false, brief: Boolean = false, pace: String = ""): String {
         val share = if (brief) 2 else 1
         val mem = TokenBudget.cut(memories.takeLast(5).joinToString("\n") { "- $it" }, MEMORY)
         val done = ContextPacker.history(history, HISTORY / share)
         return listOf(
             "Mục tiêu: " + TokenBudget.cut(goal, GOAL / share, ends = true),
             "Ứng dụng hiện tại: ${if (atHome) "GlassAgent" else app ?: "không rõ"}\nMàn hình: ${w}x$h",
+            pace,
             if (mem.isEmpty()) "" else "Ghi nhớ:\n$mem",
             if (done.isEmpty()) "" else "Đã làm:\n$done",
             if (tools.isEmpty()) "" else "Công cụ MCP, dùng khi làm được việc nhanh hơn chạm màn hình: trả {\"action\":\"mcp\",\"server\":\"...\",\"tool\":\"...\",\"arguments\":{}}. " +
