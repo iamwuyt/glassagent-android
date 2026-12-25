@@ -57,6 +57,8 @@ import kotlin.random.Random
 
 data class RunUi(
     val visible: Boolean = false,
+    /** Vừa kết thúc vài giây trước. Mini-Bar ở lại lâu hơn thế, còn Lumi trong app chỉ đổi nét trong lúc này. */
+    val fresh: Boolean = false,
     val running: Boolean = false,
     val paused: Boolean = false,
     val title: String = "",
@@ -704,14 +706,28 @@ object AgentRuntime {
         approval?.complete(ok)
     }
 
-    private fun hideLater(ms: Long = 5000) {
+    private fun hideLater() {
         val id = runCounter
         scope.launch {
-            delay(ms)
+            delay(5000)
             while (writing) delay(500)
             val s = ui.value
             if (id == runCounter && !s.running && !s.recording) ui.update { it.copy(visible = false) }
         }
+    }
+
+    /** Việc xong thì Mini-Bar ở lại với kết quả để giao việc tiếp, tới khi người dùng cất. */
+    private fun restLater() {
+        val id = runCounter
+        scope.launch {
+            delay(5000)
+            if (id == runCounter) ui.update { it.copy(fresh = false) }
+        }
+    }
+
+    /** Người dùng cất Mini-Bar đang nghỉ. */
+    fun putAway() {
+        ui.update { if (it.running || it.recording) it else it.copy(visible = false) }
     }
 
     private fun say(sessionId: String?, text: String) {
@@ -726,8 +742,6 @@ object AgentRuntime {
         tick?.cancel()
         cruise?.cancel()
         synchronized(inbox) { listening = false }
-        // Còn chờ trả lời thì để Mini-Bar lâu hơn, trợ lý giọng nói thì tự hỏi bằng lời.
-        val stay = if (question != null && !runVoice) 30_000L else 5000L
         val ended = end ?: if (question != null) RunEnd.QUESTION else if (success) RunEnd.DONE else RunEnd.FAILED
         // Tiếng và nhật ký có hỏng cũng không được giữ app ở "đang chạy".
         try {
@@ -739,7 +753,7 @@ object AgentRuntime {
         } catch (e: Exception) {
             AppState.log("Agent", "Kết thúc lượt chạy: ${e.message}")
         }
-        ui.update { it.copy(running = false, paused = false, approvalText = null, title = summary.take(200), desc = "", rounds = roundsDone, end = ended) }
+        ui.update { it.copy(running = false, paused = false, approvalText = null, title = summary.take(200), desc = "", rounds = roundsDone, end = ended, fresh = true) }
         AppState.log("Agent", summary)
         say(sessionId, summary)
         AppState.onMain { if (sessionId != null && sessionId != AppState.currentSessionId) AppState.unseen += sessionId }
@@ -758,7 +772,7 @@ object AgentRuntime {
         if (AppState.autoLearn.value && skill != null && skill.guide.isEmpty() && skill.phrase.isEmpty() && roundsDone > 0) {
             AppState.addMemory("Tự học", "Chạy ${skill.name}: $roundsDone lượt. $summary")
         }
-        hideLater(stay)
+        if (ended == RunEnd.STOPPED) hideLater() else restLater()
         startNextLater()
     }
 

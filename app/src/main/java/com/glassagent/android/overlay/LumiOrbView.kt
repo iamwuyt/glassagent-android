@@ -31,6 +31,10 @@ class LumiOrbView(ctx: Context) : View(ctx) {
     var arrow = false
         set(v) { field = v; invalidate() }
 
+    /** Mini-Bar nghỉ có thể nằm trên màn hình cả ngày, nên Lumi đứng yên cho đỡ tốn pin. */
+    var resting = false
+        set(v) { if (field != v) { field = v; invalidate() } }
+
     private val still = Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     private val renderer = LumiRenderer()
     private var motion: LumiMotion? = null
@@ -67,7 +71,7 @@ class LumiOrbView(ctx: Context) : View(ctx) {
             canvas.drawRoundRect(size / 2 - w / 2, y - h / 2, size / 2 + w / 2, y + h / 2, h / 2, h / 2, edge)
             canvas.drawText(number, size / 2, y - (digits.descent() + digits.ascent()) / 2, digits)
         }
-        if (!still) postInvalidateDelayed(33) // 30 hình mỗi giây là đủ mượt cho vòng nhỏ, đỡ tốn pin
+        if (!still && !resting) postInvalidateDelayed(33) // 30 hình mỗi giây là đủ mượt cho vòng nhỏ, đỡ tốn pin
     }
 
     /** Cùng số đo với arrowUp trong CapsuleComposer. */

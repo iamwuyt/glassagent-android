@@ -199,6 +199,35 @@ class MiniBarChatTest : LocalDevice() {
         done()
     }
 
+    @Test fun barStaysAfterTheTaskForTheNextOneUntilPutAway() {
+        say("""{"action":"tap","index":0}""", """{"action":"done","text":"Đã chọn trà"}""", """{"action":"tap","index":1}""", """{"action":"done","text":"Đã chọn cà phê"}""")
+        AgentRuntime.startPrompt(ctx, "Chọn trà", sid)
+        val box = openBar()
+        done()
+        restWell()
+        assertTrue("xong việc vẫn còn Mini-Bar", AgentRuntime.ui.value.visible && box.isAttachedToWindow)
+        assertFalse(shadowOf(bar!!.get()).isStoppedBySelf)
+        assertTrue("nghỉ thì đứng yên cho đỡ tốn pin", box.orb.resting)
+        type(box, "giờ chọn cà phê")
+        until("việc mới chạy xong") { later(1); TwoButtons.log.size == 2 && !AgentRuntime.ui.value.running }
+        assertEquals(listOf("Trà", "Cà phê"), TwoButtons.log.toList())
+        restWell()
+        assertTrue("việc sau xong cũng vẫn còn", box.isAttachedToWindow)
+        button(box, "Cất Mini-Bar").performClick()
+        idle()
+        assertFalse(AgentRuntime.ui.value.visible)
+        assertTrue("bấm X thì cất hẳn", shadowOf(bar!!.get()).isStoppedBySelf)
+    }
+
+    @Test fun stoppingByHandStillPutsTheBarAway() {
+        hold = CountDownLatch(1)
+        say("""{"action":"done","text":"Xong"}""")
+        AgentRuntime.startPrompt(ctx, "Chọn trà", sid)
+        val box = openBar()
+        button(box, "Dừng").performClick()
+        until("tự cất") { later(1); !AgentRuntime.ui.value.visible }
+    }
+
     @Test fun chatStaysHiddenUntilTappedAndGivesTheKeyboardBack() {
         MiniBarService.pin(ctx, false)
         val box = openBar()
@@ -234,6 +263,14 @@ class MiniBarChatTest : LocalDevice() {
     }
 
     // ---------------- Tay người dùng ----------------
+    /** Đồng hồ của Agent là giờ thật, nên phải chờ thật cho qua mốc 5 giây. */
+    private fun restWell() {
+        Thread.sleep(6000)
+        later(1)
+    }
+
+    private fun later(seconds: Long) = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(seconds))
+
     private fun openBar(): MiniBarView {
         bar = Robolectric.buildService(MiniBarService::class.java).create().startCommand(0, 1)
         idle()

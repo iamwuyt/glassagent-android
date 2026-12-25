@@ -152,9 +152,9 @@ fun rememberLumiMood(listening: Boolean = false): LumiMood? {
     return when {
         listening -> LumiMood.VOICE
         busy -> LumiMood.THINK
-        // Agent vừa kết thúc: thẻ kết quả còn hiện vài giây thì Lumi trong app cùng nét với Mini-Bar.
-        run.visible && !run.running && run.end == RunEnd.LOCKED -> LumiMood.RED_LOCK
-        run.visible && !run.running && run.end == RunEnd.HALTED -> LumiMood.FREEZE
+        // Agent vừa kết thúc: trong vài giây đầu Lumi trong app cùng nét với Mini-Bar.
+        run.fresh && !run.running && run.end == RunEnd.LOCKED -> LumiMood.RED_LOCK
+        run.fresh && !run.running && run.end == RunEnd.HALTED -> LumiMood.FREEZE
         else -> flash
     }
 }

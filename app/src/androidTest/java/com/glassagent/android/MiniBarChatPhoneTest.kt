@@ -87,7 +87,7 @@ class MiniBarChatPhoneTest {
             AppState.stuckDetect.set(true)
         }
         ai.shutdown()
-        SystemClock.sleep(6000) // Mini-Bar tự cất sau 5 giây
+        SystemClock.sleep(6000) // bấm dừng thì Mini-Bar tự cất sau 5 giây
     }
 
     @Test fun typingInTheBarReachesTheRunningAgentAndFreesTheKeyboard() {
@@ -114,6 +114,23 @@ class MiniBarChatPhoneTest {
         assertTrue(last, "Chon tra" in last && "doi sang ca phe" in last)
         wait("bàn phím ẩn") { !keyboard() }
         wait("ứng dụng phía sau nhận lại phím") { hands.rootInActiveWindow?.packageName == pad }
+
+        // Xong việc: Mini-Bar ở lại, giao được việc tiếp ngay trên đó, bấm X mới cất.
+        SystemClock.sleep(9000)
+        shot("chat-5-xong-van-con")
+        val before = asked.size
+        press("Nhắn thêm cho Lumi")
+        wait("bàn phím hiện") { keyboard() }
+        SystemClock.sleep(1500)
+        sh("input text them%sca%sphe")
+        SystemClock.sleep(1500)
+        press("Gửi")
+        wait("việc mới chạy xong") { asked.size > before && !AgentRuntime.ui.value.running }
+        assertTrue(asked.last(), "them ca phe" in asked.last())
+        SystemClock.sleep(9000)
+        press("Cất Mini-Bar")
+        wait("Mini-Bar đã cất") { node("Nhắn thêm cho Lumi") == null }
+        assertTrue("app phía sau còn nguyên", hands.rootInActiveWindow?.packageName == pad)
     }
 
     /** Mở ô chat rồi thôi: chạm ra ngoài hay bấm Quay lại đều đóng, và app phía sau vẫn ở nguyên đó. */

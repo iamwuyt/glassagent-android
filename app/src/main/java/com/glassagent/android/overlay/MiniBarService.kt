@@ -61,6 +61,7 @@ class MiniBarService : Service() {
 
         fun unpin(ctx: Context) {
             pinned = false
+            AgentRuntime.putAway()
             if (!AgentRuntime.ui.value.visible) ctx.stopService(Intent(ctx, MiniBarService::class.java))
         }
 
@@ -163,7 +164,7 @@ class MiniBarService : Service() {
         )
         val n: Notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_menu_manage)
-            .setContentTitle("GlassAgent đang chạy")
+            .setContentTitle("GlassAgent Mini-Bar")
             .setContentText("Mini-Bar đang hiển thị trên màn hình")
             .setContentIntent(pi)
             .setOngoing(true)
@@ -469,7 +470,7 @@ class MiniBarService : Service() {
             stopSelf()
             return
         }
-        val s = if (now.visible) now else RunUi(visible = true, title = "Lumi đang ở đây", desc = "Bấm nút dừng để cất Mini-Bar")
+        val s = if (now.visible) now else RunUi(visible = true, title = "Lumi đang ở đây", desc = "Bấm nút X để cất Mini-Bar")
         if (s.recording && !wasRecording) {
             wasRecording = true
             startRecorder()
@@ -514,9 +515,12 @@ class MiniBarService : Service() {
 
     // Lấy mẫu độ sáng nền bên dưới để đổi màu chữ Mini-Bar cho dễ đọc.
     private suspend fun sampleBackground() {
+        val power = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
         while (scope.isActive) {
-            delay(4000)
+            // Mini-Bar có thể ở lại cả ngày: lúc nghỉ thì chụp thưa, và chỉ chụp khi màu chữ thật sự tùy vào nền.
+            delay(if (AgentRuntime.ui.value.running) 4000 else 15_000)
             if (root?.bubble != false || Build.VERSION.SDK_INT < 30) continue
+            if (AppState.glass() != com.glassagent.android.data.GlassMode.LIQUID || !power.isInteractive) continue
             val svc = GlassAccessibilityService.instance ?: continue
             try {
                 val bmp = svc.screenshot() ?: continue
