@@ -6,6 +6,7 @@ final class ScreenTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        XCTAssertTrue(UIAccessibility.isReduceMotionEnabled, "Bật Giảm chuyển động trên iPhone ảo trước, xem build-ios.yml")
         app.launchArguments = ["-demo", "empty"]
         app.launch()
     }
