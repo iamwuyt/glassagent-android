@@ -207,6 +207,7 @@ class MiniBarChatTest : LocalDevice() {
         later(120)
         assertTrue("xong việc vẫn còn Mini-Bar", AgentRuntime.ui.value.visible && box.isAttachedToWindow)
         assertFalse(shadowOf(bar!!.get()).isStoppedBySelf)
+        assertTrue("nghỉ thì đứng yên cho đỡ tốn pin", box.orb.resting)
         type(box, "giờ chọn cà phê")
         until("việc mới chạy xong") { later(1); TwoButtons.log.size == 2 && !AgentRuntime.ui.value.running }
         assertEquals(listOf("Trà", "Cà phê"), TwoButtons.log.toList())

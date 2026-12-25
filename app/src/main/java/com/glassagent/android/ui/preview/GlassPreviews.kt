@@ -462,7 +462,7 @@ fun PreviewMiniBar(mode: GlassMode, light: Boolean) {
     }, if (small) Modifier else Modifier.width(MiniBarView.WIDTH_DP.dp))
     Column(
         Modifier.fillMaxSize().background(if (light) Color(0xFFDCE7F2) else Color(0xFF27407A)).padding(top = 40.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         bar(run)
         bar(run.copy(paused = true, totalRounds = 5, rounds = 1))

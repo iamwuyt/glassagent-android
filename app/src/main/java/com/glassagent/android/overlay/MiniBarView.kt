@@ -202,7 +202,8 @@ class MiniBarView(ctx: Context, private val on: Actions) : LinearLayout(ctx) {
         read.visibility = if (canRead && !s.recording && !waiting && !chatting) VISIBLE else GONE
         chat.visibility = if (waiting || s.recording) GONE else VISIBLE
         glass.visibility = if (waiting || chatting) GONE else VISIBLE
-        wave.visibility = if (waiting) INVISIBLE else VISIBLE
+        orb.resting = !busy && !s.fresh
+        wave.visibility = if (waiting || orb.resting) INVISIBLE else VISIBLE
         if (s.pulse != lastPulse) {
             lastPulse = s.pulse
             wave.pulse()
